@@ -5,16 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"hash/crc32"
-	"hash/fnv"
 	"io"
-	"path"
-	"reflect"
 	"runtime"
-	"runtime/debug"
-	"strings"
 	"sync"
 	"unsafe"
 
+	"github.com/stubbedev/php-parser-go/internal/cache"
 	"github.com/stubbedev/php-parser-go/lexer"
 	"github.com/stubbedev/php-parser-go/token"
 )
@@ -22,46 +18,49 @@ import (
 const (
 	encodingMagic   = "phpast\x00\x01"
 	encodingFormat  = 1
-	byteOrderMark   = 0x01020304
+	encodingName    = "syntax tree"
 	headerSize      = int(unsafe.Sizeof(header{}))
 	headerSummed    = int(unsafe.Offsetof(header{}.sum))
 	diagnosticWords = 3
 	wordSize        = int(unsafe.Sizeof(uint32(0)))
 	diagnosticSize  = diagnosticWords * wordSize
-	fingerprintSep  = "/"
-	develVersion    = "(devel)"
-	vcsRevisionKey  = "vcs.revision"
-	vcsModifiedKey  = "vcs.modified"
 )
 
 var (
-	ErrStale   = errors.New("ast: cached syntax tree is stale")
-	ErrCorrupt = errors.New("ast: cached syntax tree is corrupt")
+	ErrStale   = cache.ErrStale
+	ErrCorrupt = cache.ErrCorrupt
 )
 
-var castagnoli = crc32.MakeTable(crc32.Castagnoli)
+var treeFormat = cache.Format{Name: encodingName, Magic: encodingMagic, Number: encodingFormat, Schema: sync.OnceValue(func() uint64 {
+	return cache.Schema(func(w io.Writer) {
+		sep := cache.FieldSep
+		fmt.Fprint(w, encodingFormat, sep, headerSize, sep, recordWords, sep, docWords, sep, diagnosticSize, sep, parenthesizedBit)
+		for k := range NumKinds {
+			lay := kindLayouts[k]
+			fmt.Fprint(w, sep, kindNames[k], sep, kindCategories[k], sep, lay.inline)
+			for _, s := range lay.slots {
+				fmt.Fprint(w, sep, s)
+			}
+		}
+		for k := range token.NumKinds {
+			fmt.Fprint(w, sep, k.String(), sep, k.Text())
+		}
+	})
+})}
 
 type header struct {
-	magic     [8]byte
-	schema    uint64
-	source    uint64
-	format    uint32
-	order     uint32
-	sourceLen uint32
-	version   token.Version
-	mode      lexer.Mode
-	_         [2]byte
-	root      NodeID
-	shebang   Span
-	nodes     uint32
-	extra     uint32
-	docs      uint32
-	errors    uint32
-	warnings  uint32
-	messages  uint32
-	body      uint32
-	sum       uint32
-	_         uint32
+	cache.Header
+	root     NodeID
+	shebang  Span
+	nodes    uint32
+	extra    uint32
+	docs     uint32
+	errors   uint32
+	warnings uint32
+	messages uint32
+	body     uint32
+	sum      uint32
+	_        uint32
 }
 
 //nolint:gosec // The header is written and read as its own bytes.
@@ -70,83 +69,27 @@ func (h *header) bytes() []byte {
 }
 
 func (h *header) checksum() uint32 {
-	return crc32.Checksum(h.bytes()[:headerSummed], castagnoli)
+	return crc32.Checksum(h.bytes()[:headerSummed], cache.Castagnoli)
 }
+
+func (h *header) intact() bool { return h.sum == h.checksum() }
 
 func (h *header) diagnosticsSize() int {
 	return int(h.errors+h.warnings)*diagnosticSize + int(h.messages)
 }
 
-//nolint:gosec // The checksums only read the source.
-func sourceHash(src string) uint64 {
-	b := unsafe.Slice(unsafe.StringData(src), len(src))
-	return uint64(crc32.Checksum(b, castagnoli))<<32 | uint64(crc32.ChecksumIEEE(b))
-}
-
-var schemaFingerprint = sync.OnceValue(func() uint64 {
-	h := fnv.New64a()
-	fmt.Fprint(h, encodingFormat, fingerprintSep, headerSize, fingerprintSep, recordWords, fingerprintSep, docWords, fingerprintSep, diagnosticSize, fingerprintSep, parenthesizedBit)
-	for k := range NumKinds {
-		lay := kindLayouts[k]
-		fmt.Fprint(h, fingerprintSep, kindNames[k], fingerprintSep, kindCategories[k], fingerprintSep, lay.inline)
-		for _, s := range lay.slots {
-			fmt.Fprint(h, fingerprintSep, s)
-		}
-	}
-	for k := range token.NumKinds {
-		fmt.Fprint(h, fingerprintSep, k.String(), fingerprintSep, k.Text())
-	}
-	fmt.Fprint(h, fingerprintSep, token.Latest, fingerprintSep, moduleBuild())
-	return h.Sum64()
-})
-
-func moduleBuild() string {
-	info, ok := debug.ReadBuildInfo()
-	if !ok {
-		return develVersion
-	}
-	module := path.Dir(reflect.TypeFor[File]().PkgPath())
-	if info.Main.Path == module {
-		var build strings.Builder
-		build.WriteString(info.Main.Version)
-		for _, s := range info.Settings {
-			if s.Key == vcsRevisionKey || s.Key == vcsModifiedKey {
-				build.WriteString(fingerprintSep + s.Value)
-			}
-		}
-		return build.String()
-	}
-	for _, dep := range info.Deps {
-		if dep.Path != module {
-			continue
-		}
-		if dep.Replace != nil {
-			dep = dep.Replace
-		}
-		return dep.Version + fingerprintSep + dep.Sum
-	}
-	return develVersion
-}
-
 func (f *File) Encode(w io.Writer, src string) error {
 	f.checkOpen()
 	h := header{
-		schema:    schemaFingerprint(),
-		source:    sourceHash(src),
-		format:    encodingFormat,
-		order:     byteOrderMark,
-		sourceLen: uint32(len(src)),
-		version:   f.Version,
-		mode:      f.Mode,
-		root:      f.root,
-		shebang:   f.Shebang,
-		nodes:     uint32(len(f.nodes)),
-		extra:     uint32(len(f.extra)),
-		docs:      uint32(len(f.docs)),
-		errors:    uint32(len(f.Errors)),
-		warnings:  uint32(len(f.Warnings)),
+		Header:   treeFormat.Header(cache.Source{Text: src, Version: f.Version, Mode: f.Mode}),
+		root:     f.root,
+		shebang:  f.Shebang,
+		nodes:    uint32(len(f.nodes)),
+		extra:    uint32(len(f.extra)),
+		docs:     uint32(len(f.docs)),
+		errors:   uint32(len(f.Errors)),
+		warnings: uint32(len(f.Warnings)),
 	}
-	copy(h.magic[:], encodingMagic)
 	for _, e := range f.Errors {
 		h.messages += uint32(len(e.Message))
 	}
@@ -156,7 +99,7 @@ func (f *File) Encode(w io.Writer, src string) error {
 	buf := make([]byte, headerSize, headerSize+h.diagnosticsSize())
 	buf = appendDiagnostics(buf, f.Errors, f.Warnings)
 	block := f.block()
-	h.body = crc32.Update(crc32.Checksum(buf[headerSize:], castagnoli), castagnoli, block)
+	h.body = crc32.Update(crc32.Checksum(buf[headerSize:], cache.Castagnoli), cache.Castagnoli, block)
 	h.sum = h.checksum()
 	copy(buf, h.bytes())
 	if _, err := w.Write(buf); err != nil {
@@ -187,14 +130,14 @@ func appendDiagnostics(buf []byte, lists ...[]Error) []byte {
 
 func Decode(r io.Reader, src string, version token.Version, mode lexer.Mode) (*File, error) {
 	var h header
-	if err := readFull(r, h.bytes()); err != nil {
+	if err := cache.ReadFull(r, h.bytes()); err != nil {
 		return nil, fmt.Errorf(errDecodingHeader, err)
 	}
-	if err := h.check(src, version, mode); err != nil {
+	if err := h.Check(treeFormat, cache.Source{Text: src, Version: version, Mode: mode}, h.intact); err != nil {
 		return nil, err
 	}
 	diags := make([]byte, h.diagnosticsSize())
-	if err := readFull(r, diags); err != nil {
+	if err := cache.ReadFull(r, diags); err != nil {
 		return nil, fmt.Errorf(errDecodingDiagnostics, len(diags), err)
 	}
 	f := &File{Version: version, Mode: mode, Shebang: h.shebang, root: h.root}
@@ -202,44 +145,14 @@ func Decode(r io.Reader, src string, version token.Version, mode lexer.Mode) (*F
 		return nil, err
 	}
 	block := f.block()
-	if err := readFull(r, block); err != nil {
+	if err := cache.ReadFull(r, block); err != nil {
 		return nil, errors.Join(fmt.Errorf(errDecodingTree, h.nodes, err), f.Close())
 	}
-	if crc32.Update(crc32.Checksum(diags, castagnoli), castagnoli, block) != h.body {
+	if crc32.Update(crc32.Checksum(diags, cache.Castagnoli), cache.Castagnoli, block) != h.body {
 		return nil, errors.Join(fmt.Errorf(errBodyChecksum, ErrCorrupt), f.Close())
 	}
 	f.Errors, f.Warnings = decodeDiagnostics(diags, int(h.errors), int(h.warnings))
 	return f, nil
-}
-
-func readFull(r io.Reader, buf []byte) error {
-	_, err := io.ReadFull(r, buf)
-	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-		return fmt.Errorf(errShortRead, ErrCorrupt, err)
-	}
-	return err
-}
-
-func (h *header) check(src string, version token.Version, mode lexer.Mode) error {
-	switch {
-	case string(h.magic[:]) != encodingMagic:
-		return fmt.Errorf(errNotEncoded, ErrCorrupt)
-	case h.order != byteOrderMark:
-		return fmt.Errorf(errByteOrder, ErrStale)
-	case h.format != encodingFormat:
-		return fmt.Errorf(errFormat, h.format, encodingFormat, ErrStale)
-	case h.sum != h.checksum():
-		return fmt.Errorf(errHeaderChecksum, ErrCorrupt)
-	case h.schema != schemaFingerprint():
-		return fmt.Errorf(errSchema, ErrStale)
-	case h.version != version:
-		return fmt.Errorf(errVersion, h.version, version, ErrStale)
-	case h.mode != mode:
-		return fmt.Errorf(errMode, h.mode, mode, ErrStale)
-	case h.sourceLen != uint32(len(src)) || h.source != sourceHash(src):
-		return fmt.Errorf(errSource, ErrStale)
-	}
-	return nil
 }
 
 func decodeDiagnostics(buf []byte, errs, warnings int) ([]Error, []Error) {
