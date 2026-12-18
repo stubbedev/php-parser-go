@@ -44,6 +44,9 @@ type lexer struct {
 	halted         bool
 	dropWhitespace bool
 	nesting        int
+	marking        bool
+	marks          []Checkpoint
+	resume         *resumption
 }
 
 func Lex(src string, version token.Version) []Token {
@@ -277,6 +280,9 @@ func (l *lexer) scripting(insideBraces bool) {
 		case token.CharLeftBrace:
 			depth++
 			l.emit(token.LeftBrace, start+1)
+			if l.marking && !insideBraces && l.rejoined() {
+				return
+			}
 			continue
 		case token.CharRightBrace:
 			l.emit(token.RightBrace, start+1)
@@ -284,6 +290,9 @@ func (l *lexer) scripting(insideBraces bool) {
 				return
 			}
 			depth--
+			if l.marking && !insideBraces && l.rejoined() {
+				return
+			}
 			continue
 		}
 		kind, n := token.Punctuator(src[start:], l.version)
@@ -292,6 +301,9 @@ func (l *lexer) scripting(insideBraces bool) {
 		}
 		l.emit(kind, start+n)
 		l.afterArrow = kind == token.ObjectOperator || kind == token.NullsafeObjectOperator
+		if kind == token.Semicolon && l.marking && !insideBraces && l.rejoined() {
+			return
+		}
 	}
 }
 
