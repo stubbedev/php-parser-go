@@ -26,7 +26,10 @@ go get github.com/stubbedev/php-parser-go
 | `names` | `names.Resolve` gives the fully qualified name of every class, function and constant name in a tree |
 
 Positions are byte offsets into the source (`ast.Span{Start, End}`), so
-`n.Span().Text(src)` returns the text of any node.
+`n.Span().Text(src)` returns the text of any node. `ast.NewLines(src)` maps offsets to
+lines and columns and back, counting columns in bytes (`Position`,
+`Offset`) or in UTF-16 code units as the Language Server Protocol does
+(`UTF16Position`, `UTF16Offset`).
 
 ## The tree
 
