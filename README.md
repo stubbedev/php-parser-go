@@ -46,12 +46,13 @@ freed once neither its `File` nor any node taken from it is reachable;
 Nodes are read through views, 16-byte values such as `ast.Call` or
 `ast.Expr`, with an accessor per field (`call.Callee()`, `call.Args()`).
 `n.Kind()` names a node's kind, and `ast.As[ast.Call](n)` narrows a view
-when the kind matches. A missing child is a nil view (`IsNil`), and a list is
+when the kind matches; `ast.Narrow[ast.Call](n)` does the same and gives a
+nil view otherwise. A missing child is a nil view (`IsNil`), and a list is
 an `ast.Nodes[T]`. `n.ID()` and `File.Node` name a node by a 4-byte ID that
 can be stored anywhere.
 
 `File.Encode` writes a tree to disk in a binary form, and `ast.Decode`
-reads it back about nine times faster than parsing the source again: the
+reads it back about eight times faster than parsing the source again: the
 tree's memory block is written and read as it is, behind a fixed header.
 Decode checks the bytes against the source, the PHP version, the parse mode
 and the build of this module, and returns `ast.ErrStale` or `ast.ErrCorrupt`
@@ -148,14 +149,19 @@ get memory for the tree.
 `parser.NewDocument(src, version, mode)` parses a source and keeps what it
 needs to parse the source's next version quickly. `Update(src)` relexes from
 the last `;`, `{` or `}` before the change to the first one after it where the
-lexer is back in step, and copies from the previous tree every statement and
-class member the change cannot affect, parsing only the rest. `Replace(start,
+lexer is back in step, and copies from the previous tree every statement,
+class member, and array item or call argument of 32 tokens or more that the
+change cannot affect, parsing only the rest. `Replace(start,
 end, text)` does the same for an edit whose byte range is known, as an
 editor reports it, without comparing the old and new source. The tree
 either returns is the one `parser.Parse` would build, byte for byte. A document owns
-its tree: `Update` closes the previous one, and `Close` frees the last. On the
-class files of the corpus, about 50 KB each, an edit inside one method updates
-in about 90 µs against about 215 µs to parse the file again.
+its tree: `Update` closes the previous one, and `Close` frees the last.
+`Reused()` lists the subtrees the last update copied, for `names.Update`. On
+the class files of the corpus over 20 KB, an edit inside one method updates
+in about 70 µs against about 200 µs to parse the file again; an edit in the
+middle of each corpus file takes about half the time of a parse. A file of
+many tiny array items, such as a generated lookup table, gains nothing and
+updates slightly slower than a fresh parse.
 
 ## Development
 
