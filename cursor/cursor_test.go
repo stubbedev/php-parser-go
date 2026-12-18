@@ -1,4 +1,4 @@
-package ast_test
+package cursor_test
 
 import (
 	"slices"
@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/stubbedev/php-parser-go/ast"
+	"github.com/stubbedev/php-parser-go/cursor"
 	"github.com/stubbedev/php-parser-go/internal/treetest"
 	"github.com/stubbedev/php-parser-go/token"
 )
@@ -26,10 +27,10 @@ func cursorTree(t *testing.T, marked string) (*ast.File, string, uint32) {
 	return mustParse(t, src, token.Latest), src, uint32(len("<?php\n") + len(before))
 }
 
-func callArgAt(t *testing.T, marked string) (ast.CallArg, bool) {
+func callArgAt(t *testing.T, marked string) (cursor.CallArg, bool) {
 	t.Helper()
 	file, src, off := cursorTree(t, marked)
-	return ast.CallArgAt(file, src, off)
+	return cursor.CallArgAt(file, src, off)
 }
 
 func TestCallArg(t *testing.T) {
@@ -37,23 +38,23 @@ func TestCallArg(t *testing.T) {
 		name    string
 		code    string
 		ok      bool
-		want    ast.CallArg
+		want    cursor.CallArg
 		inArray bool
 	}{
-		{name: "function", code: "\\config('a|", ok: true, want: ast.CallArg{Function: "config", Value: ast.ArgString, Partial: "a", Text: "a", Quote: "'"}},
-		{name: "callable variable", code: "$fn('a|')", ok: true, want: ast.CallArg{Value: ast.ArgString, Partial: "a", Text: "a", Quote: "'"}},
-		{name: "dynamic method", code: "$x->$m('a|')", ok: true, want: ast.CallArg{Value: ast.ArgString, Partial: "a", Text: "a", Quote: "'"}},
-		{name: "static method", code: "\\App\\Foo::bar(b|)", ok: true, want: ast.CallArg{Method: "bar", Class: `App\Foo`, Static: true, Value: ast.ArgName, Partial: "b", Text: "b"}},
-		{name: "constructor", code: "new Foo(\n    'ab|c'\n)", ok: true, want: ast.CallArg{Class: "Foo", New: true, Value: ast.ArgString, Partial: "ab", Text: "abc", Quote: "'"}},
-		{name: "second argument", code: "f('a', '|')", ok: true, want: ast.CallArg{Function: "f", Index: 1, Value: ast.ArgString, Quote: "'"}},
-		{name: "before the first argument", code: "f(|'a')", ok: true, want: ast.CallArg{Function: "f"}},
-		{name: "before a later argument", code: "f('a', |'b')", ok: true, want: ast.CallArg{Function: "f", Index: 1}},
-		{name: "plain part of an interpolated string", code: "f(\"a|$b\")", ok: true, want: ast.CallArg{Function: "f", Value: ast.ArgString, Partial: "a", Text: "a$b", Quote: `"`}},
-		{name: "unclosed interpolated string", code: "f(\"ab|", ok: true, want: ast.CallArg{Function: "f", Value: ast.ArgString, Partial: "ab", Text: "ab", Quote: `"`}},
-		{name: "array after a skipped slot", code: "f([, 'a|'])", ok: true, inArray: true, want: ast.CallArg{Function: "f", Value: ast.ArgString, Partial: "a", Text: "a", Quote: "'"}},
-		{name: "array after its last item", code: "f(['a', |])", ok: true, inArray: true, want: ast.CallArg{Function: "f"}},
-		{name: "space before a later argument", code: "f('a', | 'b')", ok: true, want: ast.CallArg{Function: "f", Index: 1}},
-		{name: "after the last argument and a comma", code: "f('a', |)", ok: true, want: ast.CallArg{Function: "f", Index: 1}},
+		{name: "function", code: "\\config('a|", ok: true, want: cursor.CallArg{Function: "config", Value: cursor.ArgString, Partial: "a", Text: "a", Quote: "'"}},
+		{name: "callable variable", code: "$fn('a|')", ok: true, want: cursor.CallArg{Value: cursor.ArgString, Partial: "a", Text: "a", Quote: "'"}},
+		{name: "dynamic method", code: "$x->$m('a|')", ok: true, want: cursor.CallArg{Value: cursor.ArgString, Partial: "a", Text: "a", Quote: "'"}},
+		{name: "static method", code: "\\App\\Foo::bar(b|)", ok: true, want: cursor.CallArg{Method: "bar", Class: `App\Foo`, Static: true, Value: cursor.ArgName, Partial: "b", Text: "b"}},
+		{name: "constructor", code: "new Foo(\n    'ab|c'\n)", ok: true, want: cursor.CallArg{Class: "Foo", New: true, Value: cursor.ArgString, Partial: "ab", Text: "abc", Quote: "'"}},
+		{name: "second argument", code: "f('a', '|')", ok: true, want: cursor.CallArg{Function: "f", Index: 1, Value: cursor.ArgString, Quote: "'"}},
+		{name: "before the first argument", code: "f(|'a')", ok: true, want: cursor.CallArg{Function: "f"}},
+		{name: "before a later argument", code: "f('a', |'b')", ok: true, want: cursor.CallArg{Function: "f", Index: 1}},
+		{name: "plain part of an interpolated string", code: "f(\"a|$b\")", ok: true, want: cursor.CallArg{Function: "f", Value: cursor.ArgString, Partial: "a", Text: "a$b", Quote: `"`}},
+		{name: "unclosed interpolated string", code: "f(\"ab|", ok: true, want: cursor.CallArg{Function: "f", Value: cursor.ArgString, Partial: "ab", Text: "ab", Quote: `"`}},
+		{name: "array after a skipped slot", code: "f([, 'a|'])", ok: true, inArray: true, want: cursor.CallArg{Function: "f", Value: cursor.ArgString, Partial: "a", Text: "a", Quote: "'"}},
+		{name: "array after its last item", code: "f(['a', |])", ok: true, inArray: true, want: cursor.CallArg{Function: "f"}},
+		{name: "space before a later argument", code: "f('a', | 'b')", ok: true, want: cursor.CallArg{Function: "f", Index: 1}},
+		{name: "after the last argument and a comma", code: "f('a', |)", ok: true, want: cursor.CallArg{Function: "f", Index: 1}},
 		{name: "integer", code: "f(1|)"},
 		{name: "after interpolation", code: "f(\"a$b|\")"},
 		{name: "heredoc", code: "f(<<<EOT\na|"},
@@ -75,7 +76,7 @@ func TestCallArg(t *testing.T) {
 			if arg.Call.IsNil() || arg.InArray != tt.inArray {
 				t.Fatalf("call %v, in array %v", arg.Call.Kind(), arg.InArray)
 			}
-			got := ast.CallArg{
+			got := cursor.CallArg{
 				Function: arg.Function, Method: arg.Method, Class: arg.Class, Static: arg.Static, New: arg.New,
 				Index: arg.Index, Value: arg.Value, Partial: arg.Partial, Text: arg.Text, Quote: arg.Quote,
 			}
@@ -90,14 +91,14 @@ func TestStringDim(t *testing.T) {
 	tests := []struct {
 		code    string
 		ok      bool
-		value   ast.ArgValue
+		value   cursor.ArgValue
 		partial string
 		keys    []string
 	}{
-		{code: "$a[|", ok: true, value: ast.ArgEmpty},
-		{code: "$a['k|", ok: true, value: ast.ArgString, partial: "k"},
-		{code: "$a['b']['k|']", ok: true, value: ast.ArgString, partial: "k", keys: []string{"b"}},
-		{code: "$a['b']\n    ['c']\n    ['k|", ok: true, value: ast.ArgString, partial: "k", keys: []string{"b", "c"}},
+		{code: "$a[|", ok: true, value: cursor.ArgEmpty},
+		{code: "$a['k|", ok: true, value: cursor.ArgString, partial: "k"},
+		{code: "$a['b']['k|']", ok: true, value: cursor.ArgString, partial: "k", keys: []string{"b"}},
+		{code: "$a['b']\n    ['c']\n    ['k|", ok: true, value: cursor.ArgString, partial: "k", keys: []string{"b", "c"}},
 		{code: "$a[$b]['k|"},
 		{code: "$a[FOO|"},
 		{code: "$a[1|]"},
@@ -107,7 +108,7 @@ func TestStringDim(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.code, func(t *testing.T) {
 			file, src, off := cursorTree(t, tt.code)
-			dim, ok := ast.StringDimAt(file, src, off)
+			dim, ok := cursor.StringDimAt(file, src, off)
 			if ok != tt.ok || ok && (dim.Value != tt.value || dim.Partial != tt.partial || dim.Fetch.IsNil() || !slices.Equal(dim.Keys, tt.keys)) {
 				t.Fatalf("got %#v, %v", dim, ok)
 			}
@@ -155,43 +156,43 @@ func TestNameSlot(t *testing.T) {
 		name string
 		code string
 		ok   bool
-		want ast.NameSlot
+		want cursor.NameSlot
 	}{
-		{name: "new", code: "$a = new |", ok: true, want: ast.NameSlot{Kind: ast.NameNew}},
-		{name: "new right after the keyword", code: "$a = new|", ok: true, want: ast.NameSlot{Kind: ast.NameNew}},
-		{name: "new with a name", code: "$a = new Fo|", ok: true, want: ast.NameSlot{Kind: ast.NameNew, Partial: "Fo"}},
-		{name: "new on the next line", code: "return new\n    App\\Fo|", ok: true, want: ast.NameSlot{Kind: ast.NameNew, Partial: `App\Fo`}},
-		{name: "new inside a call split over lines", code: "$this->add(\n    new Us|\n);", ok: true, want: ast.NameSlot{Kind: ast.NameNew, Partial: "Us"}},
+		{name: "new", code: "$a = new |", ok: true, want: cursor.NameSlot{Kind: cursor.NameNew}},
+		{name: "new right after the keyword", code: "$a = new|", ok: true, want: cursor.NameSlot{Kind: cursor.NameNew}},
+		{name: "new with a name", code: "$a = new Fo|", ok: true, want: cursor.NameSlot{Kind: cursor.NameNew, Partial: "Fo"}},
+		{name: "new on the next line", code: "return new\n    App\\Fo|", ok: true, want: cursor.NameSlot{Kind: cursor.NameNew, Partial: `App\Fo`}},
+		{name: "new inside a call split over lines", code: "$this->add(\n    new Us|\n);", ok: true, want: cursor.NameSlot{Kind: cursor.NameNew, Partial: "Us"}},
 		{name: "new in the arguments", code: "new Foo(|)"},
 		{name: "new before the keyword", code: "$a = n|ew Foo"},
 		{name: "inside the keyword of a bare new", code: "$a = n|ew"},
 		{name: "new from a variable", code: "new $cla|ss"},
 		{name: "anonymous class", code: "new class {|}"},
 		{name: "new in a comment", code: "// new Fo|"},
-		{name: "use", code: "use |", ok: true, want: ast.NameSlot{Kind: ast.NameUse}},
-		{name: "use with a name", code: `use App\Mo|`, ok: true, want: ast.NameSlot{Kind: ast.NameUse, Partial: `App\Mo`}},
-		{name: "use function", code: `use function App\he|`, ok: true, want: ast.NameSlot{Kind: ast.NameUse, Partial: `App\he`}},
-		{name: "group use split over lines", code: "use App\\{\n    Models\\Us|", ok: true, want: ast.NameSlot{Kind: ast.NameUse, Partial: `App\Models\Us`}},
-		{name: "group use after a comma", code: "use App\\{Foo, |};", ok: true, want: ast.NameSlot{Kind: ast.NameUse, Partial: `App\`}},
-		{name: "group use right after a comma", code: "use App\\{Foo,|", ok: true, want: ast.NameSlot{Kind: ast.NameUse, Partial: `App\`}},
-		{name: "group use prefix", code: "use Ap|\\{Foo};", ok: true, want: ast.NameSlot{Kind: ast.NameUse, Partial: "Ap"}},
+		{name: "use", code: "use |", ok: true, want: cursor.NameSlot{Kind: cursor.NameUse}},
+		{name: "use with a name", code: `use App\Mo|`, ok: true, want: cursor.NameSlot{Kind: cursor.NameUse, Partial: `App\Mo`}},
+		{name: "use function", code: `use function App\he|`, ok: true, want: cursor.NameSlot{Kind: cursor.NameUse, Partial: `App\he`}},
+		{name: "group use split over lines", code: "use App\\{\n    Models\\Us|", ok: true, want: cursor.NameSlot{Kind: cursor.NameUse, Partial: `App\Models\Us`}},
+		{name: "group use after a comma", code: "use App\\{Foo, |};", ok: true, want: cursor.NameSlot{Kind: cursor.NameUse, Partial: `App\`}},
+		{name: "group use right after a comma", code: "use App\\{Foo,|", ok: true, want: cursor.NameSlot{Kind: cursor.NameUse, Partial: `App\`}},
+		{name: "group use prefix", code: "use Ap|\\{Foo};", ok: true, want: cursor.NameSlot{Kind: cursor.NameUse, Partial: "Ap"}},
 		{name: "after the use statement", code: "use App\\Foo;|"},
 		{name: "use in a comment", code: "// use App|"},
-		{name: "trait use", code: "class A {\n    use Has|\n}", ok: true, want: ast.NameSlot{Kind: ast.NameUse, Partial: "Has"}},
-		{name: "trait use after a comma", code: "class A {\n    use HasA, |;\n}", ok: true, want: ast.NameSlot{Kind: ast.NameUse}},
+		{name: "trait use", code: "class A {\n    use Has|\n}", ok: true, want: cursor.NameSlot{Kind: cursor.NameUse, Partial: "Has"}},
+		{name: "trait use after a comma", code: "class A {\n    use HasA, |;\n}", ok: true, want: cursor.NameSlot{Kind: cursor.NameUse}},
 		{name: "trait use adaptations", code: "class A {\n    use HasA { fo| }\n}"},
 		{name: "after the trait use", code: "class A {\n    use HasA;|\n}"},
 		{name: "closure use", code: "function () use ($a|) {};"},
-		{name: "attribute", code: "#[|", ok: true, want: ast.NameSlot{Kind: ast.NameAttribute}},
-		{name: "attribute with a name", code: "#[Ch|", ok: true, want: ast.NameSlot{Kind: ast.NameAttribute, Partial: "Ch"}},
-		{name: "second attribute", code: "#[Unique(), Ro|", ok: true, want: ast.NameSlot{Kind: ast.NameAttribute, Partial: "Ro"}},
-		{name: "attribute split over lines", code: "#[\n    Ro|\n]\nfunction f() {}", ok: true, want: ast.NameSlot{Kind: ast.NameAttribute, Partial: "Ro"}},
-		{name: "attribute on a method", code: "class A {\n    #[Ov|\n    public function f() {}\n}", ok: true, want: ast.NameSlot{Kind: ast.NameAttribute, Partial: "Ov"}},
+		{name: "attribute", code: "#[|", ok: true, want: cursor.NameSlot{Kind: cursor.NameAttribute}},
+		{name: "attribute with a name", code: "#[Ch|", ok: true, want: cursor.NameSlot{Kind: cursor.NameAttribute, Partial: "Ch"}},
+		{name: "second attribute", code: "#[Unique(), Ro|", ok: true, want: cursor.NameSlot{Kind: cursor.NameAttribute, Partial: "Ro"}},
+		{name: "attribute split over lines", code: "#[\n    Ro|\n]\nfunction f() {}", ok: true, want: cursor.NameSlot{Kind: cursor.NameAttribute, Partial: "Ro"}},
+		{name: "attribute on a method", code: "class A {\n    #[Ov|\n    public function f() {}\n}", ok: true, want: cursor.NameSlot{Kind: cursor.NameAttribute, Partial: "Ov"}},
 		{name: "attribute arguments", code: "#[Route('/x|')]\nfunction f() {}"},
 		{name: "after the attribute", code: "#[Foo]|\nfunction f() {}"},
 		{name: "attribute in a comment", code: "// #[Fo|"},
-		{name: "pipe", code: "$a = $x |> ‸", ok: true, want: ast.NameSlot{Kind: ast.NamePipe}},
-		{name: "pipe on the next line", code: "$a = $x\n    |>\n    ‸", ok: true, want: ast.NameSlot{Kind: ast.NamePipe}},
+		{name: "pipe", code: "$a = $x |> ‸", ok: true, want: cursor.NameSlot{Kind: cursor.NamePipe}},
+		{name: "pipe on the next line", code: "$a = $x\n    |>\n    ‸", ok: true, want: cursor.NameSlot{Kind: cursor.NamePipe}},
 		{name: "pipe with a name", code: "$a = $x |> st‸"},
 		{name: "before the pipe", code: "$a = $x‸ |> "},
 		{name: "or", code: "$a = $x | ‸"},
@@ -199,7 +200,7 @@ func TestNameSlot(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			file, src, off := cursorTree(t, tt.code)
-			slot, ok := ast.NameSlotAt(file, src, off)
+			slot, ok := cursor.NameSlotAt(file, src, off)
 			if ok != tt.ok || slot != tt.want {
 				t.Fatalf("got %#v, %v; want %#v, %v", slot, ok, tt.want, tt.ok)
 			}
@@ -224,7 +225,7 @@ func TestMemberAccessAt(t *testing.T) {
 		{"$a|;", "", false},
 	} {
 		file, src, off := cursorTree(t, c.code)
-		receiver, _, static := ast.MemberAccess(ast.MemberAccessAt(file.Program().Node(), off).Node())
+		receiver, _, static := ast.MemberAccess(cursor.MemberAccessAt(file.Program().Node(), off).Node())
 		got := ""
 		if !receiver.IsNil() {
 			got = receiver.Span().Text(src)
@@ -237,7 +238,7 @@ func TestMemberAccessAt(t *testing.T) {
 
 func TestCallAt(t *testing.T) {
 	file, src, off := cursorTree(t, "f(1, g(|2));")
-	call, args := ast.CallAt(file, off)
+	call, args := cursor.CallAt(file, off)
 	if call.IsNil() || call.Span().Text(src) != "g(2)" || args.Args().Len() != 1 {
 		t.Errorf("CallAt = %q, %d arguments", call.Span().Text(src), args.Args().Len())
 	}
@@ -268,35 +269,35 @@ func TestReceiverCall(t *testing.T) {
 func TestCallArgOf(t *testing.T) {
 	file, src, off := cursorTree(t, "f('a', 'b|');")
 	call := treetest.As[ast.ExprStmt](t, file.Program().Stmts().At(0)).Expr()
-	if arg, ok := ast.CallArgOf(file, src, call, off); !ok || arg.Index != 1 || arg.Partial != "b" {
+	if arg, ok := cursor.CallArgOf(file, src, call, off); !ok || arg.Index != 1 || arg.Partial != "b" {
 		t.Errorf("CallArgOf = %+v, %v", arg, ok)
 	}
 	bare, bareSrc, _ := cursorTree(t, "new Foo;|")
 	newFoo := treetest.As[ast.ExprStmt](t, bare.Program().Stmts().At(0)).Expr()
-	if _, ok := ast.CallArgOf(bare, bareSrc, newFoo, 6); ok {
+	if _, ok := cursor.CallArgOf(bare, bareSrc, newFoo, 6); ok {
 		t.Error("new without parentheses has no argument")
 	}
-	if _, ok := ast.CallArgOf(file, src, treetest.As[ast.Call](t, call).Callee(), off); ok {
+	if _, ok := cursor.CallArgOf(file, src, treetest.As[ast.Call](t, call).Callee(), off); ok {
 		t.Error("a name is no call")
 	}
 }
 
 func TestAttributeArg(t *testing.T) {
 	tree, src, off := cursorTree(t, `#[\Symfony\Autowire(value: 'x', param: 'app.|')] function f() {}`)
-	arg, ok := ast.AttributeArgAt(tree, src, off)
+	arg, ok := cursor.AttributeArgAt(tree, src, off)
 	if !ok || !arg.Attribute || arg.Class != `\Symfony\Autowire` || arg.Index != 1 || arg.Name != "param" || arg.Partial != "app." || !arg.Call.IsNil() {
 		t.Errorf("got %+v, %v", arg, ok)
 	}
 	tree, src, off = cursorTree(t, `#[Autowire(new Expression('a|'))] function f() {}`)
-	if _, ok := ast.AttributeArgAt(tree, src, off); ok {
+	if _, ok := cursor.AttributeArgAt(tree, src, off); ok {
 		t.Error("a call inside the attribute's arguments was read as the attribute's argument")
 	}
 	tree, src, off = cursorTree(t, `#[Autowire('x')] function f() { g('|'); }`)
-	if _, ok := ast.AttributeArgAt(tree, src, off); ok {
+	if _, ok := cursor.AttributeArgAt(tree, src, off); ok {
 		t.Error("a call outside the attribute was read as its argument")
 	}
 	tree, src, off = cursorTree(t, `f(1, name: '|');`)
-	if arg, ok := ast.CallArgAt(tree, src, off); !ok || arg.Name != "name" || arg.Attribute {
+	if arg, ok := cursor.CallArgAt(tree, src, off); !ok || arg.Name != "name" || arg.Attribute {
 		t.Errorf("named call argument: got %+v, %v", arg, ok)
 	}
 }

@@ -1,9 +1,9 @@
-package ast
+package cursor
 
 import (
 	"slices"
-	"strings"
 
+	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/lexer"
 	"github.com/stubbedev/php-parser-go/token"
 )
@@ -17,11 +17,11 @@ const (
 )
 
 type CallArg struct {
-	Call     Expr
+	Call     ast.Expr
 	Function string
 	Method   string
 	Class    string
-	Receiver Expr
+	Receiver ast.Expr
 	Static   bool
 	New      bool
 	// Attribute is set for an argument of an attribute, whose name Class
@@ -39,12 +39,12 @@ type CallArg struct {
 	Text     string
 	Quote    string
 	src      string
-	args     ArgList
+	args     ast.ArgList
 }
 
 type StringDim struct {
-	Fetch   ArrayDimFetch
-	Base    Expr
+	Fetch   ast.ArrayDimFetch
+	Base    ast.Expr
 	Keys    []string
 	Value   ArgValue
 	Partial string
@@ -57,18 +57,18 @@ type cursor struct {
 	grammar token.Version
 }
 
-func CallArgAt(tree *File, src string, off uint32) (CallArg, bool) {
+func CallArgAt(tree *ast.File, src string, off uint32) (CallArg, bool) {
 	return cursor{src: src, off: off, grammar: tree.Version}.callArg(tree)
 }
 
 // AttributeArgAt reads the argument of the attribute at offset off, as
 // CallArgAt reads a call's. It reports false when a call inside the
 // attribute's arguments holds off: CallArgAt reads that one.
-func AttributeArgAt(tree *File, src string, off uint32) (CallArg, bool) {
+func AttributeArgAt(tree *ast.File, src string, off uint32) (CallArg, bool) {
 	cur := cursor{src: src, off: off, grammar: tree.Version}
-	var attr Attribute
-	cur.visit(tree.Program().Node(), func(n Node) {
-		if a, ok := As[Attribute](n); ok && cur.inArgs(a.Args()) {
+	var attr ast.Attribute
+	cur.visit(tree.Program().Node(), func(n ast.Node) {
+		if a, ok := ast.As[ast.Attribute](n); ok && cur.inArgs(a.Args()) {
 			attr = a
 		}
 	})
@@ -78,7 +78,7 @@ func AttributeArgAt(tree *File, src string, off uint32) (CallArg, bool) {
 	if call, _ := cur.call(attr.Node()); !call.IsNil() {
 		return CallArg{}, false
 	}
-	out, ok := cur.argOf(Expr{}, attr.Args())
+	out, ok := cur.argOf(ast.Expr{}, attr.Args())
 	if !ok {
 		return CallArg{}, false
 	}
@@ -86,11 +86,11 @@ func AttributeArgAt(tree *File, src string, off uint32) (CallArg, bool) {
 	return out, true
 }
 
-func StringDimAt(tree *File, src string, off uint32) (StringDim, bool) {
+func StringDimAt(tree *ast.File, src string, off uint32) (StringDim, bool) {
 	cur := cursor{src: src, off: off, grammar: tree.Version}
-	var fetch ArrayDimFetch
-	cur.visit(tree.Program().Node(), func(n Node) {
-		if f, ok := As[ArrayDimFetch](n); ok && cur.inBrackets(f.Array().Span().End, f.Span().End, f.Unclosed()) {
+	var fetch ast.ArrayDimFetch
+	cur.visit(tree.Program().Node(), func(n ast.Node) {
+		if f, ok := ast.As[ast.ArrayDimFetch](n); ok && cur.inBrackets(f.Array().Span().End, f.Span().End, f.Unclosed()) {
 			fetch = f
 		}
 	})
@@ -108,12 +108,12 @@ func StringDimAt(tree *File, src string, off uint32) (StringDim, bool) {
 	return StringDim{Fetch: fetch, Base: base, Keys: keys, Value: value, Partial: partial, Quote: quote}, true
 }
 
-func dimKeys(src string, e Expr) (Expr, []string, bool) {
+func dimKeys(src string, e ast.Expr) (ast.Expr, []string, bool) {
 	var keys []string
-	for fetch, ok := As[ArrayDimFetch](e); ok; fetch, ok = As[ArrayDimFetch](e) {
-		key, isString := StringValue(fetch.Dim(), src)
+	for fetch, ok := ast.As[ast.ArrayDimFetch](e); ok; fetch, ok = ast.As[ast.ArrayDimFetch](e) {
+		key, isString := ast.StringValue(fetch.Dim(), src)
 		if !isString {
-			return Expr{}, nil, false
+			return ast.Expr{}, nil, false
 		}
 		keys = append(keys, key)
 		e = fetch.Array()
@@ -132,78 +132,60 @@ func (a CallArg) ArgCount() int {
 }
 
 func (a CallArg) StringArg(i int) (string, bool) {
-	return StringValue(a.Arg(i), a.src)
+	return ast.StringValue(a.Arg(i), a.src)
 }
 
-func (a CallArg) Arg(i int) Expr {
+func (a CallArg) Arg(i int) ast.Expr {
 	if args := a.args.Args(); i < args.Len() {
 		return args.At(i).Value()
 	}
-	return Expr{}
+	return ast.Expr{}
 }
 
 func (a CallArg) ReceiverCall() (function, firstArg string, ok bool) {
-	call, isCall := As[Call](a.Receiver)
+	call, isCall := ast.As[ast.Call](a.Receiver)
 	if !isCall || call.Args().Args().Len() == 0 {
 		return "", "", false
 	}
-	function = FunctionName(a.src, call)
-	firstArg, ok = StringValue(call.Args().Args().At(0).Value(), a.src)
+	function = ast.FunctionName(a.src, call)
+	firstArg, ok = ast.StringValue(call.Args().Args().At(0).Value(), a.src)
 	return function, firstArg, ok && function != ""
 }
 
-func CallAt(tree *File, off uint32) (Expr, ArgList) {
+func CallAt(tree *ast.File, off uint32) (ast.Expr, ast.ArgList) {
 	return cursor{off: off}.call(tree.Program().Node())
 }
 
-func FunctionName(src string, call Call) string {
-	return className(src, call.Callee())
-}
-
-func (cur cursor) visit(n Node, f func(Node)) {
+func (cur cursor) visit(n ast.Node, f func(ast.Node)) {
 	span := n.Span()
 	if cur.off < span.Start || cur.off > span.End {
 		return
 	}
 	f(n)
-	Children(n, func(c Node) { cur.visit(c, f) })
+	ast.Children(n, func(c ast.Node) { cur.visit(c, f) })
 }
 
 func (cur cursor) inBrackets(open, end uint32, unclosed bool) bool {
 	return open < cur.off && (cur.off < end || unclosed && cur.off == end)
 }
 
-func (cur cursor) inArgs(args ArgList) bool {
+func (cur cursor) inArgs(args ast.ArgList) bool {
 	span := args.Span()
 	return !args.IsNil() && cur.inBrackets(span.Start, span.End, args.Unclosed())
 }
 
-func argList(n Node) ArgList {
-	switch n.Kind() {
-	case KindCall:
-		return Call{node: n.node}.Args()
-	case KindMethodCall:
-		return MethodCall{node: n.node}.Args()
-	case KindStaticCall:
-		return StaticCall{node: n.node}.Args()
-	case KindNew:
-		return New{node: n.node}.Args()
-	}
-	return ArgList{}
-}
-
-func (cur cursor) call(root Node) (Expr, ArgList) {
-	var call Expr
-	var args ArgList
-	cur.visit(root, func(n Node) {
-		if list := argList(n); cur.inArgs(list) {
-			call, args = Expr{node: n.node}, list
+func (cur cursor) call(root ast.Node) (ast.Expr, ast.ArgList) {
+	var call ast.Expr
+	var args ast.ArgList
+	cur.visit(root, func(n ast.Node) {
+		if list := ast.ArgsOf(n); cur.inArgs(list) {
+			call, args = ast.Narrow[ast.Expr](n), list
 		}
 	})
 	return call, args
 }
 
-func (cur cursor) callArg(tree *File) (CallArg, bool) {
+func (cur cursor) callArg(tree *ast.File) (CallArg, bool) {
 	call, args := cur.call(tree.Program().Node())
 	if call.IsNil() {
 		return CallArg{}, false
@@ -213,15 +195,15 @@ func (cur cursor) callArg(tree *File) (CallArg, bool) {
 
 // CallArgOf reads the argument of call, a call in tree, that holds offset
 // off, as CallArgAt reads the one of the innermost call there.
-func CallArgOf(tree *File, src string, call Expr, off uint32) (CallArg, bool) {
-	args := argList(call.Node())
+func CallArgOf(tree *ast.File, src string, call ast.Expr, off uint32) (CallArg, bool) {
+	args := ast.ArgsOf(call.Node())
 	if args.IsNil() {
 		return CallArg{}, false
 	}
 	return cursor{src: src, off: off, grammar: tree.Version}.argOf(call, args)
 }
 
-func (cur cursor) argOf(call Expr, args ArgList) (CallArg, bool) {
+func (cur cursor) argOf(call ast.Expr, args ast.ArgList) (CallArg, bool) {
 	index, arg, ok := itemAt(cur, args.Args())
 	if !ok {
 		return CallArg{}, false
@@ -232,7 +214,7 @@ func (cur cursor) argOf(call Expr, args ArgList) (CallArg, bool) {
 	if name := arg.Name(); !name.IsNil() {
 		out.Name = name.Span().Text(cur.src)
 	}
-	if array, ok := As[Array](value); ok && cur.inBrackets(array.Span().Start, array.Span().End, array.Unclosed()) {
+	if array, ok := ast.As[ast.Array](value); ok && cur.inBrackets(array.Span().Start, array.Span().End, array.Unclosed()) {
 		out.InArray = true
 		if value, ok = cur.arrayElement(array); !ok {
 			return CallArg{}, false
@@ -242,48 +224,32 @@ func (cur cursor) argOf(call Expr, args ArgList) (CallArg, bool) {
 	return out, ok
 }
 
-func (cur cursor) callee(call Expr, out *CallArg) {
+func (cur cursor) callee(call ast.Expr, out *CallArg) {
 	switch call.Kind() {
-	case KindCall:
-		out.Function = FunctionName(cur.src, Call{node: call.node})
-	case KindMethodCall:
-		out.Receiver, out.Method = MethodCall{node: call.node}.Object(), MethodName(cur.src, call)
-	case KindStaticCall:
-		class := StaticCall{node: call.node}.Class()
-		out.Receiver, out.Static, out.Method = class, true, MethodName(cur.src, call)
-		out.Class = className(cur.src, class)
-	case KindNew:
-		out.New, out.Class = true, className(cur.src, New{node: call.node}.Class())
+	case ast.KindCall:
+		out.Function = ast.FunctionName(cur.src, ast.Narrow[ast.Call](call))
+	case ast.KindMethodCall:
+		out.Receiver, out.Method = ast.Narrow[ast.MethodCall](call).Object(), ast.MethodName(cur.src, call)
+	case ast.KindStaticCall:
+		class := ast.Narrow[ast.StaticCall](call).Class()
+		out.Receiver, out.Static, out.Method = class, true, ast.MethodName(cur.src, call)
+		out.Class = ast.ClassName(cur.src, class)
+	case ast.KindNew:
+		out.New, out.Class = true, ast.ClassName(cur.src, ast.Narrow[ast.New](call).Class())
 	}
 }
 
-func className(src string, e Expr) string {
-	name, ok := As[ConstFetch](e)
-	if !ok {
-		return ""
-	}
-	return strings.TrimPrefix(name.Name().Span().Text(src), string(token.CharBackslash))
-}
-
-func MethodName(src string, call Expr) string {
-	_, name, _ := MemberAccess(call.Node())
-	if id, ok := As[IdentifierExpr](name); ok {
-		return id.Span().Text(src)
-	}
-	return ""
-}
-
-func (cur cursor) arrayElement(array Array) (Expr, bool) {
+func (cur cursor) arrayElement(array ast.Array) (ast.Expr, bool) {
 	for _, item := range array.Items().All() {
 		if !item.IsNil() && !item.Key().IsNil() {
-			return Expr{}, false
+			return ast.Expr{}, false
 		}
 	}
 	_, item, ok := itemAt(cur, array.Items())
 	return item.Value(), ok
 }
 
-func itemAt[T View[T]](cur cursor, items Nodes[T]) (int, T, bool) {
+func itemAt[T ast.View[T]](cur cursor, items ast.Nodes[T]) (int, T, bool) {
 	var none T
 	prevEnd, i := uint32(0), 0
 	for _, item := range items.All() {
@@ -318,38 +284,38 @@ func (cur cursor) tokenIn(from, to uint32, kind token.Kind) bool {
 	return false
 }
 
-func (cur cursor) classify(e Expr) (value ArgValue, partial, text, quote string, ok bool) {
+func (cur cursor) classify(e ast.Expr) (value ArgValue, partial, text, quote string, ok bool) {
 	span := e.Span()
-	if e.IsNil() || IsMissing(e) || cur.off <= span.Start {
+	if e.IsNil() || ast.IsMissing(e) || cur.off <= span.Start {
 		return ArgEmpty, "", "", "", true
 	}
 	switch e.Kind() {
-	case KindLiteral:
-		tok := Literal{node: e.node}.Token()
+	case ast.KindLiteral:
+		tok := ast.Narrow[ast.Literal](e).Token()
 		closed := tok == token.ConstantString
 		if !closed && tok != token.EncapsedAndWhitespace || cur.off == span.End && closed {
 			return 0, "", "", "", false
 		}
 		return ArgString, cur.src[span.Start+1 : cur.off], cur.stringText(span, closed), cur.src[span.Start : span.Start+1], true
-	case KindInterpolatedString:
-		s := InterpolatedString{node: e.node}
+	case ast.KindInterpolatedString:
+		s := ast.Narrow[ast.InterpolatedString](e)
 		if s.Token() != token.DoubleQuote {
 			return 0, "", "", "", false
 		}
 		for _, part := range s.Parts().All() {
-			if part.Kind() != KindStringPart && part.Span().Start < cur.off {
+			if part.Kind() != ast.KindStringPart && part.Span().Start < cur.off {
 				return 0, "", "", "", false
 			}
 		}
 		closed := span.End-span.Start > 1 && cur.src[span.End-1] == token.CharDoubleQuote
 		return ArgString, cur.src[span.Start+1 : cur.off], cur.stringText(span, closed), string(token.CharDoubleQuote), true
-	case KindConstFetch:
+	case ast.KindConstFetch:
 		return ArgName, cur.src[span.Start:cur.off], span.Text(cur.src), "", true
 	}
 	return 0, "", "", "", false
 }
 
-func (cur cursor) stringText(span Span, closed bool) string {
+func (cur cursor) stringText(span ast.Span, closed bool) string {
 	if closed {
 		return cur.src[span.Start+1 : span.End-1]
 	}

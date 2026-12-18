@@ -194,7 +194,7 @@ func (r *resolver) open(start uint32, namespace string) {
 func (r *resolver) topLevel(s ast.Stmt) {
 	switch s.Kind() {
 	case ast.KindNamespace:
-		ns := as[ast.Namespace](s)
+		ns := ast.Narrow[ast.Namespace](s)
 		name := ""
 		if n := ns.Name(); !n.IsNil() {
 			name = r.canonical(n.Span().Text(r.src))
@@ -208,7 +208,7 @@ func (r *resolver) topLevel(s ast.Stmt) {
 		}
 		r.open(ns.Span().End, "")
 	case ast.KindUse:
-		r.use(as[ast.Use](s))
+		r.use(ast.Narrow[ast.Use](s))
 	}
 }
 
@@ -252,11 +252,6 @@ func importSymbol(k token.Kind) Symbol {
 		return Constant
 	}
 	return Class
-}
-
-func as[T ast.View[T], V ast.View[V]](n V) T {
-	t, _ := ast.As[T](n)
-	return t
 }
 
 func (r *resolver) scan(prev *Table, reused []ast.Relocation) {
@@ -311,52 +306,52 @@ func (r *resolver) classes(names ast.Nodes[ast.Name]) {
 func (r *resolver) node(n ast.Node) {
 	switch n.Kind() {
 	case ast.KindCall:
-		r.claim(as[ast.Call](n).Callee(), Function)
+		r.claim(ast.Narrow[ast.Call](n).Callee(), Function)
 	case ast.KindNew:
-		r.claim(as[ast.New](n).Class(), Class)
+		r.claim(ast.Narrow[ast.New](n).Class(), Class)
 	case ast.KindStaticCall:
-		r.claim(as[ast.StaticCall](n).Class(), Class)
+		r.claim(ast.Narrow[ast.StaticCall](n).Class(), Class)
 	case ast.KindClassConstFetch:
-		r.claim(as[ast.ClassConstFetch](n).Class(), Class)
+		r.claim(ast.Narrow[ast.ClassConstFetch](n).Class(), Class)
 	case ast.KindStaticPropertyFetch:
-		r.claim(as[ast.StaticPropertyFetch](n).Class(), Class)
+		r.claim(ast.Narrow[ast.StaticPropertyFetch](n).Class(), Class)
 	case ast.KindInstanceOf:
-		r.claim(as[ast.InstanceOf](n).Class(), Class)
+		r.claim(ast.Narrow[ast.InstanceOf](n).Class(), Class)
 	case ast.KindConstFetch:
 		if !r.isClaimed(n.ID()) {
-			r.reference(as[ast.ConstFetch](n).Name(), Constant)
+			r.reference(ast.Narrow[ast.ConstFetch](n).Name(), Constant)
 		}
 	case ast.KindNamedType:
-		r.typeName(as[ast.NamedType](n).Name())
+		r.typeName(ast.Narrow[ast.NamedType](n).Name())
 	case ast.KindAttribute:
-		r.reference(as[ast.Attribute](n).Name(), Class)
+		r.reference(ast.Narrow[ast.Attribute](n).Name(), Class)
 	case ast.KindCatch:
-		r.classes(as[ast.Catch](n).Types())
+		r.classes(ast.Narrow[ast.Catch](n).Types())
 	case ast.KindTraitUse:
-		r.classes(as[ast.TraitUse](n).Traits())
+		r.classes(ast.Narrow[ast.TraitUse](n).Traits())
 	case ast.KindTraitAdaptation:
-		a := as[ast.TraitAdaptation](n)
+		a := ast.Narrow[ast.TraitAdaptation](n)
 		r.reference(a.Trait(), Class)
 		r.classes(a.InsteadOf())
 	case ast.KindClassDecl:
-		c := as[ast.ClassDecl](n)
+		c := ast.Narrow[ast.ClassDecl](n)
 		r.declare(c.Name(), Class)
 		r.reference(c.Extends(), Class)
 		r.classes(c.Implements())
 	case ast.KindInterfaceDecl:
-		i := as[ast.InterfaceDecl](n)
+		i := ast.Narrow[ast.InterfaceDecl](n)
 		r.declare(i.Name(), Class)
 		r.classes(i.Extends())
 	case ast.KindEnumDecl:
-		e := as[ast.EnumDecl](n)
+		e := ast.Narrow[ast.EnumDecl](n)
 		r.declare(e.Name(), Class)
 		r.classes(e.Implements())
 	case ast.KindTraitDecl:
-		r.declare(as[ast.TraitDecl](n).Name(), Class)
+		r.declare(ast.Narrow[ast.TraitDecl](n).Name(), Class)
 	case ast.KindFunctionDecl:
-		r.declare(as[ast.FunctionDecl](n).Name(), Function)
+		r.declare(ast.Narrow[ast.FunctionDecl](n).Name(), Function)
 	case ast.KindConst:
-		for _, item := range as[ast.Const](n).Items().All() {
+		for _, item := range ast.Narrow[ast.Const](n).Items().All() {
 			if !item.IsNil() {
 				r.declare(item.Name(), Constant)
 			}

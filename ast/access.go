@@ -26,25 +26,6 @@ func IsMissing(e Expr) bool {
 	return e.Kind() == KindBadExpr && span.Start == span.End
 }
 
-func MemberAccessAt(root Node, off uint32) Expr {
-	var best Expr
-	var visit func(n Node)
-	visit = func(n Node) {
-		span := n.Span()
-		if off < span.Start || off > span.End {
-			return
-		}
-		if recv, name, _ := MemberAccess(n); !recv.IsNil() && recv.Span().End < off && (off <= name.Span().End || IsMissing(name)) {
-			if best.IsNil() || span.End-span.Start <= best.Span().End-best.Span().Start {
-				best = Expr{node: n.node}
-			}
-		}
-		Children(n, visit)
-	}
-	visit(root)
-	return best
-}
-
 func ExprSpanning(root Node, span Span) Expr {
 	var found Expr
 	Walk(root, func(n Node) bool {

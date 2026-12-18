@@ -29,26 +29,21 @@ type classParts struct {
 	backing    ast.Type
 }
 
-func as[T ast.View[T]](n ast.Node) T {
-	t, _ := ast.As[T](n)
-	return t
-}
-
 var classDecls = [ast.NumKinds]func(ast.Node) classParts{
 	ast.KindClassDecl: func(n ast.Node) classParts {
-		c := as[ast.ClassDecl](n)
+		c := ast.Narrow[ast.ClassDecl](n)
 		return classParts{kind: Class, name: c.Name(), span: c.Span(), doc: c.Doc(), modifiers: c.Modifiers(), parent: c.Extends(), implements: c.Implements(), members: c.Members()}
 	},
 	ast.KindInterfaceDecl: func(n ast.Node) classParts {
-		i := as[ast.InterfaceDecl](n)
+		i := ast.Narrow[ast.InterfaceDecl](n)
 		return classParts{kind: Interface, name: i.Name(), span: i.Span(), doc: i.Doc(), extends: i.Extends(), members: i.Members()}
 	},
 	ast.KindTraitDecl: func(n ast.Node) classParts {
-		t := as[ast.TraitDecl](n)
+		t := ast.Narrow[ast.TraitDecl](n)
 		return classParts{kind: Trait, name: t.Name(), span: t.Span(), doc: t.Doc(), members: t.Members()}
 	},
 	ast.KindEnumDecl: func(n ast.Node) classParts {
-		e := as[ast.EnumDecl](n)
+		e := ast.Narrow[ast.EnumDecl](n)
 		return classParts{kind: Enum, name: e.Name(), span: e.Span(), doc: e.Doc(), implements: e.Implements(), members: e.Members(), backing: e.BackingType()}
 	},
 }
@@ -100,11 +95,11 @@ func (b *builder) visit(n ast.Node) bool {
 	}
 	switch n.Kind() {
 	case ast.KindFunctionDecl:
-		b.function(as[ast.FunctionDecl](n))
+		b.function(ast.Narrow[ast.FunctionDecl](n))
 	case ast.KindConst:
-		b.constants(as[ast.Const](n))
+		b.constants(ast.Narrow[ast.Const](n))
 	case ast.KindCall:
-		b.define(as[ast.Call](n))
+		b.define(ast.Narrow[ast.Call](n))
 	}
 	return true
 }
@@ -207,16 +202,16 @@ func (b *builder) members(ms ast.Nodes[ast.Member]) (list, list) {
 	for _, m := range ms.All() {
 		switch m.Kind() {
 		case ast.KindMethod:
-			b.method(as[ast.Method](m.Node()))
+			b.method(ast.Narrow[ast.Method](m))
 		case ast.KindProperty:
-			b.property(as[ast.Property](m.Node()))
+			b.property(ast.Narrow[ast.Property](m))
 		case ast.KindClassConst:
-			b.classConst(as[ast.ClassConst](m.Node()))
+			b.classConst(ast.Narrow[ast.ClassConst](m))
 		case ast.KindEnumCase:
-			c := as[ast.EnumCase](m.Node())
+			c := ast.Narrow[ast.EnumCase](m)
 			b.t.members = append(b.t.members, memberRecord{kind: Case, name: b.identifier(c.Name()), span: c.Span(), nameSpan: c.Name().Span(), doc: c.Doc(), value: spanOf(c.Value())})
 		case ast.KindTraitUse:
-			b.nameList(as[ast.TraitUse](m.Node()).Traits())
+			b.nameList(ast.Narrow[ast.TraitUse](m).Traits())
 		}
 	}
 	return b.since(first, len(b.t.members)), b.since(traits, len(b.t.names))
@@ -368,7 +363,7 @@ func (b *builder) typeText(t ast.Type) text {
 func (b *builder) writeType(dst []byte, t ast.Type) []byte {
 	switch t.Kind() {
 	case ast.KindNamedType:
-		name := as[ast.NamedType](t.Node()).Name()
+		name := ast.Narrow[ast.NamedType](t).Name()
 		if r, ok := b.names.Lookup(name.ID()); ok {
 			return append(append(dst, token.CharBackslash), r.Name...)
 		}
@@ -378,11 +373,11 @@ func (b *builder) writeType(dst []byte, t ast.Type) []byte {
 		}
 		return dst
 	case ast.KindNullableType:
-		return b.writeType(append(dst, token.CharQuestion), as[ast.NullableType](t.Node()).Inner())
+		return b.writeType(append(dst, token.CharQuestion), ast.Narrow[ast.NullableType](t).Inner())
 	case ast.KindUnionType:
-		return b.writeTypes(dst, as[ast.UnionType](t.Node()).Types(), token.CharVerticalBar)
+		return b.writeTypes(dst, ast.Narrow[ast.UnionType](t).Types(), token.CharVerticalBar)
 	case ast.KindIntersectionType:
-		return b.writeTypes(dst, as[ast.IntersectionType](t.Node()).Types(), token.CharAmpersand)
+		return b.writeTypes(dst, ast.Narrow[ast.IntersectionType](t).Types(), token.CharAmpersand)
 	}
 	return dst
 }

@@ -21,7 +21,8 @@ go get github.com/stubbedev/php-parser-go
 | --- | --- |
 | `token` | Token kinds, PHP versions (`token.PHP74` to `token.Latest`) and which kinds each version has |
 | `lexer` | `lexer.Lex` turns source into tokens covering every byte; `lexer.LexCode` starts inside `<?php`; `lexer.Syntax` relexes only around an edit |
-| `ast` | The syntax tree: node kinds, typed views, byte-offset spans, `ast.Walk`, and cursor and line helpers |
+| `ast` | The syntax tree: node kinds, typed views, byte-offset spans, `ast.Walk`, and line helpers |
+| `cursor` | What an editor's cursor is in: the call argument, array key, name or member access at an offset |
 | `parser` | `parser.Parse` and `parser.ParseCode` build an `*ast.File` from source; `parser.NewDocument` reparses a changing source incrementally |
 | `names` | `names.Resolve` gives the fully qualified name of every class, function and constant name in a tree |
 | `phpdoc` | `Doc.Parse` reads a doc comment into its summary, description and tags, with PHPStan and Psalm types |

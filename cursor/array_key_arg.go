@@ -1,4 +1,8 @@
-package ast
+package cursor
+
+import (
+	"github.com/stubbedev/php-parser-go/ast"
+)
 
 // ArrayKeyArgAt reads the call argument at offset off when it is an array
 // literal and off is on one of its keys: a key being typed (`['lab|' => …]`),
@@ -6,7 +10,7 @@ package ast
 // Value, Partial, Text and Quote describe that key, and ArrayKey and
 // InArray are set. It reports false for a value of a keyed item, a nested
 // array, or an argument that isn't an array.
-func ArrayKeyArgAt(tree *File, src string, off uint32) (CallArg, bool) {
+func ArrayKeyArgAt(tree *ast.File, src string, off uint32) (CallArg, bool) {
 	cur := cursor{src: src, off: off, grammar: tree.Version}
 	call, args := cur.call(tree.Program().Node())
 	if call.IsNil() {
@@ -16,7 +20,7 @@ func ArrayKeyArgAt(tree *File, src string, off uint32) (CallArg, bool) {
 	if !ok || arg.IsNil() {
 		return CallArg{}, false
 	}
-	array, ok := As[Array](arg.Value())
+	array, ok := ast.As[ast.Array](arg.Value())
 	if !ok || !cur.inBrackets(array.Span().Start, array.Span().End, array.Unclosed()) {
 		return CallArg{}, false
 	}
@@ -24,7 +28,7 @@ func ArrayKeyArgAt(tree *File, src string, off uint32) (CallArg, bool) {
 	if !ok {
 		return CallArg{}, false
 	}
-	var key Expr
+	var key ast.Expr
 	if !item.IsNil() {
 		switch {
 		case item.Unpack() || item.ByRef():

@@ -1,10 +1,10 @@
-package ast_test
+package cursor_test
 
 import (
 	"strings"
 	"testing"
 
-	"github.com/stubbedev/php-parser-go/ast"
+	"github.com/stubbedev/php-parser-go/cursor"
 	"github.com/stubbedev/php-parser-go/token"
 )
 
@@ -14,13 +14,13 @@ func TestArrayKeyArgAt(t *testing.T) {
 		ok      bool
 		index   int
 		partial string
-		value   ast.ArgValue
+		value   cursor.ArgValue
 	}{
-		{`$b->add('name', T::class, ['lab|']);`, true, 2, "lab", ast.ArgString},
-		{`$b->add('name', T::class, ['label' => 'x', 'req|']);`, true, 2, "req", ast.ArgString},
-		{`$b->add('name', T::class, ['lab|el' => 'x']);`, true, 2, "lab", ast.ArgString},
-		{`$b->add('name', T::class, ['label' => 'x', |]);`, true, 2, "", ast.ArgEmpty},
-		{`$b->add('name', T::class, [|]);`, true, 2, "", ast.ArgEmpty},
+		{`$b->add('name', T::class, ['lab|']);`, true, 2, "lab", cursor.ArgString},
+		{`$b->add('name', T::class, ['label' => 'x', 'req|']);`, true, 2, "req", cursor.ArgString},
+		{`$b->add('name', T::class, ['lab|el' => 'x']);`, true, 2, "lab", cursor.ArgString},
+		{`$b->add('name', T::class, ['label' => 'x', |]);`, true, 2, "", cursor.ArgEmpty},
+		{`$b->add('name', T::class, [|]);`, true, 2, "", cursor.ArgEmpty},
 		{`$b->add('name', T::class, ['label' => 'x|']);`, false, 0, "", 0},
 		{`$b->add('name', T::class, ['attr' => ['cl|']]);`, false, 0, "", 0},
 		{`$b->add('name', T::class, [Foo|]);`, false, 0, "", 0},
@@ -31,7 +31,7 @@ func TestArrayKeyArgAt(t *testing.T) {
 		src := "<?php\n" + tc.src[:at] + tc.src[at+1:]
 		off := uint32(len("<?php\n") + at)
 		tree := mustParse(t, src, token.Latest)
-		arg, ok := ast.ArrayKeyArgAt(tree, src, off)
+		arg, ok := cursor.ArrayKeyArgAt(tree, src, off)
 		if ok != tc.ok {
 			t.Errorf("%s: ok = %v", tc.src, ok)
 			continue

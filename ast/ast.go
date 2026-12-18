@@ -160,6 +160,11 @@ func As[T View[T], V View[V]](n V) (T, bool) {
 	return t.wrap(n.base()), true
 }
 
+func Narrow[T View[T], V View[V]](n V) T {
+	t, _ := As[T](n)
+	return t
+}
+
 type Nodes[T View[T]] struct {
 	f   *File
 	off uint32
