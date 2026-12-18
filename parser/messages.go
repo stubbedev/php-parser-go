@@ -63,6 +63,7 @@ const (
 	featureCatchWithoutVariable = "catching an exception without a variable"
 
 	errParsing         = "parsing %d bytes of PHP: %w"
+	errUpdating        = "updating a document to %d bytes of PHP: %w"
 	errAllocatingToken = "allocating %d tokens: %w"
 	errFreeingTokens   = "freeing the tokens: %w"
 

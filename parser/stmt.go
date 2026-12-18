@@ -42,6 +42,13 @@ func (p *parser) endStatement() {
 }
 
 func (p *parser) statement() ast.Stmt {
+	if !p.incremental() {
+		return p.untracedStatement()
+	}
+	return traced(p, callStatement, (*parser).untracedStatement)
+}
+
+func (p *parser) untracedStatement() ast.Stmt {
 	start := p.start()
 	if !p.enter() {
 		return p.b.AddBadStmt(ast.BadStmtData{Span: p.span(start)}).Stmt()

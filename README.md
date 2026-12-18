@@ -20,9 +20,9 @@ go get github.com/stubbedev/php-parser-go
 | Package | What it holds |
 | --- | --- |
 | `token` | Token kinds, PHP versions (`token.PHP74` to `token.Latest`) and which kinds each version has |
-| `lexer` | `lexer.Lex` turns source into tokens covering every byte; `lexer.LexCode` starts inside `<?php` |
+| `lexer` | `lexer.Lex` turns source into tokens covering every byte; `lexer.LexCode` starts inside `<?php`; `lexer.Syntax` relexes only around an edit |
 | `ast` | The syntax tree: node kinds, typed views, byte-offset spans, `ast.Walk`, and cursor and line helpers |
-| `parser` | `parser.Parse` and `parser.ParseCode` build an `*ast.File` from source |
+| `parser` | `parser.Parse` and `parser.ParseCode` build an `*ast.File` from source; `parser.NewDocument` reparses a changing source incrementally |
 | `names` | `names.Resolve` gives the fully qualified name of every class, function and constant name in a tree |
 
 Positions are byte offsets into the source (`ast.Span{Start, End}`), so
@@ -96,6 +96,18 @@ so a file being typed still has a tree. Constructs PHP accepts but warns about
 go to `File.Warnings`. A panic inside the parser is recovered and reported as
 an error in `File.Errors`. `Parse` itself returns an error only when it cannot
 get memory for the tree.
+
+## Edits
+
+`parser.NewDocument(src, version, mode)` parses a source and keeps what it
+needs to parse the source's next version quickly. `Update(src)` relexes from
+the last `;`, `{` or `}` before the change to the first one after it where the
+lexer is back in step, and copies from the previous tree every statement and
+class member the change cannot affect, parsing only the rest. The tree it
+returns is the one `parser.Parse` would build, byte for byte. A document owns
+its tree: `Update` closes the previous one, and `Close` frees the last. On the
+class files of the corpus, about 50 KB each, an edit inside one method updates
+in about 90 µs against about 215 µs to parse the file again.
 
 ## Development
 

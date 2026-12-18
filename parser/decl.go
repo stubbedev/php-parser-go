@@ -403,6 +403,13 @@ func (p *parser) members() ast.Nodes[ast.Member] {
 }
 
 func (p *parser) member() ast.Member {
+	if !p.incremental() {
+		return p.untracedMember()
+	}
+	return traced(p, callMember, (*parser).untracedMember)
+}
+
+func (p *parser) untracedMember() ast.Member {
 	start, from := p.start(), p.pos
 	attrs := p.attributes()
 	doc := p.docSince(from)

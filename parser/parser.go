@@ -34,6 +34,12 @@ type parser struct {
 	docAt   int
 	depth   int
 	closers []int32
+
+	horizon    int
+	peak       int
+	errorCalls int
+	trace      *trace
+	from       *reuse
 }
 
 const (
@@ -48,12 +54,18 @@ var lexers = [...]lexFunc{
 	lexer.ModeCode: lexer.AppendSyntaxCode,
 }
 
+type input struct {
+	src     string
+	version token.Version
+	mode    lexer.Mode
+}
+
 func Parse(src string, version token.Version) (*ast.File, error) {
-	return parse(src, version, lexer.ModeFile)
+	return run(input{src, version, lexer.ModeFile})
 }
 
 func ParseCode(src string, version token.Version) (*ast.File, error) {
-	return parse(src, version, lexer.ModeCode)
+	return run(input{src, version, lexer.ModeCode})
 }
 
 type workspace struct {
@@ -112,16 +124,20 @@ func (t *tokenBuffer) room(n int) ([]lexer.Token, error) {
 	return mem.Elems()[:0], nil
 }
 
-func parse(src string, version token.Version, mode lexer.Mode) (*ast.File, error) {
+func run(in input) (*ast.File, error) {
 	w := takeWorkspace()
-	buf, err := w.tokens.room(len(src) + tokenSlack)
+	buf, err := w.tokens.room(len(in.src) + tokenSlack)
 	if err != nil {
-		return nil, fmt.Errorf(errParsing, len(src), err)
+		return nil, fmt.Errorf(errParsing, len(in.src), err)
 	}
-	b := w.b
-	all := lexers[mode](buf, src, version)
+	all := lexers[in.mode](buf, in.src, in.version)
+	return w.parse(in, all, all[:0], nil)
+}
+
+func (w *workspace) parse(in input, all, toks []lexer.Token, inc *increment) (*ast.File, error) {
+	src, b := in.src, w.b
 	all, shebang := skipShebang(src, all)
-	p := &parser{src: src, version: version, b: b, toks: all[:0], stmts: w.stmts}
+	p := &parser{src: src, version: in.version, b: b, toks: toks, stmts: w.stmts}
 	pending := 0
 	for _, tok := range all {
 		switch tok.Kind {
@@ -137,7 +153,13 @@ func parse(src string, version token.Version, mode lexer.Mode) (*ast.File, error
 		}
 	}
 	p.attachDocs(pending, uint32(len(src)))
+	if inc != nil {
+		inc.begin(p)
+	}
 	p.guard(p.file)
+	if inc != nil {
+		inc.record.finish(p.toks)
+	}
 	slices.SortStableFunc(p.errors, func(a, b ast.Error) int { return cmp.Compare(a.Start, b.Start) })
 	root := b.AddProgram(ast.ProgramData{Span: ast.Span{End: uint32(len(src))}, Stmts: ast.NodesOf(b, p.stmts)})
 	file, err := b.Finish(root)
@@ -145,7 +167,7 @@ func parse(src string, version token.Version, mode lexer.Mode) (*ast.File, error
 	if err != nil {
 		return nil, fmt.Errorf(errParsing, len(src), err)
 	}
-	file.Version, file.Mode, file.Shebang, file.Errors, file.Warnings = version, mode, shebang, p.errors, p.warnings
+	file.Version, file.Mode, file.Shebang, file.Errors, file.Warnings = in.version, in.mode, shebang, p.errors, p.warnings
 	return file, nil
 }
 
@@ -201,6 +223,7 @@ func (p *parser) guard(run func()) {
 
 func (p *parser) enter() bool {
 	p.depth++
+	p.peak = max(p.peak, p.depth)
 	if p.depth <= maxDepth {
 		return true
 	}
@@ -234,7 +257,14 @@ func (p *parser) peek() token.Kind {
 	return p.peekAt(0)
 }
 
+func (p *parser) see(i int) {
+	if i > p.horizon {
+		p.horizon = i
+	}
+}
+
 func (p *parser) peekAt(n int) token.Kind {
+	p.see(p.pos + n)
 	if p.pos+n >= len(p.toks) {
 		return eof
 	}
@@ -353,6 +383,7 @@ func (p *parser) unexpected(message string) {
 }
 
 func (p *parser) errorAt(span ast.Span, message string) {
+	p.errorCalls++
 	if n := len(p.errors); n > 0 && p.errors[n-1].Start == span.Start || p.truncated && span.Start == uint32(len(p.src)) {
 		return
 	}
@@ -424,7 +455,13 @@ func (p *parser) closingParen(open int) int {
 	if p.closers == nil {
 		p.closers = matchingParens(p.toks)
 	}
-	return int(p.closers[open])
+	closer := int(p.closers[open])
+	if closer < 0 {
+		p.see(len(p.toks))
+	} else {
+		p.see(closer)
+	}
+	return closer
 }
 
 func matchingParens(toks []lexer.Token) []int32 {

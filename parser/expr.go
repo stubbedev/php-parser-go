@@ -633,10 +633,11 @@ func (p *parser) keywordStartsNextStatement() bool {
 			return false
 		}
 	}
+	p.see(after)
 	if after < len(p.toks) && p.continuesMember(p.toks[after].Kind) {
 		return false
 	}
-	p.toks[p.pos].Kind = k
+	p.rewrite(p.pos, k)
 	return true
 }
 
@@ -650,6 +651,7 @@ func (p *parser) classStartsNextStatement() bool {
 		return false
 	}
 	name := p.pos + 2
+	p.see(name)
 	if name >= len(p.toks) {
 		return true
 	}

@@ -145,6 +145,7 @@ func (Node) wrap(n node) Node { return Node{node: n} }
 func (e Expr) Parenthesized() bool { return e.flag(parenthesizedBit) }
 
 type View[T any] interface {
+	ID() NodeID
 	IsNil() bool
 	Kind() Kind
 	Span() Span

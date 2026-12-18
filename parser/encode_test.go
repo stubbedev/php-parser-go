@@ -24,7 +24,7 @@ func encode(tb testing.TB, tree *ast.File, src string) []byte {
 
 func checkRoundTrip(t *testing.T, name, src string, version token.Version, mode lexer.Mode) {
 	t.Helper()
-	tree, err := parse(src, version, mode)
+	tree, err := run(input{src, version, mode})
 	tree = treetest.Keep(t, tree, err)
 	encoded := encode(t, tree, src)
 	decoded, err := ast.Decode(bytes.NewReader(encoded), src, version, mode)
