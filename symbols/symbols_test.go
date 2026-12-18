@@ -14,6 +14,7 @@ import (
 	"github.com/stubbedev/php-parser-go/lexer"
 	"github.com/stubbedev/php-parser-go/names"
 	"github.com/stubbedev/php-parser-go/parser"
+	"github.com/stubbedev/php-parser-go/phpdoc"
 	"github.com/stubbedev/php-parser-go/symbols"
 	"github.com/stubbedev/php-parser-go/token"
 )
@@ -140,6 +141,34 @@ func TestEncodeRoundTripsTheCorpus(t *testing.T) {
 		}
 		if got, want := describe(decoded, src), describe(table, src); !slices.Equal(got, want) {
 			t.Fatalf("%s: decoded table differs", path)
+		}
+	}
+}
+
+func TestTypesParseAsDocTypes(t *testing.T) {
+	var doc phpdoc.Doc
+	check := func(path, typ string) {
+		if typ == "" {
+			return
+		}
+		comment := "/** @var " + typ + " */"
+		doc.Parse(comment, ast.Span{End: uint32(len(comment))})
+		if len(doc.Errors) > 0 || doc.Tags[0].Type.String() != typ {
+			t.Errorf("%s: %q reads as %q with %v", path, typ, doc.Tags[0].Type, doc.Errors)
+		}
+	}
+	for path, src := range phpref.ReadAll(t, phpref.Corpus(t)) {
+		table := build(t, src)
+		for c := range table.Classes() {
+			for m := range c.Members() {
+				check(path, m.Type())
+				for p := range m.Params() {
+					check(path, p.Type())
+				}
+			}
+		}
+		for f := range table.Functions() {
+			check(path, f.ReturnType())
 		}
 	}
 }
