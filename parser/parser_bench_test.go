@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/stubbedev/php-parser-go/internal/phpref"
+	"github.com/stubbedev/php-parser-go/internal/treetest"
 	"github.com/stubbedev/php-parser-go/token"
 )
 
@@ -18,7 +19,8 @@ func BenchmarkParse(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
 			for _, src := range sources {
-				Parse(src, token.Latest)
+				tree, err := Parse(src, token.Latest)
+				treetest.Close(b, tree, err)
 			}
 		}
 	})
@@ -31,11 +33,11 @@ func BenchmarkGrammarRangeParse(b *testing.B) {
 	}
 	var clean, typing []input
 	for _, src := range phpref.ReadAll(b, phpref.Corpus(b)) {
-		if len(Parse(src, token.Latest).Errors) == 0 {
+		if len(mustParse(b, src, token.Latest).Errors) == 0 {
 			clean = append(clean, input{src: src})
 		}
-		if half := src[:len(src)/2]; len(Parse(half, token.Latest).Errors) > 0 {
-			typing = append(typing, input{src: half, chosen: AnyGrammar().Parse(src).Version})
+		if half := src[:len(src)/2]; len(mustParse(b, half, token.Latest).Errors) > 0 {
+			typing = append(typing, input{src: half, chosen: mustParseGrammars(b, AnyGrammar(), src).Version})
 		}
 	}
 	cases := []struct {
@@ -61,7 +63,8 @@ func BenchmarkGrammarRangeParse(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
 				for i, in := range c.inputs {
-					grammars[i].Parse(in.src)
+					tree, err := grammars[i].Parse(in.src)
+					treetest.Close(b, tree, err)
 				}
 			}
 		})

@@ -10,13 +10,17 @@ import (
 
 func Example() {
 	src := `<?php function greet(string $name): string { return "Hi $name"; }`
-	file := parser.Parse(src, token.PHP84)
+	file, err := parser.Parse(src, token.PHP84)
+	if err != nil {
+		panic(err)
+	}
+	defer file.Close()
 	for _, e := range file.Errors {
 		fmt.Println("syntax error:", e.Message, e.Span)
 	}
-	ast.Walk(file, func(n ast.Node) bool {
-		if fn, ok := n.(*ast.FunctionDecl); ok {
-			fmt.Println("function", fn.Name.Text(src))
+	ast.Walk(file.Program(), func(n ast.Node) bool {
+		if fn, ok := ast.As[ast.FunctionDecl](n); ok {
+			fmt.Println("function", fn.Name().Span().Text(src))
 		}
 		return true
 	})

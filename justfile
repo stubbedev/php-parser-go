@@ -27,7 +27,7 @@ build:
 fmt:
     gofmt -w .
 
-# Regenerate ast/children_generated.go from ast/ast.go.
+# Regenerate ast/nodes_generated.go from ast/gen/schema.go.
 generate:
     go generate ./ast
 

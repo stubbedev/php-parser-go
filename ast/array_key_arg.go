@@ -8,50 +8,38 @@ package ast
 // array, or an argument that isn't an array.
 func ArrayKeyArgAt(tree *File, src string, off uint32) (CallArg, bool) {
 	cur := cursor{src: src, off: off, grammar: tree.Version}
-	call, args := cur.call(tree)
-	if call == nil {
+	call, args := cur.call(tree.Program().Node())
+	if call.IsNil() {
 		return CallArg{}, false
 	}
-	slots := make([]Node, len(args.Args))
-	for i, a := range args.Args {
-		slots[i] = a
-	}
-	index, slot, ok := cur.slot(slots)
-	if !ok || slot == nil {
+	index, arg, ok := itemAt(cur, args.Args())
+	if !ok || arg.IsNil() {
 		return CallArg{}, false
 	}
-	arg := slot.(*Arg)
-	array, ok := arg.Value.(*Array)
-	if !ok || !cur.inBrackets(array.Start, array.End, array.Unclosed) {
+	array, ok := As[Array](arg.Value())
+	if !ok || !cur.inBrackets(array.Span().Start, array.Span().End, array.Unclosed()) {
 		return CallArg{}, false
 	}
-	items := make([]Node, 0, len(array.Items))
-	for _, item := range array.Items {
-		if item != nil {
-			items = append(items, item)
-		}
-	}
-	_, at, ok := cur.slot(items)
+	_, item, ok := itemAt(cur, array.Items())
 	if !ok {
 		return CallArg{}, false
 	}
 	var key Expr
-	if at != nil {
-		item := at.(*ArrayItem)
+	if !item.IsNil() {
 		switch {
-		case item.Unpack || item.ByRef:
+		case item.Unpack() || item.ByRef():
 			return CallArg{}, false
-		case item.Key != nil && off <= item.Key.Bounds().End:
-			key = item.Key
-		case item.Key != nil:
+		case !item.Key().IsNil() && off <= item.Key().Span().End:
+			key = item.Key()
+		case !item.Key().IsNil():
 			return CallArg{}, false // on the item's value
 		default:
-			key = item.Value
+			key = item.Value()
 		}
 	}
 	out := CallArg{Call: call, Index: index, InArray: true, ArrayKey: true, src: src, args: args}
-	if arg.Name != nil {
-		out.Name = arg.Name.Bounds().Text(src)
+	if name := arg.Name(); !name.IsNil() {
+		out.Name = name.Span().Text(src)
 	}
 	cur.callee(call, &out)
 	out.Value, out.Partial, out.Text, out.Quote, ok = cur.classify(key)

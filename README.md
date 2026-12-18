@@ -1,7 +1,7 @@
 # php-parser-go
 
-A lossless PHP lexer and a fault-tolerant PHP parser in Go, with no
-dependencies outside the standard library. It reads PHP without running PHP.
+A lossless PHP lexer and a fault-tolerant PHP parser in Go. It reads PHP
+without running PHP.
 
 The lexer matches `token_get_all` and the parser matches PHP's own grammar for
 PHP 7.4 and 8.0 to 8.6, version by version, with `short_open_tag` off (`<?` is
@@ -21,23 +21,45 @@ go get github.com/stubbedev/php-parser-go
 | --- | --- |
 | `token` | Token kinds, PHP versions (`token.PHP74` to `token.Latest`) and which kinds each version has |
 | `lexer` | `lexer.Lex` turns source into tokens covering every byte; `lexer.LexCode` starts inside `<?php` |
-| `ast` | The syntax tree, byte-offset spans, `ast.Walk`, and cursor and line helpers |
+| `ast` | The syntax tree: node kinds, typed views, byte-offset spans, `ast.Walk`, and cursor and line helpers |
 | `parser` | `parser.Parse` and `parser.ParseCode` build an `*ast.File` from source |
 
 Positions are byte offsets into the source (`ast.Span{Start, End}`), so
-`span.Text(src)` returns the text of any node.
+`n.Span().Text(src)` returns the text of any node.
+
+## The tree
+
+A tree is stored flat, outside the Go heap, with
+[memory-go](https://github.com/stubbedev/memory-go): each node is a 16-byte
+record and its children are 4-byte IDs, so a tree is a few allocations that
+the garbage collector never scans, however many trees a program keeps.
+`File.Close` frees one; every node taken from it is invalid afterwards.
+
+Nodes are read through views, 16-byte values such as `ast.Call` or
+`ast.Expr`, with an accessor per field (`call.Callee()`, `call.Args()`).
+`n.Kind()` names a node's kind, and `ast.As[ast.Call](n)` narrows a view
+when the kind matches. A missing child is a nil view (`IsNil`), and a list is
+an `ast.Nodes[T]`. `n.ID()` and `File.Node` name a node by a 4-byte ID that
+can be stored anywhere.
+
+The kinds are declared once in `ast/gen/schema.go`; `just generate` writes
+the views, the `Kind` constants and the builder the parser uses from it.
 
 ## Example
 
 ```go
 src := `<?php function greet(string $name): string { return "Hi $name"; }`
-file := parser.Parse(src, token.PHP84)
+file, err := parser.Parse(src, token.PHP84)
+if err != nil {
+	return err
+}
+defer file.Close()
 for _, e := range file.Errors {
 	fmt.Println("syntax error:", e.Message, e.Span)
 }
-ast.Walk(file, func(n ast.Node) bool {
-	if fn, ok := n.(*ast.FunctionDecl); ok {
-		fmt.Println("function", fn.Name.Text(src))
+ast.Walk(file.Program(), func(n ast.Node) bool {
+	if fn, ok := ast.As[ast.FunctionDecl](n); ok {
+		fmt.Println("function", fn.Name().Span().Text(src))
 	}
 	return true
 })
@@ -49,7 +71,8 @@ The parser never gives up on a file. A syntax error becomes an entry in
 `File.Errors` and a `Bad*` node in the tree, and parsing carries on after it,
 so a file being typed still has a tree. Constructs PHP accepts but warns about
 go to `File.Warnings`. A panic inside the parser is recovered and reported as
-an error in `File.Errors`.
+an error in `File.Errors`. `Parse` itself returns an error only when it cannot
+get memory for the tree.
 
 ## Development
 

@@ -30,11 +30,11 @@ func TestGrammarRangeParsesWithTheNewestGrammarThatHasNoErrors(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			tree := tc.grammars.Parse(tc.src)
+			tree := mustParseGrammars(t, tc.grammars, tc.src)
 			if tree.Version != tc.want || (len(tree.Errors) > 0) != tc.errors {
 				t.Fatalf("Parse = PHP %s with errors %v, want PHP %s with errors: %v", tree.Version, tree.Errors, tc.want, tc.errors)
 			}
-			if want := Parse(tc.src, tc.want); !reflect.DeepEqual(tree.Errors, want.Errors) {
+			if want := mustParse(t, tc.src, tc.want); !reflect.DeepEqual(tree.Errors, want.Errors) {
 				t.Errorf("errors = %v, want PHP %s's %v", tree.Errors, tc.want, want.Errors)
 			}
 		})
@@ -42,7 +42,7 @@ func TestGrammarRangeParsesWithTheNewestGrammarThatHasNoErrors(t *testing.T) {
 }
 
 func TestPHP74WarnsAboutAnUnterminatedComment(t *testing.T) {
-	tree := Parse("<?php /* never closed", token.PHP74)
+	tree := mustParse(t, "<?php /* never closed", token.PHP74)
 	if len(tree.Errors) != 0 || len(tree.Warnings) != 1 || tree.Warnings[0].Message != "unterminated comment" || tree.Warnings[0].Start != 6 {
 		t.Errorf("errors %v, warnings %v, want one unterminated-comment warning at 6", tree.Errors, tree.Warnings)
 	}

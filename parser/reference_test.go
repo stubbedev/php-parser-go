@@ -33,7 +33,7 @@ func compareWithPHP(t *testing.T, php phpref.PHP, sources map[string]string) {
 	want := php.Run(t, parseScript, sources)
 	var mismatches []string
 	for name, src := range sources {
-		got := Parse(src, php.Version).Errors
+		got := mustParse(t, src, php.Version).Errors
 		phpOK := want[name] == "ok"
 		if phpOK != (len(got) == 0) {
 			mismatches = append(mismatches, fmt.Sprintf("%s\n    PHP: %s\n    us:  %s", name, want[name], describe(src, got)))

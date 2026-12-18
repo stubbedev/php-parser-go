@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	phpast "github.com/stubbedev/php-parser-go/ast"
-	"github.com/stubbedev/php-parser-go/parser"
 	"github.com/stubbedev/php-parser-go/token"
 )
 
@@ -20,10 +19,10 @@ func TestReturnedArray(t *testing.T) {
 		{"<?php\nfunction f() { return [1]; }\n", -1},
 	}
 	for _, c := range cases {
-		array := parser.Parse(c.src, token.Latest).ReturnedArray()
+		array, ok := mustParse(t, c.src, token.Latest).ReturnedArray()
 		got := -1
-		if array != nil {
-			got = len(array.Items)
+		if ok {
+			got = array.Items().Len()
 		}
 		if got != c.items {
 			t.Errorf("%q: %d items, want %d", c.src, got, c.items)
@@ -45,8 +44,8 @@ func TestStringValue(t *testing.T) {
 	}
 	for _, c := range cases {
 		src := "<?php\nreturn [" + c.expr + "];\n"
-		array := parser.Parse(src, token.Latest).ReturnedArray()
-		got, ok := phpast.StringValue(array.Items[0].Value, src)
+		array, _ := mustParse(t, src, token.Latest).ReturnedArray()
+		got, ok := phpast.StringValue(array.Items().At(0).Value(), src)
 		if got != c.want || ok != c.ok {
 			t.Errorf("%s: got %q, %v; want %q, %v", c.expr, got, ok, c.want, c.ok)
 		}

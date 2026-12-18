@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/stubbedev/php-parser-go/ast"
-	"github.com/stubbedev/php-parser-go/parser"
+	"github.com/stubbedev/php-parser-go/internal/treetest"
 	"github.com/stubbedev/php-parser-go/token"
 )
 
@@ -23,7 +23,7 @@ func cursorTree(t *testing.T, marked string) (*ast.File, string, uint32) {
 		t.Fatalf("no cursor in %q", marked)
 	}
 	src := "<?php\n" + before + after
-	return parser.Parse(src, token.Latest), src, uint32(len("<?php\n") + len(before))
+	return mustParse(t, src, token.Latest), src, uint32(len("<?php\n") + len(before))
 }
 
 func callArgAt(t *testing.T, marked string) (ast.CallArg, bool) {
@@ -72,8 +72,8 @@ func TestCallArg(t *testing.T) {
 			if !ok {
 				return
 			}
-			if arg.Call == nil || arg.InArray != tt.inArray {
-				t.Fatalf("call %v, in array %v", arg.Call, arg.InArray)
+			if arg.Call.IsNil() || arg.InArray != tt.inArray {
+				t.Fatalf("call %v, in array %v", arg.Call.Kind(), arg.InArray)
 			}
 			got := ast.CallArg{
 				Function: arg.Function, Method: arg.Method, Class: arg.Class, Static: arg.Static, New: arg.New,
@@ -108,11 +108,11 @@ func TestStringDim(t *testing.T) {
 		t.Run(tt.code, func(t *testing.T) {
 			file, src, off := cursorTree(t, tt.code)
 			dim, ok := ast.StringDimAt(file, src, off)
-			if ok != tt.ok || ok && (dim.Value != tt.value || dim.Partial != tt.partial || dim.Fetch == nil || !slices.Equal(dim.Keys, tt.keys)) {
+			if ok != tt.ok || ok && (dim.Value != tt.value || dim.Partial != tt.partial || dim.Fetch.IsNil() || !slices.Equal(dim.Keys, tt.keys)) {
 				t.Fatalf("got %#v, %v", dim, ok)
 			}
-			if ok && dim.Base.Bounds().Text(src) != "$a" {
-				t.Fatalf("base %q", dim.Base.Bounds().Text(src))
+			if ok && dim.Base.Span().Text(src) != "$a" {
+				t.Fatalf("base %q", dim.Base.Span().Text(src))
 			}
 		})
 	}
@@ -149,11 +149,11 @@ func TestLastSegment(t *testing.T) {
 func TestStringValueOfACallArgument(t *testing.T) {
 	_, src, _ := cursorTree(t, "f('a', 1|);")
 	arg, _ := callArgAt(t, "f('a', 1|);")
-	args := arg.Call.(*ast.Call).Args.Args
-	if v, ok := ast.StringValue(args[0].Value, src); !ok || v != "a" {
+	args := treetest.As[ast.Call](t, arg.Call).Args().Args()
+	if v, ok := ast.StringValue(args.At(0).Value(), src); !ok || v != "a" {
 		t.Errorf("first argument = %q, %v", v, ok)
 	}
-	if _, ok := ast.StringValue(args[1].Value, src); ok {
+	if _, ok := ast.StringValue(args.At(1).Value(), src); ok {
 		t.Error("an integer is not a string")
 	}
 }
@@ -232,12 +232,12 @@ func TestMemberAccessAt(t *testing.T) {
 		{"$a|;", "", false},
 	} {
 		file, src, off := cursorTree(t, c.code)
-		receiver, _, static := ast.MemberAccess(ast.MemberAccessAt(file, off))
+		receiver, _, static := ast.MemberAccess(ast.MemberAccessAt(file.Program().Node(), off).Node())
 		got := ""
-		if receiver != nil {
-			got = receiver.Bounds().Text(src)
+		if !receiver.IsNil() {
+			got = receiver.Span().Text(src)
 		}
-		if got != c.receiver || receiver != nil && static != c.static {
+		if got != c.receiver || !receiver.IsNil() && static != c.static {
 			t.Errorf("MemberAccessAt(%q) receiver %q static %v, want %q %v", c.code, got, static, c.receiver, c.static)
 		}
 	}
@@ -246,8 +246,8 @@ func TestMemberAccessAt(t *testing.T) {
 func TestCallAt(t *testing.T) {
 	file, src, off := cursorTree(t, "f(1, g(|2));")
 	call, args := ast.CallAt(file, off)
-	if call == nil || call.Bounds().Text(src) != "g(2)" || len(args.Args) != 1 {
-		t.Errorf("CallAt = %v, %v", call, args)
+	if call.IsNil() || call.Span().Text(src) != "g(2)" || args.Args().Len() != 1 {
+		t.Errorf("CallAt = %q, %d arguments", call.Span().Text(src), args.Args().Len())
 	}
 }
 
@@ -275,16 +275,16 @@ func TestReceiverCall(t *testing.T) {
 
 func TestCallArgOf(t *testing.T) {
 	file, src, off := cursorTree(t, "f('a', 'b|');")
-	call := file.Stmts[0].(*ast.ExprStmt).Expr
+	call := treetest.As[ast.ExprStmt](t, file.Program().Stmts().At(0)).Expr()
 	if arg, ok := ast.CallArgOf(file, src, call, off); !ok || arg.Index != 1 || arg.Partial != "b" {
 		t.Errorf("CallArgOf = %+v, %v", arg, ok)
 	}
 	bare, bareSrc, _ := cursorTree(t, "new Foo;|")
-	newFoo := bare.Stmts[0].(*ast.ExprStmt).Expr
+	newFoo := treetest.As[ast.ExprStmt](t, bare.Program().Stmts().At(0)).Expr()
 	if _, ok := ast.CallArgOf(bare, bareSrc, newFoo, 6); ok {
 		t.Error("new without parentheses has no argument")
 	}
-	if _, ok := ast.CallArgOf(file, src, call.(*ast.Call).Callee, off); ok {
+	if _, ok := ast.CallArgOf(file, src, treetest.As[ast.Call](t, call).Callee(), off); ok {
 		t.Error("a name is no call")
 	}
 }
@@ -292,7 +292,7 @@ func TestCallArgOf(t *testing.T) {
 func TestAttributeArg(t *testing.T) {
 	tree, src, off := cursorTree(t, `#[\Symfony\Autowire(value: 'x', param: 'app.|')] function f() {}`)
 	arg, ok := ast.AttributeArgAt(tree, src, off)
-	if !ok || !arg.Attribute || arg.Class != `\Symfony\Autowire` || arg.Index != 1 || arg.Name != "param" || arg.Partial != "app." || arg.Call != nil {
+	if !ok || !arg.Attribute || arg.Class != `\Symfony\Autowire` || arg.Index != 1 || arg.Name != "param" || arg.Partial != "app." || !arg.Call.IsNil() {
 		t.Errorf("got %+v, %v", arg, ok)
 	}
 	tree, src, off = cursorTree(t, `#[Autowire(new Expression('a|'))] function f() {}`)

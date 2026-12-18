@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/stubbedev/php-parser-go/ast"
-	"github.com/stubbedev/php-parser-go/parser"
 	"github.com/stubbedev/php-parser-go/token"
 )
 
@@ -31,7 +30,7 @@ func TestArrayKeyArgAt(t *testing.T) {
 		at := strings.Index(tc.src, "|")
 		src := "<?php\n" + tc.src[:at] + tc.src[at+1:]
 		off := uint32(len("<?php\n") + at)
-		tree := parser.Parse(src, token.Latest)
+		tree := mustParse(t, src, token.Latest)
 		arg, ok := ast.ArrayKeyArgAt(tree, src, off)
 		if ok != tc.ok {
 			t.Errorf("%s: ok = %v", tc.src, ok)

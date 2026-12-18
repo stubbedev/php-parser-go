@@ -92,9 +92,9 @@ func infix(k token.Kind, v token.Version) (int, assoc, bool) {
 }
 
 func isVariable(e ast.Expr) bool {
-	switch e.(type) {
-	case *ast.Variable, *ast.VariableVariable, *ast.ArrayDimFetch, *ast.PropertyFetch, *ast.StaticPropertyFetch,
-		*ast.Call, *ast.MethodCall, *ast.StaticCall:
+	switch e.Kind() {
+	case ast.KindVariable, ast.KindVariableVariable, ast.KindArrayDimFetch, ast.KindPropertyFetch, ast.KindStaticPropertyFetch,
+		ast.KindCall, ast.KindMethodCall, ast.KindStaticCall:
 		return true
 	}
 	return false
@@ -108,11 +108,12 @@ func (p *parser) assignable(target ast.Expr, op token.Kind) bool {
 	if op != token.Equals {
 		return p.writable(target)
 	}
-	switch t := target.(type) {
-	case *ast.List:
+	switch target.Kind() {
+	case ast.KindList:
 		return true
-	case *ast.Array:
-		return t.Short && !target.Parenthesized()
+	case ast.KindArray:
+		array, _ := ast.As[ast.Array](target)
+		return array.Short() && !target.Parenthesized()
 	}
 	return p.writable(target)
 }
@@ -129,50 +130,40 @@ func (p *parser) canFollow(e ast.Expr, k token.Kind) bool {
 	if e.Parenthesized() || isVariable(e) {
 		return true
 	}
-	switch e := e.(type) {
-	case *ast.Literal:
-		return e.Kind == token.ConstantString
-	case *ast.Array:
+	switch e.Kind() {
+	case ast.KindLiteral:
+		lit, _ := ast.As[ast.Literal](e)
+		return lit.Token() == token.ConstantString
+	case ast.KindArray:
 		return true
-	case *ast.ConstFetch:
+	case ast.KindConstFetch:
 		return p.version >= token.PHP80 || k == token.LeftBracket || k == token.LeftParen || k == token.DoubleColon
-	case *ast.ClassConstFetch:
+	case ast.KindClassConstFetch:
 		return p.version >= token.PHP80 || k == token.LeftBracket
-	case *ast.InterpolatedString:
-		return e.Kind == token.DoubleQuote && p.version >= token.PHP80
-	case *ast.MagicConst:
+	case ast.KindInterpolatedString:
+		s, _ := ast.As[ast.InterpolatedString](e)
+		return s.Token() == token.DoubleQuote && p.version >= token.PHP80
+	case ast.KindMagicConst:
 		return p.version >= token.PHP80 && (k == token.LeftBracket || k == token.ObjectOperator || k == token.NullsafeObjectOperator)
-	case *ast.New:
-		return p.version >= token.PHP84 && (e.Args != nil || e.Anonymous != nil)
+	case ast.KindNew:
+		n, _ := ast.As[ast.New](e)
+		return p.version >= token.PHP84 && (!n.Args().IsNil() || !n.Anonymous().IsNil())
 	}
 	return false
-}
-
-func destructuring(e ast.Expr) ast.Expr {
-	arr, ok := e.(*ast.Array)
-	if !ok || !arr.Short {
-		return e
-	}
-	return &ast.List{Span: arr.Span, Short: true, Items: destructuringItems(arr.Items)}
-}
-
-func destructuringItems(items []*ast.ArrayItem) []*ast.ArrayItem {
-	for _, item := range items {
-		if item != nil {
-			item.Value = destructuring(item.Value)
-		}
-	}
-	return items
 }
 
 func (p *parser) expr() ast.Expr {
 	return p.exprBP(bpLowest)
 }
 
+func (p *parser) badExpr(start uint32) ast.Expr {
+	return p.b.AddBadExpr(ast.BadExprData{Span: p.span(start)}).Expr()
+}
+
 func (p *parser) exprBP(min int) ast.Expr {
 	start := p.start()
 	if !p.enter() {
-		return &ast.BadExpr{Span: p.span(start)}
+		return p.badExpr(start)
 	}
 	e := p.exprBody(min, start)
 	p.depth--
@@ -199,15 +190,15 @@ func (p *parser) operators(lhs ast.Expr, min int, start uint32) ast.Expr {
 		case token.Question:
 			lhs = p.ternary(lhs, start)
 		case token.InstanceOf:
-			lhs = &ast.InstanceOf{Operand: lhs, Class: p.classReference()}
-			lhs.(*ast.InstanceOf).Span = p.span(start)
+			class := p.classReference()
+			lhs = p.b.AddInstanceOf(ast.InstanceOfData{Operand: lhs, Class: class, Span: p.span(start)}).Expr()
 		default:
 			next := bp + 1
 			if as == right {
 				next = bp
 			}
 			rhs := p.exprBP(next)
-			lhs = &ast.Binary{Span: p.span(start), Op: k, Left: lhs, Right: rhs}
+			lhs = p.b.AddBinary(ast.BinaryData{Span: p.span(start), Op: k, Left: lhs, Right: rhs}).Expr()
 			if as == nonassoc {
 				if nbp, _, ok := infix(p.peek(), p.version); ok && nbp == bp {
 					p.unexpected("this operator is non-associative")
@@ -223,30 +214,32 @@ func (p *parser) ternary(cond ast.Expr, start uint32) ast.Expr {
 		then = p.expr()
 		p.expect(token.Colon)
 	}
-	return &ast.Ternary{Cond: cond, Then: then, Else: p.exprBP(bpTernary + 1), Span: p.span(start)}
+	els := p.exprBP(bpTernary + 1)
+	return p.b.AddTernary(ast.TernaryData{Cond: cond, Then: then, Else: els, Span: p.span(start)}).Expr()
 }
 
 func (p *parser) assignment(target ast.Expr, start uint32) ast.Expr {
 	op := p.next().Kind
 	if op == token.Equals {
-		target = destructuring(target)
+		target = p.b.Destructure(target)
 	}
 	if op == token.Equals && isAmpersand(p.peek()) {
-		if _, isList := target.(*ast.List); isList {
+		if target.Kind() == ast.KindList {
 			p.unexpected("a destructuring assignment can't take a reference")
 		}
 		p.next()
-		return &ast.Assign{Op: op, ByRef: true, Target: target, Value: p.variable(), Span: p.span(start)}
+		value := p.variable()
+		return p.b.AddAssign(ast.AssignData{Op: op, ByRef: true, Target: target, Value: value, Span: p.span(start)}).Expr()
 	}
 	value := p.exprBP(bpAssign)
-	return &ast.Assign{Span: p.span(start), Op: op, Target: target, Value: value}
+	return p.b.AddAssign(ast.AssignData{Span: p.span(start), Op: op, Target: target, Value: value}).Expr()
 }
 
 func (p *parser) variable() ast.Expr {
 	start := p.start()
 	e := p.postfix(p.primary(), start)
 	if !p.writable(e) {
-		p.errorAt(e.Bounds(), "expected a variable")
+		p.errorAt(e.Span(), "expected a variable")
 	}
 	return e
 }
@@ -261,70 +254,86 @@ func (p *parser) unary() ast.Expr {
 	switch k {
 	case token.Bang:
 		p.next()
-		return &ast.Unary{Op: k, Operand: p.exprBP(bpNot), Span: p.span(start)}
+		return p.unaryOf(k, p.exprBP(bpNot), start)
 	case token.Minus, token.Plus, token.Tilde, token.At:
 		p.next()
-		return &ast.Unary{Op: k, Operand: p.exprBP(bpUnary), Span: p.span(start)}
+		return p.unaryOf(k, p.exprBP(bpUnary), start)
 	case token.Increment, token.Decrement:
 		p.next()
-		return &ast.Unary{Op: k, Operand: p.variable(), Span: p.span(start)}
+		return p.unaryOf(k, p.variable(), start)
 	case token.IntCast, token.FloatCast, token.StringCast, token.ArrayCast, token.ObjectCast, token.BoolCast, token.UnsetCast:
 		cast := p.next()
 		if p.version >= token.PHP80 && k == token.FloatCast && strings.Contains(strings.ToLower(cast.Text(p.src)), "real") {
 			p.errorAt(ast.Span{Start: cast.Start, End: cast.End}, "the (real) cast has been removed, use (float) instead")
 		}
-		return &ast.Cast{Kind: k, Operand: p.exprBP(bpUnary), Span: p.span(start)}
+		operand := p.exprBP(bpUnary)
+		return p.b.AddCast(ast.CastData{Token: k, Operand: operand, Span: p.span(start)}).Expr()
 	case token.Clone:
 		return p.clone()
 	case token.Print:
 		p.next()
-		return &ast.Print{Operand: p.exprBP(bpPrint + 1), Span: p.span(start)}
+		operand := p.exprBP(bpPrint + 1)
+		return p.b.AddPrint(ast.PrintData{Operand: operand, Span: p.span(start)}).Expr()
 	case token.Yield:
 		return p.yield()
 	case token.YieldFrom:
 		p.next()
-		return &ast.YieldFrom{Operand: p.exprBP(bpYield + 1), Span: p.span(start)}
+		operand := p.exprBP(bpYield + 1)
+		return p.b.AddYieldFrom(ast.YieldFromData{Operand: operand, Span: p.span(start)}).Expr()
 	case token.Throw:
 		p.next()
-		e := &ast.Throw{Operand: p.expr(), Span: p.span(start)}
+		operand := p.expr()
+		e := p.b.AddThrow(ast.ThrowData{Operand: operand, Span: p.span(start)}).Expr()
 		p.requires(token.PHP80, start, "throw expressions")
 		return e
 	case token.Include, token.IncludeOnce, token.Require, token.RequireOnce:
 		p.next()
-		return &ast.Include{Kind: k, Operand: p.expr(), Span: p.span(start)}
+		operand := p.expr()
+		return p.b.AddInclude(ast.IncludeData{Token: k, Operand: operand, Span: p.span(start)}).Expr()
 	}
 	return p.postfix(p.primary(), start)
+}
+
+func (p *parser) unaryOf(op token.Kind, operand ast.Expr, start uint32) ast.Expr {
+	return p.b.AddUnary(ast.UnaryData{Op: op, Operand: operand, Span: p.span(start)}).Expr()
 }
 
 func (p *parser) clone() ast.Expr {
 	start := p.start()
 	p.next()
 	if p.version < token.PHP85 || p.peek() != token.LeftParen {
-		return &ast.Clone{Operand: p.exprBP(bpClone), Span: p.span(start)}
+		operand := p.exprBP(bpClone)
+		return p.b.AddClone(ast.CloneData{Operand: operand, Span: p.span(start)}).Expr()
 	}
 	parenStart := p.start()
 	args := p.args()
 	trailingComma := p.toks[p.pos-1].Kind == token.RightParen && p.toks[p.pos-2].Kind == token.Comma
-	if len(args.Args) != 1 || trailingComma || args.RestPlaceholder || args.Args[0].Name != nil || args.Args[0].Unpack || args.Args[0].Placeholder {
-		return &ast.Clone{Args: args, Span: p.span(start)}
+	list := args.Args()
+	if list.Len() != 1 || trailingComma || args.RestPlaceholder() {
+		return p.b.AddClone(ast.CloneData{Args: args, Span: p.span(start)}).Expr()
 	}
-	inner := args.Args[0].Value
-	ast.Parenthesize(inner)
+	if arg := list.At(0); !arg.Name().IsNil() || arg.Unpack() || arg.Placeholder() {
+		return p.b.AddClone(ast.CloneData{Args: args, Span: p.span(start)}).Expr()
+	}
+	inner := list.At(0).Value()
+	p.b.Parenthesize(inner)
 	operand := p.operators(p.postfix(inner, parenStart), bpClone, parenStart)
-	return &ast.Clone{Operand: operand, Span: p.span(start)}
+	return p.b.AddClone(ast.CloneData{Operand: operand, Span: p.span(start)}).Expr()
 }
 
 func (p *parser) yield() ast.Expr {
 	start := p.start()
 	p.next()
 	if !startsExpr(p.peek()) {
-		return &ast.Yield{Span: p.span(start)}
+		return p.b.AddYield(ast.YieldData{Span: p.span(start)}).Expr()
 	}
 	value := p.exprBP(bpYield + 1)
 	if p.accept(token.DoubleArrow) {
-		return &ast.Yield{Key: value, Value: p.exprBP(bpYield + 1), Span: p.span(start)}
+		key := value
+		value = p.exprBP(bpYield + 1)
+		return p.b.AddYield(ast.YieldData{Key: key, Value: value, Span: p.span(start)}).Expr()
 	}
-	return &ast.Yield{Value: value, Span: p.span(start)}
+	return p.b.AddYield(ast.YieldData{Value: value, Span: p.span(start)}).Expr()
 }
 
 func startsExpr(k token.Kind) bool {
@@ -341,21 +350,21 @@ func (p *parser) primary() ast.Expr {
 	k := p.peek()
 	if p.atStatementStart() {
 		p.unexpected("expected an expression")
-		return &ast.BadExpr{Span: p.span(start)}
+		return p.badExpr(start)
 	}
 	switch k {
 	case token.Variable:
 		p.next()
-		return &ast.Variable{Span: p.span(start)}
+		return p.b.AddVariable(ast.VariableData{Span: p.span(start)}).Expr()
 	case token.Dollar:
 		return p.variableVariable()
 	case token.IntegerLiteral, token.FloatLiteral, token.ConstantString:
 		p.next()
-		return &ast.Literal{Kind: k, Span: p.span(start)}
+		return p.literal(k, start)
 	case token.EncapsedAndWhitespace:
 		p.unterminatedAt(ast.Span{Start: start, End: start + 1}, "unterminated string")
 		p.next()
-		return &ast.Literal{Kind: k, Span: p.span(start)}
+		return p.literal(k, start)
 	case token.DoubleQuote, token.Backtick:
 		return p.interpolated(k, k)
 	case token.StartHeredoc:
@@ -363,12 +372,12 @@ func (p *parser) primary() ast.Expr {
 	case token.ClassConst, token.DirConst, token.FileConst, token.FunctionConst, token.LineConst,
 		token.MethodConst, token.NamespaceConst, token.PropertyConst, token.TraitConst:
 		p.next()
-		return &ast.MagicConst{Kind: k, Span: p.span(start)}
+		return p.b.AddMagicConst(ast.MagicConstData{Token: k, Span: p.span(start)}).Expr()
 	case token.LeftParen:
 		p.next()
 		inner := p.expr()
 		p.expect(token.RightParen)
-		ast.Parenthesize(inner)
+		p.b.Parenthesize(inner)
 		return p.postfix(inner, start)
 	case token.LeftBracket:
 		return p.array(true)
@@ -383,48 +392,44 @@ func (p *parser) primary() ast.Expr {
 		p.expect(token.LeftParen)
 		vars := p.exprList(token.RightParen)
 		p.expect(token.RightParen)
-		return &ast.Isset{Vars: vars, Span: p.span(start)}
+		return p.b.AddIsset(ast.IssetData{Vars: vars, Span: p.span(start)}).Expr()
 	case token.Empty:
 		p.next()
-		p.expect(token.LeftParen)
-		operand := p.expr()
-		p.expect(token.RightParen)
-		return &ast.Empty{Operand: operand, Span: p.span(start)}
+		operand := p.parenthesized()
+		return p.b.AddEmpty(ast.EmptyData{Operand: operand, Span: p.span(start)}).Expr()
 	case token.Eval:
 		p.next()
-		p.expect(token.LeftParen)
-		operand := p.expr()
-		p.expect(token.RightParen)
-		return &ast.Eval{Operand: operand, Span: p.span(start)}
+		operand := p.parenthesized()
+		return p.b.AddEval(ast.EvalData{Operand: operand, Span: p.span(start)}).Expr()
 	case token.Exit:
 		p.next()
-		var args *ast.ArgList
+		var args ast.ArgList
 		if p.peek() == token.LeftParen {
 			args = p.args()
 		}
-		return &ast.Exit{Args: args, Span: p.span(start)}
+		return p.b.AddExit(ast.ExitData{Args: args, Span: p.span(start)}).Expr()
 	case token.New:
 		return p.newExpr()
 	case token.Function, token.Fn:
-		return p.closure(start, nil, false)
+		return p.closure(start, ast.Nodes[ast.AttributeGroup]{}, false)
 	case token.Static:
 		if next := p.peekAt(1); next == token.Function || next == token.Fn {
 			p.next()
-			return p.closure(start, nil, true)
+			return p.closure(start, ast.Nodes[ast.AttributeGroup]{}, true)
 		}
 		p.next()
 		if p.peek() != token.DoubleColon {
 			p.unexpected("expected '::'")
 		}
-		return &ast.ConstFetch{Name: &ast.Name{Span: p.span(start), Kind: token.Static}, Span: p.span(start)}
+		return p.keywordFetch(start, token.Static)
 	case token.Attribute:
 		return p.attributedClosure(start, p.attributes())
 	case token.Match:
 		return p.match()
 	case token.Readonly:
 		if p.peekAt(1) == token.LeftParen {
-			t := p.next()
-			return &ast.ConstFetch{Name: &ast.Name{Start: t.Start, End: t.End, Kind: token.Identifier}, Span: p.span(start)}
+			p.next()
+			return p.keywordFetch(start, token.Identifier)
 		}
 	case token.Identifier, token.NameQualified, token.NameFullyQualified, token.NameRelative, token.NamespaceSeparator, token.Namespace:
 		if p.nameTokens() > 0 {
@@ -435,17 +440,32 @@ func (p *parser) primary() ast.Expr {
 	if k != eof && k != token.Semicolon && k != token.RightBrace && k != token.RightParen && k != token.CloseTag {
 		p.next()
 	}
-	return &ast.BadExpr{Span: p.span(start)}
+	return p.badExpr(start)
+}
+
+func (p *parser) literal(k token.Kind, start uint32) ast.Expr {
+	return p.b.AddLiteral(ast.LiteralData{Token: k, Span: p.span(start)}).Expr()
+}
+
+func (p *parser) parenthesized() ast.Expr {
+	p.expect(token.LeftParen)
+	e := p.expr()
+	p.expect(token.RightParen)
+	return e
 }
 
 func (p *parser) variableVariable() ast.Expr {
 	start := p.start()
 	if !p.enter() {
-		return &ast.BadExpr{Span: p.span(start)}
+		return p.badExpr(start)
 	}
 	e := p.variableVariableBody(start)
 	p.depth--
 	return e
+}
+
+func (p *parser) variableVariableOf(name ast.Expr, start uint32) ast.Expr {
+	return p.b.AddVariableVariable(ast.VariableVariableData{Name: name, Span: p.span(start)}).Expr()
 }
 
 func (p *parser) variableVariableBody(start uint32) ast.Expr {
@@ -453,13 +473,13 @@ func (p *parser) variableVariableBody(start uint32) ast.Expr {
 	if p.accept(token.LeftBrace) {
 		name := p.expr()
 		p.expect(token.RightBrace)
-		return &ast.VariableVariable{Name: name, Span: p.span(start)}
+		return p.variableVariableOf(name, start)
 	}
 	if p.peek() == token.Variable || p.peek() == token.Dollar {
-		return &ast.VariableVariable{Name: p.simpleVariable(), Span: p.span(start)}
+		return p.variableVariableOf(p.simpleVariable(), start)
 	}
 	p.unexpected("expected a variable")
-	return &ast.BadExpr{Span: p.span(start)}
+	return p.badExpr(start)
 }
 
 func (p *parser) simpleVariable() ast.Expr {
@@ -468,9 +488,9 @@ func (p *parser) simpleVariable() ast.Expr {
 	}
 	start := p.start()
 	if !p.expect(token.Variable) {
-		return &ast.BadExpr{Span: p.span(start)}
+		return p.badExpr(start)
 	}
-	return &ast.Variable{Span: p.span(start)}
+	return p.b.AddVariable(ast.VariableData{Span: p.span(start)}).Expr()
 }
 
 func (p *parser) postfix(e ast.Expr, start uint32) ast.Expr {
@@ -487,7 +507,7 @@ func (p *parser) postfix(e ast.Expr, start uint32) ast.Expr {
 				dim = p.expr()
 			}
 			unclosed := !p.close(token.RightBracket)
-			e = &ast.ArrayDimFetch{Array: e, Dim: dim, Unclosed: unclosed, Span: p.span(start)}
+			e = p.b.AddArrayDimFetch(ast.ArrayDimFetchData{Array: e, Dim: dim, Unclosed: unclosed, Span: p.span(start)}).Expr()
 		case token.LeftBrace:
 			e = p.braceOffset(e, start)
 		case token.ObjectOperator, token.NullsafeObjectOperator:
@@ -496,7 +516,7 @@ func (p *parser) postfix(e ast.Expr, start uint32) ast.Expr {
 			if p.peek() == token.LeftParen {
 				e = p.methodCall(e, name, nullsafe, start)
 			} else {
-				e = &ast.PropertyFetch{Object: e, Name: name, Nullsafe: nullsafe, Span: p.span(start)}
+				e = p.propertyFetch(e, name, nullsafe, start)
 			}
 		case token.DoubleColon:
 			p.next()
@@ -505,11 +525,15 @@ func (p *parser) postfix(e ast.Expr, start uint32) ast.Expr {
 			e = p.call(e, start)
 		case token.Increment, token.Decrement:
 			op := p.next().Kind
-			e = &ast.Postfix{Op: op, Operand: e, Span: p.span(start)}
+			e = p.b.AddPostfix(ast.PostfixData{Op: op, Operand: e, Span: p.span(start)}).Expr()
 		default:
 			return e
 		}
 	}
+}
+
+func (p *parser) propertyFetch(object, name ast.Expr, nullsafe bool, start uint32) ast.Expr {
+	return p.b.AddPropertyFetch(ast.PropertyFetchData{Object: object, Name: name, Nullsafe: nullsafe, Span: p.span(start)}).Expr()
 }
 
 func (p *parser) braceOffsets() bool {
@@ -520,19 +544,23 @@ func (p *parser) braceOffset(e ast.Expr, start uint32) ast.Expr {
 	p.next()
 	dim := p.expr()
 	p.expect(token.RightBrace)
-	return &ast.ArrayDimFetch{Array: e, Dim: dim, Braced: true, Span: p.span(start)}
+	return p.b.AddArrayDimFetch(ast.ArrayDimFetchData{Array: e, Dim: dim, Braced: true, Span: p.span(start)}).Expr()
+}
+
+func (p *parser) identifierExpr(start uint32) ast.Expr {
+	return p.b.AddIdentifierExpr(ast.IdentifierExprData{Span: p.span(start)}).Expr()
 }
 
 func (p *parser) memberAccessName() ast.Expr {
 	start := p.start()
 	if p.keywordStartsNextStatement() {
 		p.unexpected("expected a property or method name")
-		return &ast.BadExpr{Span: p.span(start)}
+		return p.badExpr(start)
 	}
 	switch p.peek() {
 	case token.Identifier:
 		p.next()
-		return &ast.IdentifierExpr{Span: p.span(start)}
+		return p.identifierExpr(start)
 	case token.Variable, token.Dollar:
 		return p.simpleVariable()
 	case token.LeftBrace:
@@ -542,7 +570,7 @@ func (p *parser) memberAccessName() ast.Expr {
 		return name
 	}
 	p.unexpected("expected a property or method name")
-	return &ast.BadExpr{Span: p.span(start)}
+	return p.badExpr(start)
 }
 
 func (p *parser) staticMember(class ast.Expr, start uint32) ast.Expr {
@@ -556,7 +584,7 @@ func (p *parser) staticMember(class ast.Expr, start uint32) ast.Expr {
 		if p.peek() == token.LeftParen {
 			return p.staticCall(class, name, start)
 		}
-		return &ast.StaticPropertyFetch{Class: class, Name: name, Span: p.span(start)}
+		return p.b.AddStaticPropertyFetch(ast.StaticPropertyFetchData{Class: class, Name: name, Span: p.span(start)}).Expr()
 	case k == token.LeftBrace:
 		p.next()
 		name := p.expr()
@@ -565,22 +593,25 @@ func (p *parser) staticMember(class ast.Expr, start uint32) ast.Expr {
 			return p.staticCall(class, name, start)
 		}
 		p.requires(token.PHP83, nameStart, "dynamic class constant fetch")
-		return &ast.ClassConstFetch{Class: class, Name: name, Span: p.span(start)}
+		return p.classConstFetch(class, name, start)
 	case k.IsSemiReserved():
 		p.next()
-		name := &ast.IdentifierExpr{Span: p.span(nameStart)}
+		name := p.identifierExpr(nameStart)
 		if p.peek() == token.LeftParen {
 			return p.staticCall(class, name, start)
 		}
-		return &ast.ClassConstFetch{Class: class, Name: name, Span: p.span(start)}
+		return p.classConstFetch(class, name, start)
 	}
 	return p.missingClassMember(class, start, nameStart)
 }
 
+func (p *parser) classConstFetch(class, name ast.Expr, start uint32) ast.Expr {
+	return p.b.AddClassConstFetch(ast.ClassConstFetchData{Class: class, Name: name, Span: p.span(start)}).Expr()
+}
+
 func (p *parser) missingClassMember(class ast.Expr, start, nameStart uint32) ast.Expr {
 	p.unexpected("expected a class member")
-	name := &ast.BadExpr{Span: p.span(nameStart)}
-	return &ast.ClassConstFetch{Class: class, Name: name, Span: p.span(start)}
+	return p.classConstFetch(class, p.badExpr(nameStart), start)
 }
 
 func (p *parser) keywordStartsNextStatement() bool {
@@ -647,107 +678,87 @@ func (p *parser) continuesMember(k token.Kind) bool {
 	return !startsExpr(k) || isAmpersand(k) || k.IsAssignment()
 }
 
-func (p *parser) args() *ast.ArgList {
-	list := &ast.ArgList{}
-	p.argsInto(list)
-	return list
-}
-
 func (p *parser) call(callee ast.Expr, start uint32) ast.Expr {
-	n := &struct {
-		ast.Call
-		args ast.ArgList
-	}{}
-	p.argsInto(&n.args)
-	n.Call = ast.Call{Callee: callee, Args: &n.args, Span: p.span(start)}
-	return &n.Call
+	args := p.args()
+	return p.b.AddCall(ast.CallData{Callee: callee, Args: args, Span: p.span(start)}).Expr()
 }
 
 func (p *parser) methodCall(object, name ast.Expr, nullsafe bool, start uint32) ast.Expr {
-	n := &struct {
-		ast.MethodCall
-		args ast.ArgList
-	}{}
-	p.argsInto(&n.args)
-	n.MethodCall = ast.MethodCall{Object: object, Name: name, Nullsafe: nullsafe, Args: &n.args, Span: p.span(start)}
-	return &n.MethodCall
+	args := p.args()
+	return p.b.AddMethodCall(ast.MethodCallData{Object: object, Name: name, Nullsafe: nullsafe, Args: args, Span: p.span(start)}).Expr()
 }
 
 func (p *parser) staticCall(class, name ast.Expr, start uint32) ast.Expr {
-	n := &struct {
-		ast.StaticCall
-		args ast.ArgList
-	}{}
-	p.argsInto(&n.args)
-	n.StaticCall = ast.StaticCall{Class: class, Name: name, Args: &n.args, Span: p.span(start)}
-	return &n.StaticCall
+	args := p.args()
+	return p.b.AddStaticCall(ast.StaticCallData{Class: class, Name: name, Args: args, Span: p.span(start)}).Expr()
 }
 
-func (p *parser) argsInto(list *ast.ArgList) {
+func (p *parser) args() ast.ArgList {
 	start := p.start()
 	p.expect(token.LeftParen)
-	from := p.argStack.mark()
+	args := ast.StartNodes[ast.Arg](p.b)
+	rest := false
 	for p.peek() != token.RightParen && p.peek() != eof {
 		if p.peek() == token.Ellipsis && p.peekAt(1) == token.RightParen {
 			restStart := p.start()
 			p.next()
-			if p.argStack.mark() == from {
+			if args.Len() == 0 {
 				p.requires(token.PHP81, restStart, "first-class callable syntax")
 			} else {
 				p.requires(token.PHP86, restStart, "partial function application")
 			}
-			list.RestPlaceholder = true
+			rest = true
 			break
 		}
-		p.argStack.push(p.arg())
+		args.Add(p.arg())
 		if !p.accept(token.Comma) {
 			break
 		}
 	}
-	list.Args = p.argStack.take(from)
-	list.Unclosed = !p.close(token.RightParen)
-	list.Span = p.span(start)
+	list := args.Finish()
+	unclosed := !p.close(token.RightParen)
+	return p.b.AddArgList(ast.ArgListData{Args: list, RestPlaceholder: rest, Unclosed: unclosed, Span: p.span(start)})
 }
 
-func (p *parser) arg() *ast.Arg {
+func (p *parser) arg() ast.Arg {
 	start := p.start()
-	arg := &ast.Arg{}
+	var d ast.ArgData
 	switch {
 	case p.accept(token.Ellipsis):
-		arg.Unpack = true
+		d.Unpack = true
 	case p.peek().IsSemiReserved() && p.peekAt(1) == token.Colon:
-		arg.Name = p.memberName()
+		d.Name = p.memberName()
 		p.next()
 		p.requires(token.PHP80, start, "named arguments")
 	}
-	if !arg.Unpack && p.peek() == token.Question {
+	if !d.Unpack && p.peek() == token.Question {
 		if next := p.peekAt(1); next == token.Comma || next == token.RightParen {
 			p.next()
 			p.requires(token.PHP86, start, "partial function application")
-			arg.Placeholder = true
-			arg.Span = p.span(start)
-			return arg
+			d.Placeholder = true
+			d.Span = p.span(start)
+			return p.b.AddArg(d)
 		}
 	}
 	if p.peek() == token.Comma {
 		p.unexpected("expected an expression")
-		arg.Value = &ast.BadExpr{Span: p.span(p.start())}
+		d.Value = p.badExpr(p.start())
 	} else {
-		arg.Value = p.expr()
+		d.Value = p.expr()
 	}
-	arg.Span = p.span(start)
-	return arg
+	d.Span = p.span(start)
+	return p.b.AddArg(d)
 }
 
-func (p *parser) exprList(end token.Kind) []ast.Expr {
-	from := p.exprStack.mark()
+func (p *parser) exprList(end token.Kind) ast.Nodes[ast.Expr] {
+	exprs := ast.StartNodes[ast.Expr](p.b)
 	for p.peek() != end && p.peek() != eof {
-		p.exprStack.push(p.expr())
+		exprs.Add(p.expr())
 		if !p.accept(token.Comma) {
 			break
 		}
 	}
-	return p.exprStack.take(from)
+	return exprs.Finish()
 }
 
 func (p *parser) array(short bool) ast.Expr {
@@ -760,79 +771,73 @@ func (p *parser) array(short bool) ast.Expr {
 	p.next()
 	items := p.arrayItems(end)
 	unclosed := !p.close(end)
-	return &ast.Array{Short: short, Unclosed: unclosed, Items: items, Span: p.span(start)}
+	return p.b.AddArray(ast.ArrayData{Short: short, Unclosed: unclosed, Items: items, Span: p.span(start)}).Expr()
 }
 
 func (p *parser) list() ast.Expr {
 	start := p.start()
 	p.next()
 	p.expect(token.LeftParen)
-	items := destructuringItems(p.arrayItems(token.RightParen))
+	items := p.b.DestructureItems(p.arrayItems(token.RightParen))
 	p.expect(token.RightParen)
-	return &ast.List{Items: items, Span: p.span(start)}
+	return p.b.AddList(ast.ListData{Items: items, Span: p.span(start)}).Expr()
 }
 
-func (p *parser) arrayItems(end token.Kind) []*ast.ArrayItem {
-	from := p.itemStack.mark()
+func (p *parser) arrayItems(end token.Kind) ast.Nodes[ast.ArrayItem] {
+	items := ast.StartNodes[ast.ArrayItem](p.b)
 	for p.peek() != end && p.peek() != eof {
 		if p.peek() == token.Comma {
 			p.next()
-			p.itemStack.push(nil)
+			items.Add(ast.ArrayItem{})
 			continue
 		}
-		p.itemStack.push(p.arrayItem())
+		items.Add(p.arrayItem())
 		if !p.accept(token.Comma) {
 			break
 		}
 	}
-	return p.itemStack.take(from)
+	return items.Finish()
 }
 
-func (p *parser) arrayItem() *ast.ArrayItem {
+func (p *parser) arrayItem() ast.ArrayItem {
 	start := p.start()
-	item := &ast.ArrayItem{}
-	if p.accept(token.Ellipsis) {
-		item.Unpack = true
-		item.Value = p.expr()
-		item.Span = p.span(start)
-		return item
-	}
-	if isAmpersand(p.peek()) {
+	var d ast.ArrayItemData
+	switch {
+	case p.accept(token.Ellipsis):
+		d.Unpack = true
+		d.Value = p.expr()
+	case isAmpersand(p.peek()):
 		p.next()
-		item.ByRef = true
-		item.Value = p.expr()
-		item.Span = p.span(start)
-		return item
-	}
-	value := p.expr()
-	if p.accept(token.DoubleArrow) {
-		item.Key = value
-		if isAmpersand(p.peek()) {
-			p.next()
-			item.ByRef = true
+		d.ByRef = true
+		d.Value = p.expr()
+	default:
+		d.Value = p.expr()
+		if p.accept(token.DoubleArrow) {
+			d.Key = d.Value
+			if isAmpersand(p.peek()) {
+				p.next()
+				d.ByRef = true
+			}
+			d.Value = p.expr()
 		}
-		value = p.expr()
 	}
-	item.Value = value
-	item.Span = p.span(start)
-	return item
+	d.Span = p.span(start)
+	return p.b.AddArrayItem(d)
 }
 
 func (p *parser) newExpr() ast.Expr {
 	start := p.start()
 	p.next()
-	n := &ast.New{}
 	if p.peek() == token.Class || p.peek() == token.Attribute || p.peek() == token.Readonly {
-		n.Anonymous = p.anonymousClass()
-		n.Span = p.span(start)
-		return n
+		anonymous := p.anonymousClass()
+		return p.b.AddNew(ast.NewData{Anonymous: anonymous, Span: p.span(start)}).Expr()
 	}
-	n.Class = p.classReference()
+	class := p.classReference()
+	var args ast.ArgList
 	if p.peek() == token.LeftParen {
-		n.Args = p.args()
+		args = p.args()
 	}
-	n.Span = p.span(start)
-	return n
+	return p.b.AddNew(ast.NewData{Class: class, Args: args, Span: p.span(start)}).Expr()
 }
 
 func (p *parser) classReference() ast.Expr {
@@ -843,7 +848,7 @@ func (p *parser) classReference() ast.Expr {
 		e = p.constFetch(start)
 	case k == token.Static:
 		p.next()
-		e = &ast.ConstFetch{Name: &ast.Name{Span: p.span(start), Kind: token.Static}, Span: p.span(start)}
+		e = p.keywordFetch(start, token.Static)
 	case k == token.LeftParen:
 		p.next()
 		inner := p.expr()
@@ -853,19 +858,19 @@ func (p *parser) classReference() ast.Expr {
 	default:
 		e = p.simpleVariable()
 	}
-	if _, named := e.(*ast.ConstFetch); named {
+	if e.Kind() == ast.KindConstFetch {
 		if next := p.peekAt(1); p.peek() != token.DoubleColon || next != token.Variable && next != token.Dollar {
 			return e
 		}
 	}
 	for {
-		start := e.Bounds().Start
+		start := e.Span().Start
 		switch p.peek() {
 		case token.LeftBracket:
 			p.next()
 			dim := p.expr()
 			p.expect(token.RightBracket)
-			e = &ast.ArrayDimFetch{Array: e, Dim: dim, Span: p.span(start)}
+			e = p.b.AddArrayDimFetch(ast.ArrayDimFetchData{Array: e, Dim: dim, Span: p.span(start)}).Expr()
 		case token.LeftBrace:
 			if !p.braceOffsets() {
 				return e
@@ -873,26 +878,27 @@ func (p *parser) classReference() ast.Expr {
 			e = p.braceOffset(e, start)
 		case token.ObjectOperator, token.NullsafeObjectOperator:
 			nullsafe := p.next().Kind == token.NullsafeObjectOperator
-			e = &ast.PropertyFetch{Object: e, Name: p.memberAccessName(), Nullsafe: nullsafe, Span: p.span(start)}
+			e = p.propertyFetch(e, p.memberAccessName(), nullsafe, start)
 		case token.DoubleColon:
 			p.next()
-			e = &ast.StaticPropertyFetch{Class: e, Name: p.simpleVariable(), Span: p.span(start)}
+			name := p.simpleVariable()
+			e = p.b.AddStaticPropertyFetch(ast.StaticPropertyFetchData{Class: e, Name: name, Span: p.span(start)}).Expr()
 		default:
 			return e
 		}
 	}
 }
 
-func (p *parser) attributedClosure(start uint32, attrs []*ast.AttributeGroup) ast.Expr {
+func (p *parser) attributedClosure(start uint32, attrs ast.Nodes[ast.AttributeGroup]) ast.Expr {
 	static := p.accept(token.Static)
 	if k := p.peek(); k == token.Function || k == token.Fn {
 		return p.closure(start, attrs, static)
 	}
 	p.unexpected("expected a closure after attributes")
-	return &ast.BadExpr{Span: p.span(start), Attrs: attrs}
+	return p.b.AddBadExpr(ast.BadExprData{Span: p.span(start), Attrs: attrs}).Expr()
 }
 
-func (p *parser) closure(start uint32, attrs []*ast.AttributeGroup, static bool) ast.Expr {
+func (p *parser) closure(start uint32, attrs ast.Nodes[ast.AttributeGroup], static bool) ast.Expr {
 	arrow := p.next().Kind == token.Fn
 	byRef := false
 	if isAmpersand(p.peek()) {
@@ -904,101 +910,105 @@ func (p *parser) closure(start uint32, attrs []*ast.AttributeGroup, static bool)
 		returnType := p.returnType()
 		p.expect(token.DoubleArrow)
 		body := p.expr()
-		return &ast.ArrowFunction{Attrs: attrs, Static: static, ByRef: byRef, Params: params, ReturnType: returnType, Body: body, Span: p.span(start)}
+		return p.b.AddArrowFunction(ast.ArrowFunctionData{Attrs: attrs, Static: static, ByRef: byRef, Params: params, ReturnType: returnType, Body: body, Span: p.span(start)}).Expr()
 	}
-	var uses []*ast.ClosureUse
+	var uses ast.Nodes[ast.ClosureUse]
 	if p.accept(token.Use) {
-		p.expect(token.LeftParen)
-		for p.peek() != token.RightParen && p.peek() != eof {
-			useStart := p.start()
-			use := &ast.ClosureUse{}
-			if isAmpersand(p.peek()) {
-				p.next()
-				use.ByRef = true
-			}
-			varStart := p.start()
-			if p.expect(token.Variable) {
-				use.Var = &ast.Variable{Span: p.span(varStart)}
-			}
-			use.Span = p.span(useStart)
-			uses = append(uses, use)
-			if !p.trailingComma("a trailing comma in a closure's use list") {
-				break
-			}
-		}
-		p.expect(token.RightParen)
+		uses = p.closureUses()
 	}
 	returnType := p.returnType()
 	body := p.block()
-	return &ast.Closure{Attrs: attrs, Static: static, ByRef: byRef, Params: params, Uses: uses, ReturnType: returnType, Body: body, Span: p.span(start)}
+	return p.b.AddClosure(ast.ClosureData{Attrs: attrs, Static: static, ByRef: byRef, Params: params, Uses: uses, ReturnType: returnType, Body: body, Span: p.span(start)}).Expr()
+}
+
+func (p *parser) closureUses() ast.Nodes[ast.ClosureUse] {
+	p.expect(token.LeftParen)
+	uses := ast.StartNodes[ast.ClosureUse](p.b)
+	for p.peek() != token.RightParen && p.peek() != eof {
+		useStart := p.start()
+		var d ast.ClosureUseData
+		if isAmpersand(p.peek()) {
+			p.next()
+			d.ByRef = true
+		}
+		varStart := p.start()
+		if p.expect(token.Variable) {
+			d.Var = p.b.AddVariable(ast.VariableData{Span: p.span(varStart)})
+		}
+		d.Span = p.span(useStart)
+		uses.Add(p.b.AddClosureUse(d))
+		if !p.trailingComma("a trailing comma in a closure's use list") {
+			break
+		}
+	}
+	list := uses.Finish()
+	p.expect(token.RightParen)
+	return list
 }
 
 func (p *parser) match() ast.Expr {
 	start := p.start()
 	p.next()
-	p.expect(token.LeftParen)
-	subject := p.expr()
-	p.expect(token.RightParen)
+	subject := p.parenthesized()
 	p.expect(token.LeftBrace)
-	m := &ast.Match{Subject: subject}
+	arms := ast.StartNodes[ast.MatchArm](p.b)
 	for p.peek() != token.RightBrace && p.peek() != eof {
 		armStart := p.start()
-		arm := &ast.MatchArm{}
+		var conds ast.Nodes[ast.Expr]
 		if p.accept(token.Default) {
 			p.accept(token.Comma)
 		} else {
-			arm.Conds = p.exprList(token.DoubleArrow)
+			conds = p.exprList(token.DoubleArrow)
 		}
 		p.expect(token.DoubleArrow)
-		arm.Body = p.expr()
-		arm.Span = p.span(armStart)
-		m.Arms = append(m.Arms, arm)
+		body := p.expr()
+		arms.Add(p.b.AddMatchArm(ast.MatchArmData{Conds: conds, Body: body, Span: p.span(armStart)}))
 		if !p.accept(token.Comma) {
 			break
 		}
 	}
+	list := arms.Finish()
 	p.expect(token.RightBrace)
-	m.Span = p.span(start)
-	return m
+	return p.b.AddMatch(ast.MatchData{Subject: subject, Arms: list, Span: p.span(start)}).Expr()
 }
 
 func (p *parser) interpolated(open, close token.Kind) ast.Expr {
 	start := p.start()
 	opening := p.next()
-	s := &ast.InterpolatedString{Kind: open}
+	parts := ast.StartNodes[ast.Expr](p.b)
 	for k := p.peek(); k != close && k != eof; k = p.peek() {
 		partStart := p.start()
 		switch k {
 		case token.EncapsedAndWhitespace:
 			p.next()
-			s.Parts = append(s.Parts, &ast.StringPart{Span: p.span(partStart)})
+			parts.Add(p.b.AddStringPart(ast.StringPartData{Span: p.span(partStart)}).Expr())
 		case token.Variable:
-			s.Parts = append(s.Parts, p.variableInString())
+			parts.Add(p.variableInString())
 		case token.CurlyOpen:
 			p.next()
-			s.Parts = append(s.Parts, p.expr())
+			parts.Add(p.expr())
 			p.expect(token.RightBrace)
 		case token.DollarOpenCurlyBraces:
 			p.next()
-			s.Parts = append(s.Parts, p.dollarBraces(partStart))
+			parts.Add(p.dollarBraces(partStart))
 		default:
 			p.unexpected("expected string content")
 			p.next()
 		}
 	}
+	list := parts.Finish()
 	if p.peek() == eof {
 		p.unterminatedAt(ast.Span{Start: opening.Start, End: opening.End}, "unterminated string")
 	} else {
 		p.expect(close)
 	}
-	s.Span = p.span(start)
-	return s
+	return p.b.AddInterpolatedString(ast.InterpolatedStringData{Token: open, Parts: list, Span: p.span(start)}).Expr()
 }
 
 func (p *parser) variableInString() ast.Expr {
 	start := p.start()
 	p.next()
-	var e ast.Expr = &ast.Variable{Span: p.span(start)}
+	e := p.b.AddVariable(ast.VariableData{Span: p.span(start)}).Expr()
 	switch p.peek() {
 	case token.LeftBracket:
 		p.next()
@@ -1007,24 +1017,24 @@ func (p *parser) variableInString() ast.Expr {
 		switch k := p.peek(); k {
 		case token.Identifier, token.NumString:
 			p.next()
-			dim = &ast.Literal{Kind: k, Span: p.span(dimStart)}
+			dim = p.literal(k, dimStart)
 		case token.Minus:
 			p.next()
 			p.expect(token.NumString)
-			dim = &ast.Literal{Kind: token.NumString, Span: p.span(dimStart)}
+			dim = p.literal(token.NumString, dimStart)
 		case token.Variable:
 			p.next()
-			dim = &ast.Variable{Span: p.span(dimStart)}
+			dim = p.b.AddVariable(ast.VariableData{Span: p.span(dimStart)}).Expr()
 		default:
 			p.unexpected("expected an array offset")
 		}
 		p.expect(token.RightBracket)
-		e = &ast.ArrayDimFetch{Array: e, Dim: dim, Span: p.span(start)}
+		e = p.b.AddArrayDimFetch(ast.ArrayDimFetchData{Array: e, Dim: dim, Span: p.span(start)}).Expr()
 	case token.ObjectOperator, token.NullsafeObjectOperator:
 		nullsafe := p.next().Kind == token.NullsafeObjectOperator
 		nameStart := p.start()
 		p.expect(token.Identifier)
-		e = &ast.PropertyFetch{Object: e, Name: &ast.IdentifierExpr{Span: p.span(nameStart)}, Nullsafe: nullsafe, Span: p.span(start)}
+		e = p.propertyFetch(e, p.identifierExpr(nameStart), nullsafe, start)
 	}
 	return e
 }
@@ -1033,17 +1043,18 @@ func (p *parser) dollarBraces(start uint32) ast.Expr {
 	if p.peek() == token.StringVarname {
 		nameStart := p.start()
 		p.next()
-		name := &ast.Literal{Kind: token.StringVarname, Span: p.span(nameStart)}
+		name := p.literal(token.StringVarname, nameStart)
 		if p.accept(token.LeftBracket) {
 			dim := p.expr()
 			p.expect(token.RightBracket)
 			p.expect(token.RightBrace)
-			return &ast.ArrayDimFetch{Array: &ast.VariableVariable{Name: name, Span: name.Span}, Dim: dim, Span: p.span(start)}
+			array := p.b.AddVariableVariable(ast.VariableVariableData{Name: name, Span: name.Span()}).Expr()
+			return p.b.AddArrayDimFetch(ast.ArrayDimFetchData{Array: array, Dim: dim, Span: p.span(start)}).Expr()
 		}
 		p.expect(token.RightBrace)
-		return &ast.VariableVariable{Name: name, Span: p.span(start)}
+		return p.variableVariableOf(name, start)
 	}
 	name := p.expr()
 	p.expect(token.RightBrace)
-	return &ast.VariableVariable{Name: name, Span: p.span(start)}
+	return p.variableVariableOf(name, start)
 }

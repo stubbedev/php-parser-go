@@ -1,6 +1,8 @@
 package parser
 
 import (
+	"errors"
+
 	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/token"
 )
@@ -51,34 +53,48 @@ func (r GrammarRange) String() string {
 	return r.oldest.String() + "-" + r.Newest().String()
 }
 
-func (r GrammarRange) Parse(src string) *ast.File {
-	return r.pick(src, Parse)
-}
-
-func (r GrammarRange) pick(src string, parse func(string, token.Version) *ast.File) *ast.File {
+func (r GrammarRange) Parse(src string) (*ast.File, error) {
 	if r.hasChosen {
-		return r.keepChosen(src, parse)
+		return r.keepChosen(src)
 	}
-	newest := parse(src, r.Newest())
-	if newest.Clean() {
-		return newest
+	newest, err := Parse(src, r.Newest())
+	if err != nil || newest.Clean() {
+		return newest, err
 	}
 	for version := r.Newest(); version > r.oldest; {
 		version--
-		if tree := parse(src, version); tree.Clean() {
-			return tree
+		tree, err := Parse(src, version)
+		if err != nil {
+			return nil, errors.Join(err, newest.Close())
+		}
+		if tree.Clean() {
+			return keep(tree, newest)
+		}
+		if err := tree.Close(); err != nil {
+			return nil, errors.Join(err, newest.Close())
 		}
 	}
-	return newest
+	return newest, nil
 }
 
-func (r GrammarRange) keepChosen(src string, parse func(string, token.Version) *ast.File) *ast.File {
-	tree := parse(src, r.chosen)
-	if tree.Clean() || r.chosen == r.Newest() {
-		return tree
+func (r GrammarRange) keepChosen(src string) (*ast.File, error) {
+	tree, err := Parse(src, r.chosen)
+	if err != nil || tree.Clean() || r.chosen == r.Newest() {
+		return tree, err
 	}
-	if newest := parse(src, r.Newest()); newest.Clean() {
-		return newest
+	newest, err := Parse(src, r.Newest())
+	if err != nil {
+		return nil, errors.Join(err, tree.Close())
 	}
-	return tree
+	if newest.Clean() {
+		return keep(newest, tree)
+	}
+	return keep(tree, newest)
+}
+
+func keep(tree, discarded *ast.File) (*ast.File, error) {
+	if err := discarded.Close(); err != nil {
+		return nil, errors.Join(err, tree.Close())
+	}
+	return tree, nil
 }

@@ -2,8 +2,14 @@ package ast
 
 import (
 	"cmp"
+	"errors"
+	"fmt"
+	"iter"
 	"slices"
 
+	"github.com/stubbedev/memory-go/vector"
+
+	"github.com/stubbedev/php-parser-go/internal/offheap"
 	"github.com/stubbedev/php-parser-go/token"
 )
 
@@ -14,70 +20,217 @@ type Span struct {
 	End   uint32
 }
 
-func (s Span) Bounds() Span { return s }
-
 func (s Span) Text(src string) string { return src[s.Start:s.End] }
 
-type Node interface {
-	Bounds() Span
+type Kind uint8
+
+func (k Kind) String() string { return kindNames[k] }
+
+type NodeID uint32
+
+type category uint8
+
+const (
+	categoryNone category = iota
+	categoryExpr
+	categoryStmt
+	categoryMember
+	categoryType
+)
+
+type slot uint8
+
+const (
+	slotChild slot = iota
+	slotNodes
+	slotSpan
+)
+
+type layout struct {
+	inline bool
+	slots  []slot
 }
 
-type Expr interface {
-	Node
-	exprNode()
-	Parenthesized() bool
-	markParenthesized()
+const parenthesizedBit = 7
+
+type record struct {
+	span  Span
+	data  uint32
+	token token.Kind
+	kind  Kind
+	flags uint8
 }
 
-type Stmt interface {
-	Node
-	stmtNode()
+var nilRecord record
+
+type node struct {
+	f  *File
+	id NodeID
 }
 
-type Member interface {
-	Node
-	memberNode()
+func (n node) rec() *record {
+	if n.id == 0 {
+		return &nilRecord
+	}
+	return &n.f.nodes[n.id]
 }
 
-type Type interface {
-	Node
-	typeNode()
+func (n node) ID() NodeID { return n.id }
+
+func (n node) IsNil() bool { return n.id == 0 }
+
+func (n node) Kind() Kind { return n.rec().kind }
+
+func (n node) Span() Span { return n.rec().span }
+
+func (n node) Node() Node { return Node{node: n} }
+
+func (n node) base() node { return n }
+
+func (n node) inline() uint32 { return n.rec().data }
+
+func (n node) word(i uint32) uint32 {
+	if n.id == 0 {
+		return 0
+	}
+	return n.f.extra[n.f.nodes[n.id].data+i]
 }
 
-type expr struct {
-	parenthesized bool
+func (n node) setWord(i, w uint32) { n.f.extra[n.rec().data+i] = w }
+
+func (n node) at(w uint32) node { return node{n.f, NodeID(w)} }
+
+func (n node) flag(bit uint8) bool { return n.rec().flags&(1<<bit) != 0 }
+
+func bit(set bool, i uint8) uint8 {
+	if set {
+		return 1 << i
+	}
+	return 0
 }
 
-func (expr) exprNode() {}
-
-func (e expr) Parenthesized() bool { return e.parenthesized }
-
-func (e *expr) markParenthesized() { e.parenthesized = true }
-
-func Parenthesize(e Expr) {
-	e.markParenthesized()
+type Node struct {
+	_ [0]*Node
+	node
 }
 
-type stmt struct{}
+func (Node) is(Kind) bool { return true }
 
-func (stmt) stmtNode() {}
+func (Node) wrap(n node) Node { return Node{node: n} }
 
-type member struct{}
+func (e Expr) Parenthesized() bool { return e.flag(parenthesizedBit) }
 
-func (member) memberNode() {}
+type View[T any] interface {
+	IsNil() bool
+	Kind() Kind
+	Span() Span
+	is(Kind) bool
+	base() node
+	wrap(node) T
+}
 
-type typ struct{}
+func As[T View[T], V View[V]](n V) (T, bool) {
+	var t T
+	if n.IsNil() || !t.is(n.Kind()) {
+		return t, false
+	}
+	return t.wrap(n.base()), true
+}
 
-func (typ) typeNode() {}
+type Nodes[T View[T]] struct {
+	f   *File
+	off uint32
+}
+
+func (l Nodes[T]) Len() int {
+	if l.f == nil {
+		return 0
+	}
+	return int(l.f.extra[l.off])
+}
+
+func (l Nodes[T]) At(i int) T {
+	if i < 0 || i >= l.Len() {
+		panic(fmt.Sprintf("ast: list index %d out of range [0,%d)", i, l.Len()))
+	}
+	var t T
+	return t.wrap(node{l.f, NodeID(l.f.extra[int(l.off)+1+i])})
+}
+
+func (l Nodes[T]) All() iter.Seq2[int, T] {
+	return func(yield func(int, T) bool) {
+		for i := range l.Len() {
+			if !yield(i, l.At(i)) {
+				return
+			}
+		}
+	}
+}
 
 type File struct {
-	Span
+	Version  token.Version
 	Shebang  Span
-	Stmts    []Stmt
-	Docs     []DocComment
 	Errors   []Error
 	Warnings []Error
-	Version  token.Version
+	nodes    []record
+	extra    []uint32
+	docs     []DocComment
+	root     NodeID
+	storage  *storage
+}
+
+type storage struct {
+	nodes *vector.Vector[record]
+	extra *vector.Vector[uint32]
+	docs  *vector.Vector[DocComment]
+}
+
+func newStorage(nodeHint int) (*storage, error) {
+	var s storage
+	var errNodes, errExtra, errDocs error
+	s.nodes, errNodes = vector.New[record](&offheap.Allocator, nodeHint+1)
+	s.extra, errExtra = vector.New[uint32](&offheap.Allocator, nodeHint+1)
+	s.docs, errDocs = vector.New[DocComment](&offheap.Allocator, 0)
+	if err := errors.Join(errNodes, errExtra, errDocs); err != nil {
+		return nil, fmt.Errorf("allocating a syntax tree for %d nodes: %w", nodeHint, errors.Join(err, s.free()))
+	}
+	return &s, nil
+}
+
+func (s *storage) free() error {
+	return errors.Join(freeVector(s.nodes), freeVector(s.extra), freeVector(s.docs))
+}
+
+func freeVector[T any](v *vector.Vector[T]) error {
+	if v == nil {
+		return nil
+	}
+	return v.Free()
+}
+
+func (f *File) Program() Program { return Program{node: node{f, f.root}} }
+
+func (f *File) Node(id NodeID) Node {
+	if int(id) >= len(f.nodes) {
+		panic(fmt.Sprintf("ast: node %d out of range [0,%d)", id, len(f.nodes)))
+	}
+	return Node{node: node{f, id}}
+}
+
+func (f *File) Docs() []DocComment { return f.docs }
+
+// Close frees the memory of the tree. Every node, list and slice taken from
+// it is invalid afterwards. Closing twice does nothing.
+func (f *File) Close() error {
+	if f.storage == nil {
+		return nil
+	}
+	err := f.storage.free()
+	f.nodes, f.extra, f.docs, f.storage = nil, nil, nil, nil
+	if err != nil {
+		return fmt.Errorf("freeing the syntax tree: %w", err)
+	}
+	return nil
 }
 
 type DocComment struct {
@@ -86,7 +239,7 @@ type DocComment struct {
 }
 
 func (f *File) DocBefore(off uint32) (Span, bool) {
-	d, ok := LastDoc(f.Docs, off)
+	d, ok := LastDoc(f.docs, off)
 	if !ok || d.Next != off {
 		return Span{}, false
 	}
@@ -110,729 +263,45 @@ type Error struct {
 	Message string
 }
 
-type Name struct {
-	Span
-	Kind token.Kind
-}
-
-type Identifier struct {
-	Span
-}
-
-type Modifier struct {
-	Span
-	Kind token.Kind
-}
-
-type Attribute struct {
-	Span
-	Name *Name
-	Args *ArgList
-}
-
-type AttributeGroup struct {
-	Span
-	Attrs []*Attribute
-}
-
-type NamedType struct {
-	typ
-	Span
-	Name *Name
-}
-
-type NullableType struct {
-	typ
-	Span
-	Inner Type
-}
-
-type UnionType struct {
-	typ
-	Span
-	Types []Type
-}
-
-type IntersectionType struct {
-	typ
-	Span
-	Types []Type
-}
-
-type Param struct {
-	Span
-	Attrs     []*AttributeGroup
-	Doc       Span
-	Modifiers []*Modifier
-	Type      Type
-	ByRef     bool
-	Variadic  bool
-	Var       *Variable
-	Default   Expr
-	Hooks     []*PropertyHook
-}
-
-type Arg struct {
-	Span
-	Name        *Identifier
-	Unpack      bool
-	Placeholder bool
-	Value       Expr
-}
-
-type ArgList struct {
-	Span
-	Args            []*Arg
-	RestPlaceholder bool
-	Unclosed        bool
-}
-
-type Variable struct {
-	expr
-	Span
-}
-
-type VariableVariable struct {
-	expr
-	Span
-	Name Expr
-}
-
-type Literal struct {
-	Span
-	Kind token.Kind
-	expr
-}
-
-type InterpolatedString struct {
-	Span
-	Kind token.Kind
-	expr
-	Parts []Expr
-}
-
-type StringPart struct {
-	expr
-	Span
-}
-
-type MagicConst struct {
-	Span
-	Kind token.Kind
-	expr
-}
-
-type ConstFetch struct {
-	expr
-	Span
-	Name *Name
-}
-
-type ArrayItem struct {
-	Span
-	Key    Expr
-	Value  Expr
-	ByRef  bool
-	Unpack bool
-}
-
-type Array struct {
-	Span
-	Short    bool
-	Unclosed bool
-	expr
-	Items []*ArrayItem
-}
-
-type List struct {
-	Span
-	Short bool
-	expr
-	Items []*ArrayItem
-}
-
-type Binary struct {
-	Span
-	Op token.Kind
-	expr
-	Left  Expr
-	Right Expr
-}
-
-type Unary struct {
-	Span
-	Op token.Kind
-	expr
-	Operand Expr
-}
-
-type Postfix struct {
-	Span
-	Op token.Kind
-	expr
-	Operand Expr
-}
-
-type Assign struct {
-	Span
-	Op    token.Kind
-	ByRef bool
-	expr
-	Target Expr
-	Value  Expr
-}
-
-type Ternary struct {
-	expr
-	Span
-	Cond Expr
-	Then Expr
-	Else Expr
-}
-
-type Cast struct {
-	Span
-	Kind token.Kind
-	expr
-	Operand Expr
-}
-
-type InstanceOf struct {
-	expr
-	Span
-	Operand Expr
-	Class   Expr
-}
-
-type Isset struct {
-	expr
-	Span
-	Vars []Expr
-}
-
-type Empty struct {
-	expr
-	Span
-	Operand Expr
-}
-
-type Include struct {
-	Span
-	Kind token.Kind
-	expr
-	Operand Expr
-}
-
-type Eval struct {
-	expr
-	Span
-	Operand Expr
-}
-
-type Exit struct {
-	expr
-	Span
-	Args *ArgList
-}
-
-type Print struct {
-	expr
-	Span
-	Operand Expr
-}
-
-type Clone struct {
-	expr
-	Span
-	Operand Expr
-	Args    *ArgList
-}
-
-type Throw struct {
-	expr
-	Span
-	Operand Expr
-}
-
-type Yield struct {
-	expr
-	Span
-	Key   Expr
-	Value Expr
-}
-
-type YieldFrom struct {
-	expr
-	Span
-	Operand Expr
-}
-
-type Call struct {
-	expr
-	Span
-	Callee Expr
-	Args   *ArgList
-}
-
-type New struct {
-	expr
-	Span
-	Class     Expr
-	Anonymous *ClassDecl
-	Args      *ArgList
-}
-
-type MethodCall struct {
-	Span
-	Object   Expr
-	Name     Expr
-	Nullsafe bool
-	expr
-	Args *ArgList
-}
-
-type StaticCall struct {
-	expr
-	Span
-	Class Expr
-	Name  Expr
-	Args  *ArgList
-}
-
-type PropertyFetch struct {
-	Span
-	Object   Expr
-	Name     Expr
-	Nullsafe bool
-	expr
-}
-
-type StaticPropertyFetch struct {
-	expr
-	Span
-	Class Expr
-	Name  Expr
-}
-
-type ClassConstFetch struct {
-	expr
-	Span
-	Class Expr
-	Name  Expr
-}
-
-type ArrayDimFetch struct {
-	Span
-	Array    Expr
-	Dim      Expr
-	Braced   bool
-	Unclosed bool
-	expr
-}
-
-type IdentifierExpr struct {
-	expr
-	Span
-}
-
-type ClosureUse struct {
-	Span
-	ByRef bool
-	Var   *Variable
-}
-
-type Closure struct {
-	Span
-	Attrs  []*AttributeGroup
-	Static bool
-	ByRef  bool
-	expr
-	Params     []*Param
-	Uses       []*ClosureUse
-	ReturnType Type
-	Body       *Block
-}
-
-type ArrowFunction struct {
-	Span
-	Attrs  []*AttributeGroup
-	Static bool
-	ByRef  bool
-	expr
-	Params     []*Param
-	ReturnType Type
-	Body       Expr
-}
-
-type MatchArm struct {
-	Span
-	Conds []Expr
-	Body  Expr
-}
-
-type Match struct {
-	expr
-	Span
-	Subject Expr
-	Arms    []*MatchArm
-}
-
-type BadExpr struct {
-	expr
-	Span
-	Attrs []*AttributeGroup
-}
-
-type InlineHTML struct {
-	stmt
-	Span
-}
-
-type Echo struct {
-	stmt
-	Span
-	Exprs []Expr
-}
-
-type ExprStmt struct {
-	stmt
-	Span
-	Expr Expr
-}
-
-type Block struct {
-	stmt
-	Span
-	Stmts []Stmt
-}
-
-type ElseIf struct {
-	Span
-	Cond Expr
-	Body Stmt
-}
-
-type If struct {
-	stmt
-	Span
-	Cond    Expr
-	Then    Stmt
-	ElseIfs []*ElseIf
-	Else    Stmt
-}
-
-type While struct {
-	stmt
-	Span
-	Cond Expr
-	Body Stmt
-}
-
-type DoWhile struct {
-	stmt
-	Span
-	Body Stmt
-	Cond Expr
-}
-
-type For struct {
-	stmt
-	Span
-	Init []Expr
-	Cond []Expr
-	Loop []Expr
-	Body Stmt
-}
-
-type Foreach struct {
-	stmt
-	Span
-	Subject Expr
-	Key     Expr
-	Value   Expr
-	ByRef   bool
-	Body    Stmt
-}
-
-type Case struct {
-	Span
-	Cond  Expr
-	Stmts []Stmt
-}
-
-type Switch struct {
-	stmt
-	Span
-	Subject Expr
-	Cases   []*Case
-}
-
-type Break struct {
-	stmt
-	Span
-	Levels Expr
-}
-
-type Continue struct {
-	stmt
-	Span
-	Levels Expr
-}
-
-type Return struct {
-	stmt
-	Span
-	Value Expr
-}
-
-type Global struct {
-	stmt
-	Span
-	Vars []Expr
-}
-
-type StaticVar struct {
-	Span
-	Var     *Variable
-	Default Expr
-}
-
-type Static struct {
-	stmt
-	Span
-	Vars []*StaticVar
-}
-
-type Unset struct {
-	stmt
-	Span
-	Vars []Expr
-}
-
-type Catch struct {
-	Span
-	Types []*Name
-	Var   *Variable
-	Body  *Block
-}
-
-type Try struct {
-	stmt
-	Span
-	Body    *Block
-	Catches []*Catch
-	Finally *Block
-}
-
-type Goto struct {
-	stmt
-	Span
-	Label *Identifier
-}
-
-type Label struct {
-	stmt
-	Span
-	Name *Identifier
-}
-
-type DeclareDirective struct {
-	Span
-	Name  *Identifier
-	Value Expr
-}
-
-type Declare struct {
-	stmt
-	Span
-	Directives []*DeclareDirective
-	Body       Stmt
-}
-
-type Nop struct {
-	stmt
-	Span
-}
-
-type HaltCompiler struct {
-	stmt
-	Span
-}
-
-type Namespace struct {
-	stmt
-	Span
-	Name   *Name
-	Braced bool
-	Stmts  []Stmt
-}
-
-type UseItem struct {
-	Span
-	Kind  token.Kind
-	Name  *Name
-	Alias *Identifier
-}
-
-type Use struct {
-	stmt
-	Span
-	Kind   token.Kind
-	Prefix *Name
-	Items  []*UseItem
-}
-
-type ConstItem struct {
-	Span
-	Name  *Identifier
-	Value Expr
-}
-
-type Const struct {
-	stmt
-	Span
-	Attrs []*AttributeGroup
-	Doc   Span
-	Items []*ConstItem
-}
-
-type FunctionDecl struct {
-	stmt
-	Span
-	Attrs      []*AttributeGroup
-	Doc        Span
-	ByRef      bool
-	Name       *Identifier
-	Params     []*Param
-	ReturnType Type
-	Body       *Block
-}
-
-type ClassDecl struct {
-	stmt
-	Span
-	Attrs      []*AttributeGroup
-	Doc        Span
-	Modifiers  []*Modifier
-	Name       *Identifier
-	Args       *ArgList
-	Extends    *Name
-	Implements []*Name
-	Members    []Member
-}
-
-type InterfaceDecl struct {
-	stmt
-	Span
-	Attrs   []*AttributeGroup
-	Doc     Span
-	Name    *Identifier
-	Extends []*Name
-	Members []Member
-}
-
-type TraitDecl struct {
-	stmt
-	Span
-	Attrs   []*AttributeGroup
-	Doc     Span
-	Name    *Identifier
-	Members []Member
-}
-
-type EnumDecl struct {
-	stmt
-	Span
-	Attrs       []*AttributeGroup
-	Doc         Span
-	Name        *Identifier
-	BackingType Type
-	Implements  []*Name
-	Members     []Member
-}
-
-type ClassConst struct {
-	member
-	Span
-	Attrs     []*AttributeGroup
-	Doc       Span
-	Modifiers []*Modifier
-	Type      Type
-	Items     []*ConstItem
-}
-
-type PropertyItem struct {
-	Span
-	Var     *Variable
-	Default Expr
-}
-
-type PropertyHook struct {
-	Span
-	Attrs     []*AttributeGroup
-	Modifiers []*Modifier
-	ByRef     bool
-	Name      *Identifier
-	Params    []*Param
-	Body      Node
-}
-
-type Property struct {
-	member
-	Span
-	Attrs     []*AttributeGroup
-	Doc       Span
-	Modifiers []*Modifier
-	Type      Type
-	Items     []*PropertyItem
-	Hooks     []*PropertyHook
-}
-
-type Method struct {
-	member
-	Span
-	Attrs      []*AttributeGroup
-	Doc        Span
-	Modifiers  []*Modifier
-	ByRef      bool
-	Name       *Identifier
-	Params     []*Param
-	ReturnType Type
-	Body       *Block
-}
-
-type TraitAdaptation struct {
-	Span
-	Trait     *Name
-	Method    *Identifier
-	InsteadOf []*Name
-	Modifier  *Modifier
-	Alias     *Identifier
-}
-
-type TraitUse struct {
-	member
-	Span
-	Doc         Span
-	Traits      []*Name
-	Adaptations []*TraitAdaptation
-}
-
-type EnumCase struct {
-	member
-	Span
-	Attrs []*AttributeGroup
-	Doc   Span
-	Name  *Identifier
-	Value Expr
-}
-
-type BadMember struct {
-	member
-	Span
-}
-
-type BadStmt struct {
-	stmt
-	Span
+func Children(n Node, visit func(Node)) {
+	lay := kindLayouts[n.Kind()]
+	if lay.inline {
+		visitSlot(n.node, lay.slots[0], n.inline(), visit)
+		return
+	}
+	at := uint32(0)
+	for _, s := range lay.slots {
+		if s == slotSpan {
+			at += 2
+			continue
+		}
+		visitSlot(n.node, s, n.word(at), visit)
+		at++
+	}
+}
+
+func visitSlot(n node, s slot, w uint32, visit func(Node)) {
+	switch s {
+	case slotChild:
+		if w != 0 {
+			visit(Node{node: n.at(w)})
+		}
+	case slotNodes:
+		for _, c := range (Nodes[Node]{n.f, w}).All() {
+			if !c.IsNil() {
+				visit(c)
+			}
+		}
+	}
+}
+
+func Walk[V View[V]](n V, enter func(Node) bool) {
+	walk(n.base().Node(), enter)
+}
+
+func walk(n Node, enter func(Node) bool) {
+	if !enter(n) {
+		return
+	}
+	Children(n, func(c Node) { walk(c, enter) })
 }

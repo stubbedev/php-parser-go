@@ -5,20 +5,19 @@ import (
 	"github.com/stubbedev/php-parser-go/token"
 )
 
-func (f *File) ReturnedArray() *Array {
-	for _, stmt := range f.Stmts {
-		if ret, ok := stmt.(*Return); ok {
-			array, _ := ret.Value.(*Array)
-			return array
+func (f *File) ReturnedArray() (Array, bool) {
+	for _, stmt := range f.Program().Stmts().All() {
+		if ret, ok := As[Return](stmt); ok {
+			return As[Array](ret.Value())
 		}
 	}
-	return nil
+	return Array{}, false
 }
 
 func StringValue(e Expr, src string) (string, bool) {
-	lit, ok := e.(*Literal)
-	if !ok || lit.Kind != token.ConstantString {
+	lit, ok := As[Literal](e)
+	if !ok || lit.Token() != token.ConstantString {
 		return "", false
 	}
-	return lexer.Unquote(lit.Text(src))
+	return lexer.Unquote(lit.Span().Text(src))
 }

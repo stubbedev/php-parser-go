@@ -5,29 +5,33 @@ import (
 	"github.com/stubbedev/php-parser-go/token"
 )
 
-func (p *parser) attributes() []*ast.AttributeGroup {
-	var groups []*ast.AttributeGroup
+func (p *parser) attributes() ast.Nodes[ast.AttributeGroup] {
+	groups := ast.StartNodes[ast.AttributeGroup](p.b)
 	for p.peek() == token.Attribute {
-		start := p.start()
-		p.next()
-		group := &ast.AttributeGroup{}
-		for {
-			attrStart := p.start()
-			attr := &ast.Attribute{Name: p.name()}
-			if p.peek() == token.LeftParen {
-				attr.Args = p.args()
-			}
-			attr.Span = p.span(attrStart)
-			group.Attrs = append(group.Attrs, attr)
-			if !p.accept(token.Comma) || p.peek() == token.RightBracket {
-				break
-			}
-		}
-		p.expect(token.RightBracket)
-		group.Span = p.span(start)
-		groups = append(groups, group)
+		groups.Add(p.attributeGroup())
 	}
-	return groups
+	return groups.Finish()
+}
+
+func (p *parser) attributeGroup() ast.AttributeGroup {
+	start := p.start()
+	p.next()
+	attrs := ast.StartNodes[ast.Attribute](p.b)
+	for {
+		attrStart := p.start()
+		d := ast.AttributeData{Name: p.name()}
+		if p.peek() == token.LeftParen {
+			d.Args = p.args()
+		}
+		d.Span = p.span(attrStart)
+		attrs.Add(p.b.AddAttribute(d))
+		if !p.accept(token.Comma) || p.peek() == token.RightBracket {
+			break
+		}
+	}
+	list := attrs.Finish()
+	p.expect(token.RightBracket)
+	return p.b.AddAttributeGroup(ast.AttributeGroupData{Attrs: list, Span: p.span(start)})
 }
 
 func isModifier(k token.Kind) bool {
@@ -39,13 +43,17 @@ func isModifier(k token.Kind) bool {
 	return false
 }
 
-func (p *parser) modifiers() []*ast.Modifier {
-	var mods []*ast.Modifier
+func (p *parser) modifiers() ast.Nodes[ast.Modifier] {
+	mods := ast.StartNodes[ast.Modifier](p.b)
 	for isModifier(p.peek()) {
-		t := p.next()
-		mods = append(mods, &ast.Modifier{Start: t.Start, End: t.End, Kind: t.Kind})
+		mods.Add(p.modifier())
 	}
-	return mods
+	return mods.Finish()
+}
+
+func (p *parser) modifier() ast.Modifier {
+	t := p.next()
+	return p.b.AddModifier(ast.ModifierData{Span: ast.Span{Start: t.Start, End: t.End}, Token: t.Kind})
 }
 
 type modifierTarget uint8
@@ -92,89 +100,91 @@ func (p *parser) modifierAllowed(k token.Kind, target modifierTarget) bool {
 	return true
 }
 
-func (p *parser) checkModifiers(mods []*ast.Modifier, target modifierTarget) {
-	var abstract, final *ast.Modifier
-	for i, m := range mods {
-		if m.Kind == token.Var {
-			if target != onProperty || len(mods) > 1 {
-				p.errorAt(m.Span, "var can only be used alone, before a property")
+func (p *parser) checkModifiers(mods ast.Nodes[ast.Modifier], target modifierTarget) {
+	var abstract, final ast.Modifier
+	for i, m := range mods.All() {
+		kind := m.Token()
+		if kind == token.Var {
+			if target != onProperty || mods.Len() > 1 {
+				p.errorAt(m.Span(), "var can only be used alone, before a property")
 			}
 			continue
 		}
-		if !p.modifierAllowed(m.Kind, target) {
-			p.errorAt(m.Span, "cannot use the "+m.Kind.Text()+" modifier on a "+modifierTargetNames[target])
+		if !p.modifierAllowed(kind, target) {
+			p.errorAt(m.Span(), "cannot use the "+kind.Text()+" modifier on a "+modifierTargetNames[target])
 			continue
 		}
-		for _, earlier := range mods[:i] {
+		for j := range i {
+			earlier := mods.At(j).Token()
 			switch {
-			case isAccess(m.Kind) && isAccess(earlier.Kind), isSetAccess(m.Kind) && isSetAccess(earlier.Kind):
-				p.errorAt(m.Span, "multiple access type modifiers are not allowed")
-			case m.Kind == earlier.Kind:
-				p.errorAt(m.Span, "multiple "+m.Kind.Text()+" modifiers are not allowed")
+			case isAccess(kind) && isAccess(earlier), isSetAccess(kind) && isSetAccess(earlier):
+				p.errorAt(m.Span(), "multiple access type modifiers are not allowed")
+			case kind == earlier:
+				p.errorAt(m.Span(), "multiple "+kind.Text()+" modifiers are not allowed")
 			default:
 				continue
 			}
 			break
 		}
-		switch m.Kind {
+		switch kind {
 		case token.Abstract:
 			abstract = m
 		case token.Final:
 			final = m
 		}
 	}
-	if abstract != nil && final != nil {
-		p.errorAt(final.Span, "cannot use the final modifier on an abstract "+modifierTargetNames[target])
+	if !abstract.IsNil() && !final.IsNil() {
+		p.errorAt(final.Span(), "cannot use the final modifier on an abstract "+modifierTargetNames[target])
 	}
 }
 
-func (p *parser) params() []*ast.Param {
+func (p *parser) params() ast.Nodes[ast.Param] {
 	if !p.expect(token.LeftParen) {
-		return nil
+		return ast.Nodes[ast.Param]{}
 	}
-	from := p.paramStack.mark()
+	params := ast.StartNodes[ast.Param](p.b)
 	for p.peek() != token.RightParen && p.peek() != eof {
-		p.paramStack.push(p.param())
+		params.Add(p.param())
 		if !p.trailingComma("a trailing comma in a parameter list") {
 			break
 		}
 	}
-	params := p.paramStack.take(from)
+	list := params.Finish()
 	p.expect(token.RightParen)
-	return params
+	return list
 }
 
-func (p *parser) param() *ast.Param {
+func (p *parser) param() ast.Param {
 	start, from := p.start(), p.pos
-	param := &ast.Param{Attrs: p.attributes(), Modifiers: p.modifiers()}
-	p.checkModifiers(param.Modifiers, onParam)
-	if len(param.Modifiers) > 0 {
+	d := ast.ParamData{Attrs: p.attributes(), Modifiers: p.modifiers()}
+	p.checkModifiers(d.Modifiers, onParam)
+	if d.Modifiers.Len() > 0 {
 		p.requires(token.PHP80, start, "constructor property promotion")
 	}
 	if p.startsType() {
-		param.Type = p.typeDecl()
+		d.Type = p.typeDecl()
 	}
 	if isAmpersand(p.peek()) {
 		p.next()
-		param.ByRef = true
+		d.ByRef = true
 	}
-	param.Variadic = p.accept(token.Ellipsis)
+	d.Variadic = p.accept(token.Ellipsis)
 	varStart := p.start()
-	param.Doc = p.docSince(from)
+	d.Doc = p.docSince(from)
 	if p.expect(token.Variable) {
-		param.Var = &ast.Variable{Span: p.span(varStart)}
+		d.Var = p.b.AddVariable(ast.VariableData{Span: p.span(varStart)})
 	}
 	if p.accept(token.Equals) {
-		param.Default = p.expr()
+		d.Default = p.expr()
 	}
 	if p.peek() == token.LeftBrace {
-		param.Hooks = p.hooks()
+		d.Hooks = p.hooks()
 	}
-	param.Span = p.span(start)
-	if param.Doc == (ast.Span{}) {
-		param.Doc = p.doc()
+	d.Span = p.span(start)
+	if d.Doc == (ast.Span{}) {
+		d.Doc = p.doc()
 	}
-	return param
+	return p.b.AddParam(d)
 }
 
 func (p *parser) startsType() bool {
@@ -187,7 +197,7 @@ func (p *parser) startsType() bool {
 
 func (p *parser) returnType() ast.Type {
 	if !p.accept(token.Colon) {
-		return nil
+		return ast.Type{}
 	}
 	return p.typeDecl()
 }
@@ -195,16 +205,18 @@ func (p *parser) returnType() ast.Type {
 func (p *parser) typeDecl() ast.Type {
 	start := p.start()
 	if p.accept(token.Question) {
-		return &ast.NullableType{Inner: p.namedType(), Span: p.span(start)}
+		inner := p.namedType()
+		return p.b.AddNullableType(ast.NullableTypeData{Inner: inner, Span: p.span(start)}).Type()
 	}
 	first := p.typeAtom()
-	switch _, grouped := first.(*ast.IntersectionType); {
+	switch grouped := first.Kind() == ast.KindIntersectionType; {
 	case p.peek() == token.BitwiseOr:
-		union := &ast.UnionType{Types: []ast.Type{first}}
+		types := ast.StartNodes[ast.Type](p.b)
+		types.Add(first)
 		for p.accept(token.BitwiseOr) {
-			union.Types = append(union.Types, p.typeAtom())
+			types.Add(p.typeAtom())
 		}
-		union.Span = p.span(start)
+		union := p.b.AddUnionType(ast.UnionTypeData{Types: types.Finish(), Span: p.span(start)}).Type()
 		p.requires(token.PHP80, start, "union types")
 		return union
 	case grouped:
@@ -218,154 +230,166 @@ func (p *parser) typeDecl() ast.Type {
 func (p *parser) typeAtom() ast.Type {
 	start := p.start()
 	if p.accept(token.LeftParen) {
-		inner := p.intersection(p.namedType(), start)
+		first := p.namedType()
+		types := p.intersectionTypes(first)
 		p.expect(token.RightParen)
-		inner.Span = p.span(start)
+		inner := p.b.AddIntersectionType(ast.IntersectionTypeData{Types: types, Span: p.span(start)}).Type()
 		p.requires(token.PHP82, start, "disjunctive normal form types")
 		return inner
 	}
 	return p.namedType()
 }
 
-func (p *parser) intersection(first ast.Type, start uint32) *ast.IntersectionType {
-	types := []ast.Type{first}
+func (p *parser) intersection(first ast.Type, start uint32) ast.Type {
+	types := p.intersectionTypes(first)
+	return p.b.AddIntersectionType(ast.IntersectionTypeData{Types: types, Span: p.span(start)}).Type()
+}
+
+func (p *parser) intersectionTypes(first ast.Type) ast.Nodes[ast.Type] {
+	types := ast.StartNodes[ast.Type](p.b)
+	types.Add(first)
 	for p.accept(token.AmpersandNotFollowedByVarOrVararg) {
-		types = append(types, p.namedType())
+		types.Add(p.namedType())
 	}
-	return &ast.IntersectionType{Types: types, Span: p.span(start)}
+	return types.Finish()
 }
 
 func (p *parser) namedType() ast.Type {
 	start := p.start()
+	var name ast.Name
 	switch k := p.peek(); k {
 	case token.Array, token.Callable, token.Static:
 		p.next()
 		if k == token.Static {
 			p.requires(token.PHP80, start, "the static return type")
 		}
-		return &ast.NamedType{Name: &ast.Name{Span: p.span(start), Kind: k}, Span: p.span(start)}
+		name = p.b.AddName(ast.NameData{Span: p.span(start), Token: k})
+	default:
+		name = p.name()
 	}
-	return &ast.NamedType{Name: p.name(), Span: p.span(start)}
+	return p.b.AddNamedType(ast.NamedTypeData{Name: name, Span: p.span(start)}).Type()
 }
 
-func (p *parser) names() []*ast.Name {
-	names := []*ast.Name{p.name()}
+func (p *parser) names() ast.Nodes[ast.Name] {
+	names := ast.StartNodes[ast.Name](p.b)
+	names.Add(p.name())
 	for p.accept(token.Comma) {
-		names = append(names, p.name())
+		names.Add(p.name())
 	}
-	return names
+	return names.Finish()
 }
 
-func (p *parser) functionDecl(start uint32, doc ast.Span, attrs []*ast.AttributeGroup) ast.Stmt {
+func (p *parser) functionDecl(start uint32, doc ast.Span, attrs ast.Nodes[ast.AttributeGroup]) ast.Stmt {
 	p.next()
-	fn := &ast.FunctionDecl{Attrs: attrs, Doc: doc}
+	d := ast.FunctionDeclData{Attrs: attrs, Doc: doc}
 	if isAmpersand(p.peek()) {
 		p.next()
-		fn.ByRef = true
+		d.ByRef = true
 	}
 	if p.peek() == token.Readonly {
-		t := p.next()
-		fn.Name = &ast.Identifier{Start: t.Start, End: t.End}
+		d.Name = p.identifierToken()
 	} else {
-		fn.Name = p.identifier()
+		d.Name = p.identifier()
 	}
-	fn.Params = p.params()
-	fn.ReturnType = p.returnType()
-	fn.Body = p.block()
-	fn.Span = p.span(start)
-	return fn
+	d.Params = p.params()
+	d.ReturnType = p.returnType()
+	d.Body = p.block()
+	d.Span = p.span(start)
+	return p.b.AddFunctionDecl(d).Stmt()
 }
 
-func (p *parser) classDecl(start uint32, doc ast.Span, attrs []*ast.AttributeGroup) ast.Stmt {
-	c := &ast.ClassDecl{Attrs: attrs, Doc: doc}
+func (p *parser) classDecl(start uint32, doc ast.Span, attrs ast.Nodes[ast.AttributeGroup]) ast.Stmt {
+	d := ast.ClassDeclData{Attrs: attrs, Doc: doc}
+	mods := ast.StartNodes[ast.Modifier](p.b)
 	for k := p.peek(); k == token.Abstract || k == token.Final || k == token.Readonly; k = p.peek() {
-		t := p.next()
+		m := p.modifier()
 		if k == token.Readonly {
-			p.requires(token.PHP82, t.Start, "readonly classes")
+			p.requires(token.PHP82, m.Span().Start, "readonly classes")
 		}
-		c.Modifiers = append(c.Modifiers, &ast.Modifier{Start: t.Start, End: t.End, Kind: k})
+		mods.Add(m)
 	}
-	p.checkModifiers(c.Modifiers, onClass)
+	d.Modifiers = mods.Finish()
+	p.checkModifiers(d.Modifiers, onClass)
 	p.expect(token.Class)
-	c.Name = p.identifier()
-	p.classTail(c)
-	c.Span = p.span(start)
-	return c
+	d.Name = p.identifier()
+	p.classTail(&d)
+	d.Span = p.span(start)
+	return p.b.AddClassDecl(d).Stmt()
 }
 
-func (p *parser) classTail(c *ast.ClassDecl) {
+func (p *parser) classTail(d *ast.ClassDeclData) {
 	if p.accept(token.Extends) {
-		c.Extends = p.name()
+		d.Extends = p.name()
 	}
 	if p.accept(token.Implements) {
-		c.Implements = p.names()
+		d.Implements = p.names()
 	}
-	c.Members = p.members()
+	d.Members = p.members()
 }
 
-func (p *parser) anonymousClass() *ast.ClassDecl {
+func (p *parser) anonymousClass() ast.ClassDecl {
 	start := p.start()
-	c := &ast.ClassDecl{Attrs: p.attributes()}
+	d := ast.ClassDeclData{Attrs: p.attributes()}
 	if p.peek() == token.Readonly {
-		t := p.next()
-		p.requires(token.PHP83, t.Start, "readonly anonymous classes")
-		c.Modifiers = append(c.Modifiers, &ast.Modifier{Start: t.Start, End: t.End, Kind: token.Readonly})
+		m := p.modifier()
+		p.requires(token.PHP83, m.Span().Start, "readonly anonymous classes")
+		d.Modifiers = ast.NodesOf(p.b, []ast.Modifier{m})
 	}
 	p.expect(token.Class)
 	if p.peek() == token.LeftParen {
-		c.Args = p.args()
+		d.Args = p.args()
 	}
-	p.classTail(c)
-	c.Span = p.span(start)
-	return c
+	p.classTail(&d)
+	d.Span = p.span(start)
+	return p.b.AddClassDecl(d)
 }
 
-func (p *parser) interfaceDecl(start uint32, doc ast.Span, attrs []*ast.AttributeGroup) ast.Stmt {
+func (p *parser) interfaceDecl(start uint32, doc ast.Span, attrs ast.Nodes[ast.AttributeGroup]) ast.Stmt {
 	p.next()
-	i := &ast.InterfaceDecl{Attrs: attrs, Doc: doc, Name: p.identifier()}
+	d := ast.InterfaceDeclData{Attrs: attrs, Doc: doc, Name: p.identifier()}
 	if p.accept(token.Extends) {
-		i.Extends = p.names()
+		d.Extends = p.names()
 	}
-	i.Members = p.members()
-	i.Span = p.span(start)
-	return i
+	d.Members = p.members()
+	d.Span = p.span(start)
+	return p.b.AddInterfaceDecl(d).Stmt()
 }
 
-func (p *parser) traitDecl(start uint32, doc ast.Span, attrs []*ast.AttributeGroup) ast.Stmt {
+func (p *parser) traitDecl(start uint32, doc ast.Span, attrs ast.Nodes[ast.AttributeGroup]) ast.Stmt {
 	p.next()
-	t := &ast.TraitDecl{Attrs: attrs, Doc: doc, Name: p.identifier()}
-	t.Members = p.members()
-	t.Span = p.span(start)
-	return t
+	d := ast.TraitDeclData{Attrs: attrs, Doc: doc, Name: p.identifier()}
+	d.Members = p.members()
+	d.Span = p.span(start)
+	return p.b.AddTraitDecl(d).Stmt()
 }
 
-func (p *parser) enumDecl(start uint32, doc ast.Span, attrs []*ast.AttributeGroup) ast.Stmt {
+func (p *parser) enumDecl(start uint32, doc ast.Span, attrs ast.Nodes[ast.AttributeGroup]) ast.Stmt {
 	p.next()
-	e := &ast.EnumDecl{Attrs: attrs, Doc: doc, Name: p.identifier()}
+	d := ast.EnumDeclData{Attrs: attrs, Doc: doc, Name: p.identifier()}
 	if p.accept(token.Colon) {
-		e.BackingType = p.typeDecl()
+		d.BackingType = p.typeDecl()
 	}
 	if p.accept(token.Implements) {
-		e.Implements = p.names()
+		d.Implements = p.names()
 	}
-	e.Members = p.members()
-	e.Span = p.span(start)
-	return e
+	d.Members = p.members()
+	d.Span = p.span(start)
+	return p.b.AddEnumDecl(d).Stmt()
 }
 
-func (p *parser) members() []ast.Member {
+func (p *parser) members() ast.Nodes[ast.Member] {
 	if !p.expect(token.LeftBrace) {
-		return nil
+		return ast.Nodes[ast.Member]{}
 	}
-	from := p.memberStack.mark()
+	members := ast.StartNodes[ast.Member](p.b)
 	for p.peek() != token.RightBrace && p.peek() != eof {
 		before := p.pos
-		p.memberStack.push(p.member())
+		members.Add(p.member())
 		p.ensureProgress(before)
 	}
-	members := p.memberStack.take(from)
+	list := members.Finish()
 	p.expect(token.RightBrace)
-	return members
+	return list
 }
 
 func (p *parser) member() ast.Member {
@@ -378,13 +402,13 @@ func (p *parser) member() ast.Member {
 	case token.Case:
 		p.requires(token.PHP81, p.start(), "enum cases")
 		p.next()
-		c := &ast.EnumCase{Attrs: attrs, Doc: doc, Name: p.memberName()}
+		d := ast.EnumCaseData{Attrs: attrs, Doc: doc, Name: p.memberName()}
 		if p.accept(token.Equals) {
-			c.Value = p.expr()
+			d.Value = p.expr()
 		}
 		p.expect(token.Semicolon)
-		c.Span = p.span(start)
-		return c
+		d.Span = p.span(start)
+		return p.b.AddEnumCase(d).Member()
 	}
 	mods := p.modifiers()
 	doc = p.docSince(from)
@@ -400,170 +424,177 @@ func (p *parser) member() ast.Member {
 	p.unexpected("expected a class member")
 	p.skipTo(func(k token.Kind) bool { return k == token.Semicolon })
 	p.accept(token.Semicolon)
-	return &ast.BadMember{Span: p.span(start)}
+	return p.b.AddBadMember(ast.BadMemberData{Span: p.span(start)}).Member()
 }
 
-func (p *parser) classConst(start uint32, doc ast.Span, attrs []*ast.AttributeGroup, mods []*ast.Modifier) ast.Member {
+func (p *parser) classConst(start uint32, doc ast.Span, attrs ast.Nodes[ast.AttributeGroup], mods ast.Nodes[ast.Modifier]) ast.Member {
 	p.next()
 	p.checkModifiers(mods, onClassConst)
-	c := &ast.ClassConst{Attrs: attrs, Doc: doc, Modifiers: mods}
+	d := ast.ClassConstData{Attrs: attrs, Doc: doc, Modifiers: mods}
 	if p.peekAt(1) != token.Equals {
 		typeStart := p.start()
-		c.Type = p.typeDecl()
+		d.Type = p.typeDecl()
 		p.requires(token.PHP83, typeStart, "typed class constants")
 	}
-	c.Items = p.constItems(p.memberName)
+	d.Items = p.constItems(p.memberName)
 	p.expect(token.Semicolon)
-	c.Span = p.span(start)
-	return c
+	d.Span = p.span(start)
+	return p.b.AddClassConst(d).Member()
 }
 
-func (p *parser) constItems(name func() *ast.Identifier) []*ast.ConstItem {
-	var items []*ast.ConstItem
+func (p *parser) constItems(name func() ast.Identifier) ast.Nodes[ast.ConstItem] {
+	items := ast.StartNodes[ast.ConstItem](p.b)
 	for {
 		itemStart := p.start()
-		item := &ast.ConstItem{Name: name()}
+		d := ast.ConstItemData{Name: name()}
 		p.expect(token.Equals)
-		item.Value = p.expr()
-		item.Span = p.span(itemStart)
-		items = append(items, item)
+		d.Value = p.expr()
+		d.Span = p.span(itemStart)
+		items.Add(p.b.AddConstItem(d))
 		if !p.accept(token.Comma) {
-			return items
+			return items.Finish()
 		}
 	}
 }
 
-func (p *parser) method(start uint32, doc ast.Span, attrs []*ast.AttributeGroup, mods []*ast.Modifier) ast.Member {
+func (p *parser) method(start uint32, doc ast.Span, attrs ast.Nodes[ast.AttributeGroup], mods ast.Nodes[ast.Modifier]) ast.Member {
 	p.next()
 	p.checkModifiers(mods, onMethod)
-	m := &ast.Method{Attrs: attrs, Doc: doc, Modifiers: mods}
+	d := ast.MethodData{Attrs: attrs, Doc: doc, Modifiers: mods}
 	if isAmpersand(p.peek()) {
 		p.next()
-		m.ByRef = true
+		d.ByRef = true
 	}
-	m.Name = p.memberName()
-	m.Params = p.params()
-	m.ReturnType = p.returnType()
+	d.Name = p.memberName()
+	d.Params = p.params()
+	d.ReturnType = p.returnType()
 	if !p.accept(token.Semicolon) {
-		m.Body = p.block()
+		d.Body = p.block()
 	}
-	m.Span = p.span(start)
-	return m
+	d.Span = p.span(start)
+	return p.b.AddMethod(d).Member()
 }
 
-func (p *parser) property(start uint32, doc ast.Span, attrs []*ast.AttributeGroup, mods []*ast.Modifier) ast.Member {
-	if len(mods) == 0 {
+func (p *parser) property(start uint32, doc ast.Span, attrs ast.Nodes[ast.AttributeGroup], mods ast.Nodes[ast.Modifier]) ast.Member {
+	if mods.Len() == 0 {
 		p.unexpected("expected a modifier, 'function' or 'const'")
 	}
 	p.checkModifiers(mods, onProperty)
-	prop := &ast.Property{Attrs: attrs, Doc: doc, Modifiers: mods}
+	d := ast.PropertyData{Attrs: attrs, Doc: doc, Modifiers: mods}
 	if p.peek() != token.Variable {
-		prop.Type = p.typeDecl()
+		d.Type = p.typeDecl()
 	}
+	items := ast.StartNodes[ast.PropertyItem](p.b)
 	for {
 		itemStart := p.start()
-		item := &ast.PropertyItem{}
+		var item ast.PropertyItemData
 		if p.expect(token.Variable) {
-			item.Var = &ast.Variable{Span: p.span(itemStart)}
+			item.Var = p.b.AddVariable(ast.VariableData{Span: p.span(itemStart)})
 		}
 		if p.accept(token.Equals) {
 			item.Default = p.expr()
 		}
 		item.Span = p.span(itemStart)
-		prop.Items = append(prop.Items, item)
+		items.Add(p.b.AddPropertyItem(item))
 		if !p.accept(token.Comma) {
 			break
 		}
 	}
+	d.Items = items.Finish()
 	if p.peek() == token.LeftBrace {
-		if len(prop.Items) > 1 {
+		if d.Items.Len() > 1 {
 			p.unexpected("property hooks can't be used on a list of properties")
 		}
-		prop.Hooks = p.hooks()
+		d.Hooks = p.hooks()
 	} else {
 		p.expect(token.Semicolon)
 	}
-	prop.Span = p.span(start)
-	return prop
+	d.Span = p.span(start)
+	return p.b.AddProperty(d).Member()
 }
 
-func (p *parser) hooks() []*ast.PropertyHook {
+func (p *parser) hooks() ast.Nodes[ast.PropertyHook] {
 	start := p.start()
 	p.next()
 	p.requires(token.PHP84, start, "property hooks")
-	var hooks []*ast.PropertyHook
+	hooks := ast.StartNodes[ast.PropertyHook](p.b)
 	for p.peek() != token.RightBrace && p.peek() != eof {
-		hookStart := p.start()
-		hook := &ast.PropertyHook{Attrs: p.attributes(), Modifiers: p.modifiers()}
-		p.checkModifiers(hook.Modifiers, onHook)
-		if isAmpersand(p.peek()) {
-			p.next()
-			hook.ByRef = true
-		}
-		hook.Name = p.identifier()
-		if p.peek() == token.LeftParen {
-			hook.Params = p.params()
-		}
-		switch {
-		case p.accept(token.DoubleArrow):
-			hook.Body = p.expr()
-			p.expect(token.Semicolon)
-		case p.peek() == token.LeftBrace:
-			if body := p.block(); body != nil {
-				hook.Body = body
-			}
-		default:
-			p.expect(token.Semicolon)
-		}
-		hook.Span = p.span(hookStart)
-		hooks = append(hooks, hook)
-		if hook.Name == nil {
+		hook := p.hook()
+		hooks.Add(hook)
+		if hook.Name().IsNil() {
 			break
 		}
 	}
+	list := hooks.Finish()
 	p.expect(token.RightBrace)
-	return hooks
+	return list
+}
+
+func (p *parser) hook() ast.PropertyHook {
+	start := p.start()
+	d := ast.PropertyHookData{Attrs: p.attributes(), Modifiers: p.modifiers()}
+	p.checkModifiers(d.Modifiers, onHook)
+	if isAmpersand(p.peek()) {
+		p.next()
+		d.ByRef = true
+	}
+	d.Name = p.identifier()
+	if p.peek() == token.LeftParen {
+		d.Params = p.params()
+	}
+	switch {
+	case p.accept(token.DoubleArrow):
+		d.Body = p.expr().Node()
+		p.expect(token.Semicolon)
+	case p.peek() == token.LeftBrace:
+		d.Body = p.block().Node()
+	default:
+		p.expect(token.Semicolon)
+	}
+	d.Span = p.span(start)
+	return p.b.AddPropertyHook(d)
 }
 
 func (p *parser) traitUse(start uint32, doc ast.Span) ast.Member {
 	p.next()
-	u := &ast.TraitUse{Doc: doc, Traits: p.names()}
+	d := ast.TraitUseData{Doc: doc, Traits: p.names()}
 	if p.accept(token.LeftBrace) {
+		adaptations := ast.StartNodes[ast.TraitAdaptation](p.b)
 		for p.peek() != token.RightBrace && p.peek() != eof {
 			before := p.pos
-			u.Adaptations = append(u.Adaptations, p.adaptation())
+			adaptations.Add(p.adaptation())
 			p.ensureProgress(before)
 		}
+		d.Adaptations = adaptations.Finish()
 		p.expect(token.RightBrace)
 	} else {
 		p.expect(token.Semicolon)
 	}
-	u.Span = p.span(start)
-	return u
+	d.Span = p.span(start)
+	return p.b.AddTraitUse(d).Member()
 }
 
-func (p *parser) adaptation() *ast.TraitAdaptation {
+func (p *parser) adaptation() ast.TraitAdaptation {
 	start := p.start()
-	a := &ast.TraitAdaptation{}
+	var d ast.TraitAdaptationData
 	if n := p.nameTokens(); n > 0 && p.peekAt(n) == token.DoubleColon {
-		a.Trait = p.name()
+		d.Trait = p.name()
 		p.next()
 	}
-	a.Method = p.memberName()
+	d.Method = p.memberName()
 	switch {
 	case p.accept(token.InsteadOf):
-		a.InsteadOf = p.names()
+		d.InsteadOf = p.names()
 	case p.expect(token.As):
 		if k := p.peek(); isModifier(k) && k != token.Var {
-			t := p.next()
-			a.Modifier = &ast.Modifier{Start: t.Start, End: t.End, Kind: k}
-			p.checkModifiers([]*ast.Modifier{a.Modifier}, onMethod)
+			d.Modifier = p.modifier()
+			p.checkModifiers(ast.NodesOf(p.b, []ast.Modifier{d.Modifier}), onMethod)
 		}
-		if a.Modifier == nil || p.peek().IsSemiReserved() {
-			a.Alias = p.memberName()
+		if d.Modifier.IsNil() || p.peek().IsSemiReserved() {
+			d.Alias = p.memberName()
 		}
 	}
 	p.expect(token.Semicolon)
-	a.Span = p.span(start)
-	return a
+	d.Span = p.span(start)
+	return p.b.AddTraitAdaptation(d)
 }

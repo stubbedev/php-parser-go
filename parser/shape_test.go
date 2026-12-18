@@ -63,10 +63,10 @@ var unaryNames = map[token.Kind]string{
 }
 
 func spanOf(n ast.Expr) string {
-	if n == nil {
+	if n.IsNil() {
 		return "_"
 	}
-	b := n.Bounds()
+	b := n.Span()
 	return fmt.Sprintf("%d-%d", b.Start, b.End)
 }
 
@@ -79,37 +79,42 @@ func shapes(file *ast.File) string {
 		}
 		lines = append(lines, strings.Join(parts, " "))
 	}
-	ast.Walk(file, func(n ast.Node) bool {
-		switch n := n.(type) {
-		case *ast.Binary:
-			op := n.Op.Text()
-			if isAmpersand(n.Op) {
+	ast.Walk(file.Program(), func(n ast.Node) bool {
+		if b, ok := ast.As[ast.Binary](n); ok {
+			op := b.Op().Text()
+			if isAmpersand(b.Op()) {
 				op = "&"
 			}
-			add(n, op, n.Left, n.Right)
-		case *ast.Assign:
+			add(b.Expr(), op, b.Left(), b.Right())
+		}
+		if a, ok := ast.As[ast.Assign](n); ok {
 			switch {
-			case n.ByRef:
-				add(n, "=&", n.Target, n.Value)
-			case n.Op == token.Equals:
-				add(n, "=", n.Target, n.Value)
+			case a.ByRef():
+				add(a.Expr(), "=&", a.Target(), a.Value())
+			case a.Op() == token.Equals:
+				add(a.Expr(), "=", a.Target(), a.Value())
 			default:
-				add(n, assignOpNames[n.Op], n.Target, n.Value)
+				add(a.Expr(), assignOpNames[a.Op()], a.Target(), a.Value())
 			}
-		case *ast.Ternary:
-			add(n, "?:", n.Cond, n.Then, n.Else)
-		case *ast.Unary:
-			add(n, unaryNames[n.Op], n.Operand)
-		case *ast.Postfix:
+		}
+		if t, ok := ast.As[ast.Ternary](n); ok {
+			add(t.Expr(), "?:", t.Cond(), t.Then(), t.Else())
+		}
+		if u, ok := ast.As[ast.Unary](n); ok {
+			add(u.Expr(), unaryNames[u.Op()], u.Operand())
+		}
+		if p, ok := ast.As[ast.Postfix](n); ok {
 			op := "x++"
-			if n.Op == token.Decrement {
+			if p.Op() == token.Decrement {
 				op = "x--"
 			}
-			add(n, op, n.Operand)
-		case *ast.Cast:
-			add(n, "cast", n.Operand)
-		case *ast.InstanceOf:
-			add(n, "instanceof", n.Operand, n.Class)
+			add(p.Expr(), op, p.Operand())
+		}
+		if c, ok := ast.As[ast.Cast](n); ok {
+			add(c.Expr(), "cast", c.Operand())
+		}
+		if i, ok := ast.As[ast.InstanceOf](n); ok {
+			add(i.Expr(), "instanceof", i.Operand(), i.Class())
 		}
 		return true
 	})
@@ -146,7 +151,7 @@ func compareShapes(t *testing.T, php phpref.PHP, version token.Version, sources 
 	compared, mismatched := 0, 0
 	for path, src := range sources {
 		encoded := want[path]
-		file := Parse(src, version)
+		file := mustParse(t, src, version)
 		if encoded == "skip" || len(file.Errors) > 0 || !token.Attribute.In(version) && strings.Contains(src, "#[") {
 			continue
 		}

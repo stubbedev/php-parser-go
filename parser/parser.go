@@ -2,11 +2,15 @@ package parser
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
+	memory "github.com/stubbedev/memory-go"
+
 	"github.com/stubbedev/php-parser-go/ast"
+	"github.com/stubbedev/php-parser-go/internal/offheap"
 	"github.com/stubbedev/php-parser-go/lexer"
 	"github.com/stubbedev/php-parser-go/token"
 )
@@ -16,8 +20,9 @@ const eof = token.Invalid
 type parser struct {
 	src       string
 	version   token.Version
+	b         *ast.Builder
 	toks      []lexer.Token
-	docs      []ast.DocComment
+	stmts     []ast.Stmt
 	pos       int
 	prevEnd   uint32
 	emptyAt   uint32
@@ -27,32 +32,41 @@ type parser struct {
 
 	depth   int
 	closers []int32
-
-	stmtStack   scratch[ast.Stmt]
-	exprStack   scratch[ast.Expr]
-	argStack    scratch[*ast.Arg]
-	itemStack   scratch[*ast.ArrayItem]
-	paramStack  scratch[*ast.Param]
-	memberStack scratch[ast.Member]
 }
 
 const (
 	maxDepth            = 4096
 	internalErrorPrefix = "internal parser error: "
+	tokenSlack          = 2
 )
 
-func Parse(src string, version token.Version) *ast.File {
-	return parse(src, version, lexer.Lex(src, version))
+type lexFunc func(dst []lexer.Token, src string, version token.Version) []lexer.Token
+
+func Parse(src string, version token.Version) (*ast.File, error) {
+	return parse(src, version, lexer.AppendLex)
 }
 
-func ParseCode(src string, version token.Version) *ast.File {
-	return parse(src, version, lexer.LexCode(src, version))
+func ParseCode(src string, version token.Version) (*ast.File, error) {
+	return parse(src, version, lexer.AppendLexCode)
 }
 
-func parse(src string, version token.Version, all []lexer.Token) *ast.File {
-	file := &ast.File{End: uint32(len(src)), Version: version}
-	all, file.Shebang = skipShebang(src, all)
-	p := &parser{src: src, version: version, toks: all[:0]}
+func parse(src string, version token.Version, lex lexFunc) (file *ast.File, err error) {
+	buf, err := memory.MakeSliceUninit[lexer.Token](&offheap.Allocator, len(src)+tokenSlack)
+	if err != nil {
+		return nil, fmt.Errorf("allocating tokens for %d bytes of PHP: %w", len(src), err)
+	}
+	defer func() {
+		if freeErr := memory.FreeSlice(&offheap.Allocator, buf); freeErr != nil {
+			err = errors.Join(err, fmt.Errorf("freeing the tokens: %w", freeErr))
+		}
+	}()
+	all := lex(buf.Elems()[:0], src, version)
+	b, err := ast.NewBuilder(len(all))
+	if err != nil {
+		return nil, fmt.Errorf("parsing %d bytes of PHP: %w", len(src), err)
+	}
+	all, shebang := skipShebang(src, all)
+	p := &parser{src: src, version: version, b: b, toks: all[:0]}
 	pending := 0
 	for _, tok := range all {
 		switch tok.Kind {
@@ -61,23 +75,30 @@ func parse(src string, version token.Version, all []lexer.Token) *ast.File {
 			p.unterminated(tok)
 		case token.DocComment:
 			p.unterminated(tok)
-			p.docs = append(p.docs, ast.DocComment{Doc: ast.Span{Start: tok.Start, End: tok.End}})
+			b.AddDoc(ast.DocComment{Doc: ast.Span{Start: tok.Start, End: tok.End}})
 		default:
-			for ; pending < len(p.docs); pending++ {
-				p.docs[pending].Next = tok.Start
-			}
+			pending = p.attachDocs(pending, tok.Start)
 			p.toks = append(p.toks, tok)
 		}
 	}
-	for ; pending < len(p.docs); pending++ {
-		p.docs[pending].Next = uint32(len(src))
-	}
-	p.guard(func() { p.file(file) })
+	p.attachDocs(pending, uint32(len(src)))
+	p.guard(p.file)
 	slices.SortStableFunc(p.errors, func(a, b ast.Error) int { return cmp.Compare(a.Start, b.Start) })
-	file.Docs = p.docs
-	file.Errors = p.errors
-	file.Warnings = p.warnings
-	return file
+	root := b.AddProgram(ast.ProgramData{Span: ast.Span{End: uint32(len(src))}, Stmts: ast.NodesOf(b, p.stmts)})
+	file, err = b.Finish(root)
+	if err != nil {
+		return nil, fmt.Errorf("parsing %d bytes of PHP: %w", len(src), err)
+	}
+	file.Version, file.Shebang, file.Errors, file.Warnings = version, shebang, p.errors, p.warnings
+	return file, nil
+}
+
+func (p *parser) attachDocs(pending int, next uint32) int {
+	docs := p.b.Docs()
+	for ; pending < len(docs); pending++ {
+		docs[pending].Next = next
+	}
+	return pending
 }
 
 func skipShebang(src string, toks []lexer.Token) ([]lexer.Token, ast.Span) {
@@ -96,17 +117,17 @@ func skipShebang(src string, toks []lexer.Token) ([]lexer.Token, ast.Span) {
 	return toks, ast.Span{End: end}
 }
 
-func (p *parser) file(file *ast.File) {
+func (p *parser) file() {
 	for k := p.peek(); k != eof; k = p.peek() {
 		start, before := p.start(), p.pos
 		if k == token.RightBrace {
 			p.unexpected("expected a statement")
 			p.next()
-			file.Stmts = append(file.Stmts, &ast.BadStmt{Span: p.span(start)})
+			p.stmts = append(p.stmts, p.b.AddBadStmt(ast.BadStmtData{Span: p.span(start)}).Stmt())
 			continue
 		}
-		if s := p.statement(); s != nil {
-			file.Stmts = append(file.Stmts, s)
+		if s := p.statement(); !s.IsNil() {
+			p.stmts = append(p.stmts, s)
 		}
 		p.ensureProgress(before)
 	}
@@ -184,7 +205,7 @@ func (p *parser) docSince(from int) ast.Span {
 	if from >= len(p.toks) {
 		return ast.Span{}
 	}
-	d, ok := ast.LastDoc(p.docs, p.tok().Start)
+	d, ok := ast.LastDoc(p.b.Docs(), p.tok().Start)
 	if !ok || d.Next < p.toks[from].Start {
 		return ast.Span{}
 	}
@@ -371,32 +392,34 @@ func (p *parser) startsStatement(k token.Kind) bool {
 	return false
 }
 
-func (p *parser) identifier() *ast.Identifier {
+func (p *parser) identifier() ast.Identifier {
 	if !isIdentifier(p.peek()) {
 		p.unexpected("expected an identifier")
-		return nil
+		return ast.Identifier{}
 	}
-	t := p.next()
-	return &ast.Identifier{Start: t.Start, End: t.End}
+	return p.identifierToken()
 }
 
-func (p *parser) memberName() *ast.Identifier {
+func (p *parser) identifierToken() ast.Identifier {
+	t := p.next()
+	return p.b.AddIdentifier(ast.IdentifierData{Span: ast.Span{Start: t.Start, End: t.End}})
+}
+
+func (p *parser) memberName() ast.Identifier {
 	if !p.peek().IsSemiReserved() {
 		p.unexpected("expected a name")
-		return nil
+		return ast.Identifier{}
 	}
-	t := p.next()
-	return &ast.Identifier{Start: t.Start, End: t.End}
+	return p.identifierToken()
 }
 
-func (p *parser) name() *ast.Name {
+func (p *parser) name() ast.Name {
 	n := p.nameTokens()
 	if n == 0 {
 		p.unexpected("expected a name")
-		return nil
+		return ast.Name{}
 	}
-	name := p.takeName(n)
-	return &name
+	return p.takeName(n)
 }
 
 func (p *parser) takeName(n int) ast.Name {
@@ -404,19 +427,20 @@ func (p *parser) takeName(n int) ast.Name {
 	for range n {
 		p.next()
 	}
-	return ast.Name{Span: p.span(start), Kind: kind}
+	return p.b.AddName(ast.NameData{Span: p.span(start), Token: kind})
 }
 
-func (p *parser) constFetch(start uint32) *ast.ConstFetch {
-	n := &struct {
-		ast.ConstFetch
-		name ast.Name
-	}{name: p.takeName(p.nameTokens())}
-	n.ConstFetch = ast.ConstFetch{Name: &n.name, Span: p.span(start)}
-	return &n.ConstFetch
+func (p *parser) constFetch(start uint32) ast.Expr {
+	name := p.takeName(p.nameTokens())
+	return p.b.AddConstFetch(ast.ConstFetchData{Name: name, Span: p.span(start)}).Expr()
 }
 
-func (p *parser) nameOf(allowed func(token.Kind) bool) *ast.Name {
+func (p *parser) keywordFetch(start uint32, kind token.Kind) ast.Expr {
+	name := p.b.AddName(ast.NameData{Span: p.span(start), Token: kind})
+	return p.b.AddConstFetch(ast.ConstFetchData{Name: name, Span: p.span(start)}).Expr()
+}
+
+func (p *parser) nameOf(allowed func(token.Kind) bool) ast.Name {
 	if n := p.nameTokens(); n > 0 && !allowed(p.nameKind(n)) {
 		p.unexpected("expected a name")
 	}
