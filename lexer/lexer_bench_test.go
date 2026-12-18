@@ -35,6 +35,16 @@ func BenchmarkLex(b *testing.B) {
 			}
 		}
 	})
+	b.Run("syntax", func(b *testing.B) {
+		b.SetBytes(int64(size))
+		b.ReportAllocs()
+		var buf []lexer.Token
+		for b.Loop() {
+			for _, src := range sources {
+				buf = lexer.AppendSyntax(buf[:0], src, token.Latest)
+			}
+		}
+	})
 }
 
 func BenchmarkLexFile(b *testing.B) {

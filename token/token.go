@@ -542,17 +542,33 @@ var keywords = func() (t keywordTable) {
 	return t
 }()
 
-func Keyword(lowerLabel string) (Kind, bool) {
-	if len(lowerLabel) == 0 || len(lowerLabel) > LongestKeyword || lowerLabel[0] >= utf8.RuneSelf {
+func Keyword(label string) (Kind, bool) {
+	if len(label) == 0 || len(label) > LongestKeyword || label[0] >= utf8.RuneSelf {
 		return Invalid, false
 	}
-	b := keywords.buckets[len(lowerLabel)][lowerLabel[0]]
+	b := keywords.buckets[len(label)][LowerASCII(label[0])]
 	for _, e := range keywords.entries[b.from:b.to] {
-		if e.text == lowerLabel {
+		if equalFold(label, e.text) {
 			return e.kind, true
 		}
 	}
 	return Invalid, false
+}
+
+func equalFold(label, lower string) bool {
+	for i := range len(lower) {
+		if LowerASCII(label[i]) != lower[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func LowerASCII(c byte) byte {
+	if CharUpperA <= c && c <= CharUpperZ {
+		return c + CharLowerA - CharUpperA
+	}
+	return c
 }
 
 const longestPunctuator = 3
@@ -587,7 +603,19 @@ var punctuators = func() (byFirst [256][]punctuator) {
 	return byFirst
 }()
 
+var loneCharacters = func() (alone [256]Kind) {
+	for c, candidates := range punctuators {
+		if len(candidates) == 1 && candidates[0].n == 1 && candidates[0].kind.In(PHP74) {
+			alone[c] = candidates[0].kind
+		}
+	}
+	return alone
+}()
+
 func Punctuator(src string, v Version) (Kind, int) {
+	if k := loneCharacters[src[0]]; k != Invalid {
+		return k, 1
+	}
 	w := packPunctuator(src)
 	for _, p := range punctuators[src[0]] {
 		if w&p.mask == p.bytes && p.kind.In(v) {

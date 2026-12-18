@@ -437,9 +437,7 @@ func (r *resolver) aliasKey(alias string, sym Symbol) []byte {
 		return r.key
 	}
 	for i, c := range r.key {
-		if c >= token.CharUpperA && c <= token.CharUpperZ {
-			r.key[i] = c - token.CharUpperA + token.CharLowerA
-		}
+		r.key[i] = token.LowerASCII(c)
 	}
 	return r.key
 }

@@ -31,6 +31,7 @@ type lexer struct {
 	tokens         []Token
 	grownAt        int
 	grownLen       int
+	fastUntil      int
 	afterArrow     bool
 	haltLeft       int
 	halted         bool
@@ -48,8 +49,13 @@ func LexCode(src string, version token.Version) []Token {
 	return l.run()
 }
 
+const bytesPerToken = 5
+
+func expectedTokens(src string) int { return len(src)/bytesPerToken + 1 }
+
 func newLexer(src string, version token.Version) *lexer {
-	return &lexer{version: version, src: src, tokens: make([]Token, 0, len(src)/5+1)}
+	tokens := make([]Token, 0, expectedTokens(src))
+	return &lexer{version: version, src: src, tokens: tokens, fastUntil: cap(tokens)}
 }
 
 func (l *lexer) run() []Token {
@@ -61,7 +67,7 @@ func (l *lexer) run() []Token {
 }
 
 func (l *lexer) emit(kind token.Kind, end int) {
-	if l.halted || l.haltLeft != 0 || len(l.tokens) == cap(l.tokens) {
+	if len(l.tokens) >= l.fastUntil {
 		l.emitSlow(kind, end)
 		return
 	}
@@ -97,6 +103,13 @@ func (l *lexer) emitSlow(kind token.Kind, end int) {
 	l.pos, l.halted = len(l.src), true
 }
 
+func (l *lexer) updateFastPath() {
+	l.fastUntil = cap(l.tokens)
+	if l.halted || l.haltLeft != 0 {
+		l.fastUntil = 0
+	}
+}
+
 const minTokenGrowth = 8
 
 func (l *lexer) grow() {
@@ -105,6 +118,7 @@ func (l *lexer) grow() {
 	grown := make([]Token, n, n+max(min(expected+expected/8, n), n/4, minTokenGrowth))
 	copy(grown, l.tokens)
 	l.tokens, l.grownAt, l.grownLen = grown, l.pos, n
+	l.updateFastPath()
 }
 
 func (l *lexer) html() {
@@ -156,10 +170,7 @@ func (l *lexer) scripting(insideBraces bool) {
 		src, start := l.src, l.pos
 		c := src[start]
 		if isWhitespace(c) {
-			end := start + 1
-			for end < len(src) && isWhitespace(src[end]) {
-				end++
-			}
+			end := whitespaceEnd(src, start+1)
 			if l.dropWhitespace {
 				l.pos = end
 			} else {
@@ -280,7 +291,7 @@ func (l *lexer) scripting(insideBraces bool) {
 func (l *lexer) word() {
 	src, start := l.src, l.pos
 	end := labelEnd(src, start+1)
-	if end-start == 1 && lowerASCII(src[start]) == binaryStringPrefix && end < len(src) {
+	if end-start == 1 && token.LowerASCII(src[start]) == binaryStringPrefix && end < len(src) {
 		switch {
 		case src[end] == token.CharSingleQuote:
 			l.singleQuoted(end + 1)
@@ -329,6 +340,7 @@ func (l *lexer) word() {
 		if l.haltLeft == 0 {
 			l.emit(kind, end)
 			l.haltLeft = haltCompilerTokens
+			l.updateFastPath()
 			return
 		}
 	case token.Readonly:
@@ -340,18 +352,11 @@ func (l *lexer) word() {
 }
 
 func keyword(label string) token.Kind {
-	if len(label) > token.LongestKeyword {
-		return token.Identifier
-	}
-	var buf [token.LongestKeyword]byte
-	for i := range len(label) {
-		buf[i] = lowerASCII(label[i])
-	}
-	if string(buf[:len(label)]) == keywordEnum {
-		return token.Enum
-	}
-	if kind, ok := token.Keyword(string(buf[:len(label)])); ok {
+	if kind, ok := token.Keyword(label); ok {
 		return kind
+	}
+	if len(label) == len(keywordEnum) && strings.EqualFold(label, keywordEnum) {
+		return token.Enum
 	}
 	return token.Identifier
 }
@@ -413,7 +418,7 @@ func (l *lexer) number() {
 		float = true
 		end = digitsEnd(src, end+1, isDigit)
 	}
-	if end < len(src) && lowerASCII(src[end]) == exponentMarker {
+	if end < len(src) && token.LowerASCII(src[end]) == exponentMarker {
 		exp := end + 1
 		if exp < len(src) && (src[exp] == token.CharPlus || src[exp] == token.CharMinus) {
 			exp++
@@ -442,7 +447,7 @@ func (l *lexer) radixPrefix(i int) (func(byte) bool, int) {
 	}
 	var digit func(byte) bool
 	base := 0
-	switch lowerASCII(src[i+1]) {
+	switch token.LowerASCII(src[i+1]) {
 	case prefixHex:
 		digit, base = isHexDigit, baseHex
 	case prefixBinary:
@@ -741,15 +746,16 @@ func (l *lexer) cast() bool {
 	for i < len(src) && isLetter(src[i]) {
 		i++
 	}
-	if i == nameStart || i-nameStart > longestCastName {
-		return false
-	}
-	kind, ok := castKinds[strings.ToLower(src[nameStart:i])]
-	if !ok || !kind.In(l.version) {
+	nameEnd := i
+	if nameEnd == nameStart || nameEnd-nameStart > longestCastName {
 		return false
 	}
 	i = skipSpaces(src, i)
 	if i >= len(src) || src[i] != token.CharRightParen {
+		return false
+	}
+	kind, ok := castKinds[strings.ToLower(src[nameStart:nameEnd])]
+	if !ok || !kind.In(l.version) {
 		return false
 	}
 	l.emit(kind, i+1)
@@ -811,11 +817,16 @@ func skipTrivia(src string, i int) int {
 }
 
 func blockCommentEnd(src string, body int) int {
-	end := strings.Index(src[body:], token.TextBlockCommentEnd)
-	if end < 0 {
-		return len(src)
+	for i := body; ; i++ {
+		j := strings.IndexByte(src[i:], token.TextBlockCommentEnd[1])
+		if j < 0 {
+			return len(src)
+		}
+		i += j
+		if i > body && src[i-1] == token.TextBlockCommentEnd[0] {
+			return i + 1
+		}
 	}
-	return body + end + len(token.TextBlockCommentEnd)
 }
 
 func at(src string, i int) byte {
@@ -834,6 +845,28 @@ func skipSpaces(src string, i int) int {
 		i++
 	}
 	return i
+}
+
+const (
+	spaceRunBytes = 8
+	everyByte     = 0x0101010101010101
+	spaceRun      = uint64(token.CharSpace) * everyByte
+)
+
+func whitespaceEnd(src string, i int) int {
+	for i+spaceRunBytes <= len(src) && load64(src, i) == spaceRun {
+		i += spaceRunBytes
+	}
+	for i < len(src) && isWhitespace(src[i]) {
+		i++
+	}
+	return i
+}
+
+func load64(s string, i int) uint64 {
+	s = s[i : i+spaceRunBytes]
+	return uint64(s[0]) | uint64(s[1])<<8 | uint64(s[2])<<16 | uint64(s[3])<<24 |
+		uint64(s[4])<<32 | uint64(s[5])<<40 | uint64(s[6])<<48 | uint64(s[7])<<56
 }
 
 func labelEnd(src string, i int) int {
@@ -894,14 +927,7 @@ func isDigit(c byte) bool       { return charClasses[c]&classDigit != 0 }
 func isBinaryDigit(c byte) bool { return c == token.CharDigitZero || c == token.CharDigitOne }
 func isOctalDigit(c byte) bool  { return token.CharDigitZero <= c && c <= token.CharDigitSeven }
 func isHexDigit(c byte) bool {
-	return isDigit(c) || token.CharLowerA <= lowerASCII(c) && lowerASCII(c) <= token.CharLowerF
-}
-
-func lowerASCII(c byte) byte {
-	if token.CharUpperA <= c && c <= token.CharUpperZ {
-		return c + token.CharLowerA - token.CharUpperA
-	}
-	return c
+	return isDigit(c) || token.CharLowerA <= token.LowerASCII(c) && token.LowerASCII(c) <= token.CharLowerF
 }
 
 const (

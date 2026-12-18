@@ -52,6 +52,9 @@ func TestLookups(t *testing.T) {
 	if k, ok := Keyword("function"); !ok || k != Function {
 		t.Errorf("function: %v %v", k, ok)
 	}
+	if k, ok := Keyword("FuNcTiOn"); !ok || k != Function {
+		t.Errorf("FuNcTiOn: %v %v", k, ok)
+	}
 	if k, ok := Keyword("die"); !ok || k != Exit {
 		t.Errorf("die: %v %v", k, ok)
 	}
@@ -62,7 +65,7 @@ func TestLookups(t *testing.T) {
 			}
 		}
 	}
-	for _, notKeyword := range []string{"private(set)", "enum", "self", "Function", "", "fn2", "__halt_compiler_", "échec"} {
+	for _, notKeyword := range []string{"private(set)", "enum", "self", "", "fn2", "__halt_compiler_", "échec"} {
 		if _, ok := Keyword(notKeyword); ok {
 			t.Errorf("%s is not looked up as a keyword", notKeyword)
 		}

@@ -46,5 +46,6 @@ func AppendSyntaxCode(dst []Token, src string, version token.Version) []Token {
 }
 
 func appendingLexer(dst []Token, src string, version token.Version) *lexer {
-	return &lexer{version: version, src: src, tokens: slices.Grow(dst, len(src)/5+1), grownLen: len(dst)}
+	tokens := slices.Grow(dst, expectedTokens(src))
+	return &lexer{version: version, src: src, tokens: tokens, grownLen: len(dst), fastUntil: cap(tokens)}
 }

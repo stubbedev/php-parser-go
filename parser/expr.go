@@ -621,7 +621,7 @@ func (p *parser) keywordStartsNextStatement() bool {
 	t := p.tok()
 	k := t.Kind
 	if k == token.Identifier {
-		k, _ = token.Keyword(strings.ToLower(t.Text(p.src)))
+		k, _ = token.Keyword(t.Text(p.src))
 	}
 	if !p.startsStatement(k) {
 		return false
