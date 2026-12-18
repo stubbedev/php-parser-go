@@ -344,13 +344,18 @@ func writeData(b *bytes.Buffer, k nodeKind) {
 	if len(bits) > 0 {
 		flags = strings.Join(bits, " | ")
 	}
+	fmt.Fprintf(b, "func (b *Builder) Add%s(d %sData) %s {\n", k.name, k.name, k.name)
 	data := "0"
 	switch {
 	case k.inline():
 		data = words[0]
 	case len(words) > 0:
-		data = "b.words(" + strings.Join(words, ", ") + ")"
+		slots := make([]string, len(words))
+		for i := range words {
+			slots[i] = fmt.Sprintf("w[%d]", i)
+		}
+		fmt.Fprintf(b, "\tw, at := b.reserve(%d)\n\t%s = %s\n", len(words), strings.Join(slots, ", "), strings.Join(words, ", "))
+		data = "at"
 	}
-	fmt.Fprintf(b, "func (b *Builder) Add%s(d %sData) %s {\n\treturn %s{node: b.add(%s, d.Span, %s, %s, %s)}\n}\n\n",
-		k.name, k.name, k.name, k.name, kindConst(k.name), tok, flags, data)
+	fmt.Fprintf(b, "\treturn %s{node: b.add(%s, d.Span, %s, %s, %s)}\n}\n\n", k.name, kindConst(k.name), tok, flags, data)
 }

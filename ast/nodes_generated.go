@@ -526,7 +526,9 @@ type AttributeData struct {
 }
 
 func (b *Builder) AddAttribute(d AttributeData) Attribute {
-	return Attribute{node: b.add(KindAttribute, d.Span, token.Invalid, 0, b.words(uint32(d.Name.id), uint32(d.Args.id)))}
+	w, at := b.reserve(2)
+	w[0], w[1] = uint32(d.Name.id), uint32(d.Args.id)
+	return Attribute{node: b.add(KindAttribute, d.Span, token.Invalid, 0, at)}
 }
 
 type AttributeGroup struct {
@@ -678,7 +680,9 @@ type ParamData struct {
 }
 
 func (b *Builder) AddParam(d ParamData) Param {
-	return Param{node: b.add(KindParam, d.Span, token.Invalid, bit(d.ByRef, 0)|bit(d.Variadic, 1), b.words(d.Attrs.off, d.Doc.Start, d.Doc.End, d.Modifiers.off, uint32(d.Type.id), uint32(d.Var.id), uint32(d.Default.id), d.Hooks.off))}
+	w, at := b.reserve(8)
+	w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7] = d.Attrs.off, d.Doc.Start, d.Doc.End, d.Modifiers.off, uint32(d.Type.id), uint32(d.Var.id), uint32(d.Default.id), d.Hooks.off
+	return Param{node: b.add(KindParam, d.Span, token.Invalid, bit(d.ByRef, 0)|bit(d.Variadic, 1), at)}
 }
 
 type Arg struct {
@@ -707,7 +711,9 @@ type ArgData struct {
 }
 
 func (b *Builder) AddArg(d ArgData) Arg {
-	return Arg{node: b.add(KindArg, d.Span, token.Invalid, bit(d.Unpack, 0)|bit(d.Placeholder, 1), b.words(uint32(d.Name.id), uint32(d.Value.id)))}
+	w, at := b.reserve(2)
+	w[0], w[1] = uint32(d.Name.id), uint32(d.Value.id)
+	return Arg{node: b.add(KindArg, d.Span, token.Invalid, bit(d.Unpack, 0)|bit(d.Placeholder, 1), at)}
 }
 
 type ArgList struct {
@@ -929,7 +935,9 @@ type ArrayItemData struct {
 }
 
 func (b *Builder) AddArrayItem(d ArrayItemData) ArrayItem {
-	return ArrayItem{node: b.add(KindArrayItem, d.Span, token.Invalid, bit(d.ByRef, 0)|bit(d.Unpack, 1), b.words(uint32(d.Key.id), uint32(d.Value.id)))}
+	w, at := b.reserve(2)
+	w[0], w[1] = uint32(d.Key.id), uint32(d.Value.id)
+	return ArrayItem{node: b.add(KindArrayItem, d.Span, token.Invalid, bit(d.ByRef, 0)|bit(d.Unpack, 1), at)}
 }
 
 type Array struct {
@@ -1016,7 +1024,9 @@ type BinaryData struct {
 }
 
 func (b *Builder) AddBinary(d BinaryData) Binary {
-	return Binary{node: b.add(KindBinary, d.Span, d.Op, 0, b.words(uint32(d.Left.id), uint32(d.Right.id)))}
+	w, at := b.reserve(2)
+	w[0], w[1] = uint32(d.Left.id), uint32(d.Right.id)
+	return Binary{node: b.add(KindBinary, d.Span, d.Op, 0, at)}
 }
 
 type Unary struct {
@@ -1103,7 +1113,9 @@ type AssignData struct {
 }
 
 func (b *Builder) AddAssign(d AssignData) Assign {
-	return Assign{node: b.add(KindAssign, d.Span, d.Op, bit(d.ByRef, 0), b.words(uint32(d.Target.id), uint32(d.Value.id)))}
+	w, at := b.reserve(2)
+	w[0], w[1] = uint32(d.Target.id), uint32(d.Value.id)
+	return Assign{node: b.add(KindAssign, d.Span, d.Op, bit(d.ByRef, 0), at)}
 }
 
 type Ternary struct {
@@ -1133,7 +1145,9 @@ type TernaryData struct {
 }
 
 func (b *Builder) AddTernary(d TernaryData) Ternary {
-	return Ternary{node: b.add(KindTernary, d.Span, token.Invalid, 0, b.words(uint32(d.Cond.id), uint32(d.Then.id), uint32(d.Else.id)))}
+	w, at := b.reserve(3)
+	w[0], w[1], w[2] = uint32(d.Cond.id), uint32(d.Then.id), uint32(d.Else.id)
+	return Ternary{node: b.add(KindTernary, d.Span, token.Invalid, 0, at)}
 }
 
 type Cast struct {
@@ -1187,7 +1201,9 @@ type InstanceOfData struct {
 }
 
 func (b *Builder) AddInstanceOf(d InstanceOfData) InstanceOf {
-	return InstanceOf{node: b.add(KindInstanceOf, d.Span, token.Invalid, 0, b.words(uint32(d.Operand.id), uint32(d.Class.id)))}
+	w, at := b.reserve(2)
+	w[0], w[1] = uint32(d.Operand.id), uint32(d.Class.id)
+	return InstanceOf{node: b.add(KindInstanceOf, d.Span, token.Invalid, 0, at)}
 }
 
 type Isset struct {
@@ -1361,7 +1377,9 @@ type CloneData struct {
 }
 
 func (b *Builder) AddClone(d CloneData) Clone {
-	return Clone{node: b.add(KindClone, d.Span, token.Invalid, 0, b.words(uint32(d.Operand.id), uint32(d.Args.id)))}
+	w, at := b.reserve(2)
+	w[0], w[1] = uint32(d.Operand.id), uint32(d.Args.id)
+	return Clone{node: b.add(KindClone, d.Span, token.Invalid, 0, at)}
 }
 
 type Throw struct {
@@ -1412,7 +1430,9 @@ type YieldData struct {
 }
 
 func (b *Builder) AddYield(d YieldData) Yield {
-	return Yield{node: b.add(KindYield, d.Span, token.Invalid, 0, b.words(uint32(d.Key.id), uint32(d.Value.id)))}
+	w, at := b.reserve(2)
+	w[0], w[1] = uint32(d.Key.id), uint32(d.Value.id)
+	return Yield{node: b.add(KindYield, d.Span, token.Invalid, 0, at)}
 }
 
 type YieldFrom struct {
@@ -1463,7 +1483,9 @@ type CallData struct {
 }
 
 func (b *Builder) AddCall(d CallData) Call {
-	return Call{node: b.add(KindCall, d.Span, token.Invalid, 0, b.words(uint32(d.Callee.id), uint32(d.Args.id)))}
+	w, at := b.reserve(2)
+	w[0], w[1] = uint32(d.Callee.id), uint32(d.Args.id)
+	return Call{node: b.add(KindCall, d.Span, token.Invalid, 0, at)}
 }
 
 type New struct {
@@ -1493,7 +1515,9 @@ type NewData struct {
 }
 
 func (b *Builder) AddNew(d NewData) New {
-	return New{node: b.add(KindNew, d.Span, token.Invalid, 0, b.words(uint32(d.Class.id), uint32(d.Anonymous.id), uint32(d.Args.id)))}
+	w, at := b.reserve(3)
+	w[0], w[1], w[2] = uint32(d.Class.id), uint32(d.Anonymous.id), uint32(d.Args.id)
+	return New{node: b.add(KindNew, d.Span, token.Invalid, 0, at)}
 }
 
 type MethodCall struct {
@@ -1526,7 +1550,9 @@ type MethodCallData struct {
 }
 
 func (b *Builder) AddMethodCall(d MethodCallData) MethodCall {
-	return MethodCall{node: b.add(KindMethodCall, d.Span, token.Invalid, bit(d.Nullsafe, 0), b.words(uint32(d.Object.id), uint32(d.Name.id), uint32(d.Args.id)))}
+	w, at := b.reserve(3)
+	w[0], w[1], w[2] = uint32(d.Object.id), uint32(d.Name.id), uint32(d.Args.id)
+	return MethodCall{node: b.add(KindMethodCall, d.Span, token.Invalid, bit(d.Nullsafe, 0), at)}
 }
 
 type StaticCall struct {
@@ -1556,7 +1582,9 @@ type StaticCallData struct {
 }
 
 func (b *Builder) AddStaticCall(d StaticCallData) StaticCall {
-	return StaticCall{node: b.add(KindStaticCall, d.Span, token.Invalid, 0, b.words(uint32(d.Class.id), uint32(d.Name.id), uint32(d.Args.id)))}
+	w, at := b.reserve(3)
+	w[0], w[1], w[2] = uint32(d.Class.id), uint32(d.Name.id), uint32(d.Args.id)
+	return StaticCall{node: b.add(KindStaticCall, d.Span, token.Invalid, 0, at)}
 }
 
 type PropertyFetch struct {
@@ -1586,7 +1614,9 @@ type PropertyFetchData struct {
 }
 
 func (b *Builder) AddPropertyFetch(d PropertyFetchData) PropertyFetch {
-	return PropertyFetch{node: b.add(KindPropertyFetch, d.Span, token.Invalid, bit(d.Nullsafe, 0), b.words(uint32(d.Object.id), uint32(d.Name.id)))}
+	w, at := b.reserve(2)
+	w[0], w[1] = uint32(d.Object.id), uint32(d.Name.id)
+	return PropertyFetch{node: b.add(KindPropertyFetch, d.Span, token.Invalid, bit(d.Nullsafe, 0), at)}
 }
 
 type StaticPropertyFetch struct {
@@ -1613,7 +1643,9 @@ type StaticPropertyFetchData struct {
 }
 
 func (b *Builder) AddStaticPropertyFetch(d StaticPropertyFetchData) StaticPropertyFetch {
-	return StaticPropertyFetch{node: b.add(KindStaticPropertyFetch, d.Span, token.Invalid, 0, b.words(uint32(d.Class.id), uint32(d.Name.id)))}
+	w, at := b.reserve(2)
+	w[0], w[1] = uint32(d.Class.id), uint32(d.Name.id)
+	return StaticPropertyFetch{node: b.add(KindStaticPropertyFetch, d.Span, token.Invalid, 0, at)}
 }
 
 type ClassConstFetch struct {
@@ -1640,7 +1672,9 @@ type ClassConstFetchData struct {
 }
 
 func (b *Builder) AddClassConstFetch(d ClassConstFetchData) ClassConstFetch {
-	return ClassConstFetch{node: b.add(KindClassConstFetch, d.Span, token.Invalid, 0, b.words(uint32(d.Class.id), uint32(d.Name.id)))}
+	w, at := b.reserve(2)
+	w[0], w[1] = uint32(d.Class.id), uint32(d.Name.id)
+	return ClassConstFetch{node: b.add(KindClassConstFetch, d.Span, token.Invalid, 0, at)}
 }
 
 type ArrayDimFetch struct {
@@ -1673,7 +1707,9 @@ type ArrayDimFetchData struct {
 }
 
 func (b *Builder) AddArrayDimFetch(d ArrayDimFetchData) ArrayDimFetch {
-	return ArrayDimFetch{node: b.add(KindArrayDimFetch, d.Span, token.Invalid, bit(d.Braced, 0)|bit(d.Unclosed, 1), b.words(uint32(d.Array.id), uint32(d.Dim.id)))}
+	w, at := b.reserve(2)
+	w[0], w[1] = uint32(d.Array.id), uint32(d.Dim.id)
+	return ArrayDimFetch{node: b.add(KindArrayDimFetch, d.Span, token.Invalid, bit(d.Braced, 0)|bit(d.Unclosed, 1), at)}
 }
 
 type IdentifierExpr struct {
@@ -1759,7 +1795,9 @@ type ClosureData struct {
 }
 
 func (b *Builder) AddClosure(d ClosureData) Closure {
-	return Closure{node: b.add(KindClosure, d.Span, token.Invalid, bit(d.Static, 0)|bit(d.ByRef, 1), b.words(d.Attrs.off, d.Params.off, d.Uses.off, uint32(d.ReturnType.id), uint32(d.Body.id)))}
+	w, at := b.reserve(5)
+	w[0], w[1], w[2], w[3], w[4] = d.Attrs.off, d.Params.off, d.Uses.off, uint32(d.ReturnType.id), uint32(d.Body.id)
+	return Closure{node: b.add(KindClosure, d.Span, token.Invalid, bit(d.Static, 0)|bit(d.ByRef, 1), at)}
 }
 
 type ArrowFunction struct {
@@ -1798,7 +1836,9 @@ type ArrowFunctionData struct {
 }
 
 func (b *Builder) AddArrowFunction(d ArrowFunctionData) ArrowFunction {
-	return ArrowFunction{node: b.add(KindArrowFunction, d.Span, token.Invalid, bit(d.Static, 0)|bit(d.ByRef, 1), b.words(d.Attrs.off, d.Params.off, uint32(d.ReturnType.id), uint32(d.Body.id)))}
+	w, at := b.reserve(4)
+	w[0], w[1], w[2], w[3] = d.Attrs.off, d.Params.off, uint32(d.ReturnType.id), uint32(d.Body.id)
+	return ArrowFunction{node: b.add(KindArrowFunction, d.Span, token.Invalid, bit(d.Static, 0)|bit(d.ByRef, 1), at)}
 }
 
 type MatchArm struct {
@@ -1821,7 +1861,9 @@ type MatchArmData struct {
 }
 
 func (b *Builder) AddMatchArm(d MatchArmData) MatchArm {
-	return MatchArm{node: b.add(KindMatchArm, d.Span, token.Invalid, 0, b.words(d.Conds.off, uint32(d.Body.id)))}
+	w, at := b.reserve(2)
+	w[0], w[1] = d.Conds.off, uint32(d.Body.id)
+	return MatchArm{node: b.add(KindMatchArm, d.Span, token.Invalid, 0, at)}
 }
 
 type Match struct {
@@ -1848,7 +1890,9 @@ type MatchData struct {
 }
 
 func (b *Builder) AddMatch(d MatchData) Match {
-	return Match{node: b.add(KindMatch, d.Span, token.Invalid, 0, b.words(uint32(d.Subject.id), d.Arms.off))}
+	w, at := b.reserve(2)
+	w[0], w[1] = uint32(d.Subject.id), d.Arms.off
+	return Match{node: b.add(KindMatch, d.Span, token.Invalid, 0, at)}
 }
 
 type BadExpr struct {
@@ -1980,7 +2024,9 @@ type ElseIfData struct {
 }
 
 func (b *Builder) AddElseIf(d ElseIfData) ElseIf {
-	return ElseIf{node: b.add(KindElseIf, d.Span, token.Invalid, 0, b.words(uint32(d.Cond.id), uint32(d.Body.id)))}
+	w, at := b.reserve(2)
+	w[0], w[1] = uint32(d.Cond.id), uint32(d.Body.id)
+	return ElseIf{node: b.add(KindElseIf, d.Span, token.Invalid, 0, at)}
 }
 
 type If struct {
@@ -2011,7 +2057,9 @@ type IfData struct {
 }
 
 func (b *Builder) AddIf(d IfData) If {
-	return If{node: b.add(KindIf, d.Span, token.Invalid, 0, b.words(uint32(d.Cond.id), uint32(d.Then.id), d.ElseIfs.off, uint32(d.Else.id)))}
+	w, at := b.reserve(4)
+	w[0], w[1], w[2], w[3] = uint32(d.Cond.id), uint32(d.Then.id), d.ElseIfs.off, uint32(d.Else.id)
+	return If{node: b.add(KindIf, d.Span, token.Invalid, 0, at)}
 }
 
 type While struct {
@@ -2036,7 +2084,9 @@ type WhileData struct {
 }
 
 func (b *Builder) AddWhile(d WhileData) While {
-	return While{node: b.add(KindWhile, d.Span, token.Invalid, 0, b.words(uint32(d.Cond.id), uint32(d.Body.id)))}
+	w, at := b.reserve(2)
+	w[0], w[1] = uint32(d.Cond.id), uint32(d.Body.id)
+	return While{node: b.add(KindWhile, d.Span, token.Invalid, 0, at)}
 }
 
 type DoWhile struct {
@@ -2061,7 +2111,9 @@ type DoWhileData struct {
 }
 
 func (b *Builder) AddDoWhile(d DoWhileData) DoWhile {
-	return DoWhile{node: b.add(KindDoWhile, d.Span, token.Invalid, 0, b.words(uint32(d.Body.id), uint32(d.Cond.id)))}
+	w, at := b.reserve(2)
+	w[0], w[1] = uint32(d.Body.id), uint32(d.Cond.id)
+	return DoWhile{node: b.add(KindDoWhile, d.Span, token.Invalid, 0, at)}
 }
 
 type For struct {
@@ -2092,7 +2144,9 @@ type ForData struct {
 }
 
 func (b *Builder) AddFor(d ForData) For {
-	return For{node: b.add(KindFor, d.Span, token.Invalid, 0, b.words(d.Init.off, d.Cond.off, d.Loop.off, uint32(d.Body.id)))}
+	w, at := b.reserve(4)
+	w[0], w[1], w[2], w[3] = d.Init.off, d.Cond.off, d.Loop.off, uint32(d.Body.id)
+	return For{node: b.add(KindFor, d.Span, token.Invalid, 0, at)}
 }
 
 type Foreach struct {
@@ -2126,7 +2180,9 @@ type ForeachData struct {
 }
 
 func (b *Builder) AddForeach(d ForeachData) Foreach {
-	return Foreach{node: b.add(KindForeach, d.Span, token.Invalid, bit(d.ByRef, 0), b.words(uint32(d.Subject.id), uint32(d.Key.id), uint32(d.Value.id), uint32(d.Body.id)))}
+	w, at := b.reserve(4)
+	w[0], w[1], w[2], w[3] = uint32(d.Subject.id), uint32(d.Key.id), uint32(d.Value.id), uint32(d.Body.id)
+	return Foreach{node: b.add(KindForeach, d.Span, token.Invalid, bit(d.ByRef, 0), at)}
 }
 
 type Case struct {
@@ -2149,7 +2205,9 @@ type CaseData struct {
 }
 
 func (b *Builder) AddCase(d CaseData) Case {
-	return Case{node: b.add(KindCase, d.Span, token.Invalid, 0, b.words(uint32(d.Cond.id), d.Stmts.off))}
+	w, at := b.reserve(2)
+	w[0], w[1] = uint32(d.Cond.id), d.Stmts.off
+	return Case{node: b.add(KindCase, d.Span, token.Invalid, 0, at)}
 }
 
 type Switch struct {
@@ -2174,7 +2232,9 @@ type SwitchData struct {
 }
 
 func (b *Builder) AddSwitch(d SwitchData) Switch {
-	return Switch{node: b.add(KindSwitch, d.Span, token.Invalid, 0, b.words(uint32(d.Subject.id), d.Cases.off))}
+	w, at := b.reserve(2)
+	w[0], w[1] = uint32(d.Subject.id), d.Cases.off
+	return Switch{node: b.add(KindSwitch, d.Span, token.Invalid, 0, at)}
 }
 
 type Break struct {
@@ -2285,7 +2345,9 @@ type StaticVarData struct {
 }
 
 func (b *Builder) AddStaticVar(d StaticVarData) StaticVar {
-	return StaticVar{node: b.add(KindStaticVar, d.Span, token.Invalid, 0, b.words(uint32(d.Var.id), uint32(d.Default.id)))}
+	w, at := b.reserve(2)
+	w[0], w[1] = uint32(d.Var.id), uint32(d.Default.id)
+	return StaticVar{node: b.add(KindStaticVar, d.Span, token.Invalid, 0, at)}
 }
 
 type Static struct {
@@ -2355,7 +2417,9 @@ type CatchData struct {
 }
 
 func (b *Builder) AddCatch(d CatchData) Catch {
-	return Catch{node: b.add(KindCatch, d.Span, token.Invalid, 0, b.words(d.Types.off, uint32(d.Var.id), uint32(d.Body.id)))}
+	w, at := b.reserve(3)
+	w[0], w[1], w[2] = d.Types.off, uint32(d.Var.id), uint32(d.Body.id)
+	return Catch{node: b.add(KindCatch, d.Span, token.Invalid, 0, at)}
 }
 
 type Try struct {
@@ -2383,7 +2447,9 @@ type TryData struct {
 }
 
 func (b *Builder) AddTry(d TryData) Try {
-	return Try{node: b.add(KindTry, d.Span, token.Invalid, 0, b.words(uint32(d.Body.id), d.Catches.off, uint32(d.Finally.id)))}
+	w, at := b.reserve(3)
+	w[0], w[1], w[2] = uint32(d.Body.id), d.Catches.off, uint32(d.Finally.id)
+	return Try{node: b.add(KindTry, d.Span, token.Invalid, 0, at)}
 }
 
 type Goto struct {
@@ -2450,7 +2516,9 @@ type DeclareDirectiveData struct {
 }
 
 func (b *Builder) AddDeclareDirective(d DeclareDirectiveData) DeclareDirective {
-	return DeclareDirective{node: b.add(KindDeclareDirective, d.Span, token.Invalid, 0, b.words(uint32(d.Name.id), uint32(d.Value.id)))}
+	w, at := b.reserve(2)
+	w[0], w[1] = uint32(d.Name.id), uint32(d.Value.id)
+	return DeclareDirective{node: b.add(KindDeclareDirective, d.Span, token.Invalid, 0, at)}
 }
 
 type Declare struct {
@@ -2475,7 +2543,9 @@ type DeclareData struct {
 }
 
 func (b *Builder) AddDeclare(d DeclareData) Declare {
-	return Declare{node: b.add(KindDeclare, d.Span, token.Invalid, 0, b.words(d.Directives.off, uint32(d.Body.id)))}
+	w, at := b.reserve(2)
+	w[0], w[1] = d.Directives.off, uint32(d.Body.id)
+	return Declare{node: b.add(KindDeclare, d.Span, token.Invalid, 0, at)}
 }
 
 type Nop struct {
@@ -2541,7 +2611,9 @@ type NamespaceData struct {
 }
 
 func (b *Builder) AddNamespace(d NamespaceData) Namespace {
-	return Namespace{node: b.add(KindNamespace, d.Span, token.Invalid, bit(d.Braced, 0), b.words(uint32(d.Name.id), d.Stmts.off))}
+	w, at := b.reserve(2)
+	w[0], w[1] = uint32(d.Name.id), d.Stmts.off
+	return Namespace{node: b.add(KindNamespace, d.Span, token.Invalid, bit(d.Braced, 0), at)}
 }
 
 type UseItem struct {
@@ -2567,7 +2639,9 @@ type UseItemData struct {
 }
 
 func (b *Builder) AddUseItem(d UseItemData) UseItem {
-	return UseItem{node: b.add(KindUseItem, d.Span, d.Token, 0, b.words(uint32(d.Name.id), uint32(d.Alias.id)))}
+	w, at := b.reserve(2)
+	w[0], w[1] = uint32(d.Name.id), uint32(d.Alias.id)
+	return UseItem{node: b.add(KindUseItem, d.Span, d.Token, 0, at)}
 }
 
 type Use struct {
@@ -2595,7 +2669,9 @@ type UseData struct {
 }
 
 func (b *Builder) AddUse(d UseData) Use {
-	return Use{node: b.add(KindUse, d.Span, d.Token, 0, b.words(uint32(d.Prefix.id), d.Items.off))}
+	w, at := b.reserve(2)
+	w[0], w[1] = uint32(d.Prefix.id), d.Items.off
+	return Use{node: b.add(KindUse, d.Span, d.Token, 0, at)}
 }
 
 type ConstItem struct {
@@ -2618,7 +2694,9 @@ type ConstItemData struct {
 }
 
 func (b *Builder) AddConstItem(d ConstItemData) ConstItem {
-	return ConstItem{node: b.add(KindConstItem, d.Span, token.Invalid, 0, b.words(uint32(d.Name.id), uint32(d.Value.id)))}
+	w, at := b.reserve(2)
+	w[0], w[1] = uint32(d.Name.id), uint32(d.Value.id)
+	return ConstItem{node: b.add(KindConstItem, d.Span, token.Invalid, 0, at)}
 }
 
 type Const struct {
@@ -2646,7 +2724,9 @@ type ConstData struct {
 }
 
 func (b *Builder) AddConst(d ConstData) Const {
-	return Const{node: b.add(KindConst, d.Span, token.Invalid, 0, b.words(d.Attrs.off, d.Doc.Start, d.Doc.End, d.Items.off))}
+	w, at := b.reserve(4)
+	w[0], w[1], w[2], w[3] = d.Attrs.off, d.Doc.Start, d.Doc.End, d.Items.off
+	return Const{node: b.add(KindConst, d.Span, token.Invalid, 0, at)}
 }
 
 type FunctionDecl struct {
@@ -2686,7 +2766,9 @@ type FunctionDeclData struct {
 }
 
 func (b *Builder) AddFunctionDecl(d FunctionDeclData) FunctionDecl {
-	return FunctionDecl{node: b.add(KindFunctionDecl, d.Span, token.Invalid, bit(d.ByRef, 0), b.words(d.Attrs.off, d.Doc.Start, d.Doc.End, uint32(d.Name.id), d.Params.off, uint32(d.ReturnType.id), uint32(d.Body.id)))}
+	w, at := b.reserve(7)
+	w[0], w[1], w[2], w[3], w[4], w[5], w[6] = d.Attrs.off, d.Doc.Start, d.Doc.End, uint32(d.Name.id), d.Params.off, uint32(d.ReturnType.id), uint32(d.Body.id)
+	return FunctionDecl{node: b.add(KindFunctionDecl, d.Span, token.Invalid, bit(d.ByRef, 0), at)}
 }
 
 type ClassDecl struct {
@@ -2729,7 +2811,9 @@ type ClassDeclData struct {
 }
 
 func (b *Builder) AddClassDecl(d ClassDeclData) ClassDecl {
-	return ClassDecl{node: b.add(KindClassDecl, d.Span, token.Invalid, 0, b.words(d.Attrs.off, d.Doc.Start, d.Doc.End, d.Modifiers.off, uint32(d.Name.id), uint32(d.Args.id), uint32(d.Extends.id), d.Implements.off, d.Members.off))}
+	w, at := b.reserve(9)
+	w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8] = d.Attrs.off, d.Doc.Start, d.Doc.End, d.Modifiers.off, uint32(d.Name.id), uint32(d.Args.id), uint32(d.Extends.id), d.Implements.off, d.Members.off
+	return ClassDecl{node: b.add(KindClassDecl, d.Span, token.Invalid, 0, at)}
 }
 
 type InterfaceDecl struct {
@@ -2763,7 +2847,9 @@ type InterfaceDeclData struct {
 }
 
 func (b *Builder) AddInterfaceDecl(d InterfaceDeclData) InterfaceDecl {
-	return InterfaceDecl{node: b.add(KindInterfaceDecl, d.Span, token.Invalid, 0, b.words(d.Attrs.off, d.Doc.Start, d.Doc.End, uint32(d.Name.id), d.Extends.off, d.Members.off))}
+	w, at := b.reserve(6)
+	w[0], w[1], w[2], w[3], w[4], w[5] = d.Attrs.off, d.Doc.Start, d.Doc.End, uint32(d.Name.id), d.Extends.off, d.Members.off
+	return InterfaceDecl{node: b.add(KindInterfaceDecl, d.Span, token.Invalid, 0, at)}
 }
 
 type TraitDecl struct {
@@ -2794,7 +2880,9 @@ type TraitDeclData struct {
 }
 
 func (b *Builder) AddTraitDecl(d TraitDeclData) TraitDecl {
-	return TraitDecl{node: b.add(KindTraitDecl, d.Span, token.Invalid, 0, b.words(d.Attrs.off, d.Doc.Start, d.Doc.End, uint32(d.Name.id), d.Members.off))}
+	w, at := b.reserve(5)
+	w[0], w[1], w[2], w[3], w[4] = d.Attrs.off, d.Doc.Start, d.Doc.End, uint32(d.Name.id), d.Members.off
+	return TraitDecl{node: b.add(KindTraitDecl, d.Span, token.Invalid, 0, at)}
 }
 
 type EnumDecl struct {
@@ -2831,7 +2919,9 @@ type EnumDeclData struct {
 }
 
 func (b *Builder) AddEnumDecl(d EnumDeclData) EnumDecl {
-	return EnumDecl{node: b.add(KindEnumDecl, d.Span, token.Invalid, 0, b.words(d.Attrs.off, d.Doc.Start, d.Doc.End, uint32(d.Name.id), uint32(d.BackingType.id), d.Implements.off, d.Members.off))}
+	w, at := b.reserve(7)
+	w[0], w[1], w[2], w[3], w[4], w[5], w[6] = d.Attrs.off, d.Doc.Start, d.Doc.End, uint32(d.Name.id), uint32(d.BackingType.id), d.Implements.off, d.Members.off
+	return EnumDecl{node: b.add(KindEnumDecl, d.Span, token.Invalid, 0, at)}
 }
 
 type ClassConst struct {
@@ -2865,7 +2955,9 @@ type ClassConstData struct {
 }
 
 func (b *Builder) AddClassConst(d ClassConstData) ClassConst {
-	return ClassConst{node: b.add(KindClassConst, d.Span, token.Invalid, 0, b.words(d.Attrs.off, d.Doc.Start, d.Doc.End, d.Modifiers.off, uint32(d.Type.id), d.Items.off))}
+	w, at := b.reserve(6)
+	w[0], w[1], w[2], w[3], w[4], w[5] = d.Attrs.off, d.Doc.Start, d.Doc.End, d.Modifiers.off, uint32(d.Type.id), d.Items.off
+	return ClassConst{node: b.add(KindClassConst, d.Span, token.Invalid, 0, at)}
 }
 
 type PropertyItem struct {
@@ -2888,7 +2980,9 @@ type PropertyItemData struct {
 }
 
 func (b *Builder) AddPropertyItem(d PropertyItemData) PropertyItem {
-	return PropertyItem{node: b.add(KindPropertyItem, d.Span, token.Invalid, 0, b.words(uint32(d.Var.id), uint32(d.Default.id)))}
+	w, at := b.reserve(2)
+	w[0], w[1] = uint32(d.Var.id), uint32(d.Default.id)
+	return PropertyItem{node: b.add(KindPropertyItem, d.Span, token.Invalid, 0, at)}
 }
 
 type PropertyHook struct {
@@ -2923,7 +3017,9 @@ type PropertyHookData struct {
 }
 
 func (b *Builder) AddPropertyHook(d PropertyHookData) PropertyHook {
-	return PropertyHook{node: b.add(KindPropertyHook, d.Span, token.Invalid, bit(d.ByRef, 0), b.words(d.Attrs.off, d.Modifiers.off, uint32(d.Name.id), d.Params.off, uint32(d.Body.id)))}
+	w, at := b.reserve(5)
+	w[0], w[1], w[2], w[3], w[4] = d.Attrs.off, d.Modifiers.off, uint32(d.Name.id), d.Params.off, uint32(d.Body.id)
+	return PropertyHook{node: b.add(KindPropertyHook, d.Span, token.Invalid, bit(d.ByRef, 0), at)}
 }
 
 type Property struct {
@@ -2960,7 +3056,9 @@ type PropertyData struct {
 }
 
 func (b *Builder) AddProperty(d PropertyData) Property {
-	return Property{node: b.add(KindProperty, d.Span, token.Invalid, 0, b.words(d.Attrs.off, d.Doc.Start, d.Doc.End, d.Modifiers.off, uint32(d.Type.id), d.Items.off, d.Hooks.off))}
+	w, at := b.reserve(7)
+	w[0], w[1], w[2], w[3], w[4], w[5], w[6] = d.Attrs.off, d.Doc.Start, d.Doc.End, d.Modifiers.off, uint32(d.Type.id), d.Items.off, d.Hooks.off
+	return Property{node: b.add(KindProperty, d.Span, token.Invalid, 0, at)}
 }
 
 type Method struct {
@@ -3003,7 +3101,9 @@ type MethodData struct {
 }
 
 func (b *Builder) AddMethod(d MethodData) Method {
-	return Method{node: b.add(KindMethod, d.Span, token.Invalid, bit(d.ByRef, 0), b.words(d.Attrs.off, d.Doc.Start, d.Doc.End, d.Modifiers.off, uint32(d.Name.id), d.Params.off, uint32(d.ReturnType.id), uint32(d.Body.id)))}
+	w, at := b.reserve(8)
+	w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7] = d.Attrs.off, d.Doc.Start, d.Doc.End, d.Modifiers.off, uint32(d.Name.id), d.Params.off, uint32(d.ReturnType.id), uint32(d.Body.id)
+	return Method{node: b.add(KindMethod, d.Span, token.Invalid, bit(d.ByRef, 0), at)}
 }
 
 type TraitAdaptation struct {
@@ -3035,7 +3135,9 @@ type TraitAdaptationData struct {
 }
 
 func (b *Builder) AddTraitAdaptation(d TraitAdaptationData) TraitAdaptation {
-	return TraitAdaptation{node: b.add(KindTraitAdaptation, d.Span, token.Invalid, 0, b.words(uint32(d.Trait.id), uint32(d.Method.id), d.InsteadOf.off, uint32(d.Modifier.id), uint32(d.Alias.id)))}
+	w, at := b.reserve(5)
+	w[0], w[1], w[2], w[3], w[4] = uint32(d.Trait.id), uint32(d.Method.id), d.InsteadOf.off, uint32(d.Modifier.id), uint32(d.Alias.id)
+	return TraitAdaptation{node: b.add(KindTraitAdaptation, d.Span, token.Invalid, 0, at)}
 }
 
 type TraitUse struct {
@@ -3063,7 +3165,9 @@ type TraitUseData struct {
 }
 
 func (b *Builder) AddTraitUse(d TraitUseData) TraitUse {
-	return TraitUse{node: b.add(KindTraitUse, d.Span, token.Invalid, 0, b.words(d.Doc.Start, d.Doc.End, d.Traits.off, d.Adaptations.off))}
+	w, at := b.reserve(4)
+	w[0], w[1], w[2], w[3] = d.Doc.Start, d.Doc.End, d.Traits.off, d.Adaptations.off
+	return TraitUse{node: b.add(KindTraitUse, d.Span, token.Invalid, 0, at)}
 }
 
 type EnumCase struct {
@@ -3094,7 +3198,9 @@ type EnumCaseData struct {
 }
 
 func (b *Builder) AddEnumCase(d EnumCaseData) EnumCase {
-	return EnumCase{node: b.add(KindEnumCase, d.Span, token.Invalid, 0, b.words(d.Attrs.off, d.Doc.Start, d.Doc.End, uint32(d.Name.id), uint32(d.Value.id)))}
+	w, at := b.reserve(5)
+	w[0], w[1], w[2], w[3], w[4] = d.Attrs.off, d.Doc.Start, d.Doc.End, uint32(d.Name.id), uint32(d.Value.id)
+	return EnumCase{node: b.add(KindEnumCase, d.Span, token.Invalid, 0, at)}
 }
 
 type BadMember struct {

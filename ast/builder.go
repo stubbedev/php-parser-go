@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"slices"
 
 	memory "github.com/stubbedev/memory-go"
 
@@ -18,6 +19,7 @@ type Builder struct {
 	extra []uint32
 	docs  []DocComment
 	stack []NodeID
+	lost  []uint32
 	open  int
 	err   error
 }
@@ -62,7 +64,8 @@ func (b *Builder) start() {
 	b.nodes, b.extra, b.docs, b.stack = b.nodes[:0], b.extra[:0], b.docs[:0], b.stack[:0]
 	b.file.nodes, b.file.extra, b.file.docs = b.nodes[:cap(b.nodes)], b.extra[:cap(b.extra)], b.docs
 	b.add(KindInvalid, Span{}, token.Invalid, 0, 0)
-	b.words(0)
+	empty, _ := b.reserve(1)
+	empty[0] = 0
 }
 
 func (b *Builder) fail(err error) {
@@ -87,27 +90,19 @@ func (b *Builder) add(kind Kind, span Span, tok token.Kind, flags uint8, data ui
 	return node{b.file, id}
 }
 
-func (b *Builder) reserve(n int) ([]uint32, uint32, bool) {
+func (b *Builder) reserve(n int) ([]uint32, uint32) {
 	at := len(b.extra)
 	if at+n > cap(b.extra) {
 		extra, err := grow(&b.work.extra, b.extra, n)
 		b.extra, b.file.extra = extra, extra[:cap(extra)]
 		if err != nil {
 			b.fail(fmt.Errorf("adding %d words of node data: %w", n, err))
-			return nil, 0, false
+			b.lost = slices.Grow(b.lost[:0], n)[:n]
+			return b.lost, 0
 		}
 	}
 	b.extra = b.extra[:at+n]
-	return b.extra[at:], uint32(at), true
-}
-
-func (b *Builder) words(ws ...uint32) uint32 {
-	dst, at, ok := b.reserve(len(ws))
-	if !ok {
-		return 0
-	}
-	copy(dst, ws)
-	return at
+	return b.extra[at:], uint32(at)
 }
 
 func (b *Builder) AddDoc(d DocComment) {
@@ -186,10 +181,7 @@ func writeNodes[T View[T]](b *Builder, n int, id func(int) NodeID) Nodes[T] {
 	if n == 0 {
 		return Nodes[T]{f: b.file}
 	}
-	dst, at, ok := b.reserve(n + 1)
-	if !ok {
-		return Nodes[T]{f: b.file}
-	}
+	dst, at := b.reserve(n + 1)
 	dst[0] = uint32(n)
 	for i := range n {
 		dst[i+1] = uint32(id(i))

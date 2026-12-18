@@ -29,6 +29,22 @@ func AppendLexSource(dst []Token, src string, version token.Version) []Token {
 	return tokens
 }
 
+// AppendSyntax is AppendLex without the whitespace tokens: what a parser
+// reads, comments included.
+func AppendSyntax(dst []Token, src string, version token.Version) []Token {
+	l := appendingLexer(dst, src, version)
+	l.dropWhitespace = true
+	return l.run()
+}
+
+// AppendSyntaxCode is AppendLexCode without the whitespace tokens.
+func AppendSyntaxCode(dst []Token, src string, version token.Version) []Token {
+	l := appendingLexer(dst, src, version)
+	l.dropWhitespace = true
+	l.scripting(false)
+	return l.run()
+}
+
 func appendingLexer(dst []Token, src string, version token.Version) *lexer {
 	return &lexer{version: version, src: src, tokens: slices.Grow(dst, len(src)/5+1), grownLen: len(dst)}
 }

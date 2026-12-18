@@ -31,6 +31,7 @@ type parser struct {
 	warnings  []ast.Error
 	truncated bool
 
+	docAt   int
 	depth   int
 	closers []int32
 }
@@ -44,11 +45,11 @@ const (
 type lexFunc func(dst []lexer.Token, src string, version token.Version) []lexer.Token
 
 func Parse(src string, version token.Version) (*ast.File, error) {
-	return parse(src, version, lexer.AppendLex)
+	return parse(src, version, lexer.AppendSyntax)
 }
 
 func ParseCode(src string, version token.Version) (*ast.File, error) {
-	return parse(src, version, lexer.AppendLexCode)
+	return parse(src, version, lexer.AppendSyntaxCode)
 }
 
 type workspace struct {
@@ -120,7 +121,7 @@ func parse(src string, version token.Version, lex lexFunc) (*ast.File, error) {
 	pending := 0
 	for _, tok := range all {
 		switch tok.Kind {
-		case token.Whitespace, token.OpenTag:
+		case token.OpenTag:
 		case token.Comment:
 			p.unterminated(tok)
 		case token.DocComment:
@@ -256,11 +257,19 @@ func (p *parser) docSince(from int) ast.Span {
 	if from >= len(p.toks) {
 		return ast.Span{}
 	}
-	d, ok := ast.LastDoc(p.b.Docs(), p.tok().Start)
-	if !ok || d.Next < p.toks[from].Start {
+	docs, at := p.b.Docs(), p.tok().Start
+	i := p.docAt
+	for i < len(docs) && docs[i].Next <= at {
+		i++
+	}
+	for i > 0 && docs[i-1].Next > at {
+		i--
+	}
+	p.docAt = i
+	if i == 0 || docs[i-1].Next < p.toks[from].Start {
 		return ast.Span{}
 	}
-	return d.Doc
+	return docs[i-1].Doc
 }
 
 func (p *parser) next() lexer.Token {

@@ -24,16 +24,17 @@ const (
 )
 
 type lexer struct {
-	version    token.Version
-	src        string
-	pos        int
-	tokens     []Token
-	grownAt    int
-	grownLen   int
-	afterArrow bool
-	haltLeft   int
-	halted     bool
-	nesting    int
+	version        token.Version
+	src            string
+	pos            int
+	tokens         []Token
+	grownAt        int
+	grownLen       int
+	afterArrow     bool
+	haltLeft       int
+	halted         bool
+	dropWhitespace bool
+	nesting        int
 }
 
 func Lex(src string, version token.Version) []Token {
@@ -159,72 +160,119 @@ func (l *lexer) scripting(insideBraces bool) {
 			for end < len(src) && isWhitespace(src[end]) {
 				end++
 			}
-			l.emit(token.Whitespace, end)
+			if l.dropWhitespace {
+				l.pos = end
+			} else {
+				l.emit(token.Whitespace, end)
+			}
 			continue
 		}
 		arrow := l.afterArrow
 		l.afterArrow = false
 		commentKeepsArrow := arrow && l.version >= token.PHP82
-		switch {
-		case c == '?' && strings.HasPrefix(src[start:], "?>"):
-			l.emit(token.CloseTag, closeTagEnd(src, start+2))
-			if !insideBraces {
-				return
-			}
-			l.html()
-		case c == '$' && start+1 < len(src) && isLabelStart(src[start+1]):
-			l.emit(token.Variable, labelEnd(src, start+2))
-		case isLabelStart(c):
+		if isLabelStart(c) {
 			if arrow {
 				l.emit(token.Identifier, labelEnd(src, start+1))
 			} else {
 				l.word()
 			}
-		case c == '\\' && start+1 < len(src) && isLabelStart(src[start+1]) && token.NameFullyQualified.In(l.version):
-			l.emit(token.NameFullyQualified, qualifiedEnd(src, labelEnd(src, start+2)))
-		case isDigit(c) || c == '.' && start+1 < len(src) && isDigit(src[start+1]):
+			continue
+		}
+		switch c {
+		case '?':
+			if strings.HasPrefix(src[start:], "?>") {
+				l.emit(token.CloseTag, closeTagEnd(src, start+2))
+				if !insideBraces {
+					return
+				}
+				l.html()
+				continue
+			}
+		case '$':
+			if start+1 < len(src) && isLabelStart(src[start+1]) {
+				l.emit(token.Variable, labelEnd(src, start+2))
+				continue
+			}
+		case '\\':
+			if start+1 < len(src) && isLabelStart(src[start+1]) && token.NameFullyQualified.In(l.version) {
+				l.emit(token.NameFullyQualified, qualifiedEnd(src, labelEnd(src, start+2)))
+				continue
+			}
+		case '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
 			l.number()
-		case c == '\'':
+			continue
+		case '.':
+			if start+1 < len(src) && isDigit(src[start+1]) {
+				l.number()
+				continue
+			}
+		case '\'':
 			l.singleQuoted(start + 1)
-		case c == '"':
+			continue
+		case '"':
 			l.doubleQuoted(start + 1)
-		case c == '`':
+			continue
+		case '`':
 			l.emit(token.Backtick, start+1)
 			l.interpolated('`', 0, "")
 			if l.pos < len(l.src) {
 				l.emit(token.Backtick, l.pos+1)
 			}
-		case c == '#' && !commentKeepsArrow && strings.HasPrefix(src[start:], "#[") && token.Attribute.In(l.version):
-			l.emit(token.Attribute, start+2)
-		case c == '#' || strings.HasPrefix(src[start:], "//"):
+			continue
+		case '#':
+			if !commentKeepsArrow && strings.HasPrefix(src[start:], "#[") && token.Attribute.In(l.version) {
+				l.emit(token.Attribute, start+2)
+				continue
+			}
 			l.emit(token.Comment, l.lineCommentEnd(start))
 			l.afterArrow = commentKeepsArrow
-		case strings.HasPrefix(src[start:], "/*"):
-			l.blockComment()
-			l.afterArrow = commentKeepsArrow
-		case c == '(' && l.cast():
-		case strings.HasPrefix(src[start:], "<<<") && l.heredoc():
-		case strings.HasPrefix(src[start:], "<>"):
-			l.emit(token.IsNotEqual, start+2)
-		case c == '&' && !strings.HasPrefix(src[start:], "&&") && !strings.HasPrefix(src[start:], "&="):
-			l.emit(l.ampersand(), start+1)
-		case c == '{':
+			continue
+		case '/':
+			if strings.HasPrefix(src[start:], "//") {
+				l.emit(token.Comment, l.lineCommentEnd(start))
+				l.afterArrow = commentKeepsArrow
+				continue
+			}
+			if strings.HasPrefix(src[start:], "/*") {
+				l.blockComment()
+				l.afterArrow = commentKeepsArrow
+				continue
+			}
+		case '(':
+			if l.cast() {
+				continue
+			}
+		case '<':
+			if strings.HasPrefix(src[start:], "<<<") && l.heredoc() {
+				continue
+			}
+			if strings.HasPrefix(src[start:], "<>") {
+				l.emit(token.IsNotEqual, start+2)
+				continue
+			}
+		case '&':
+			if !strings.HasPrefix(src[start:], "&&") && !strings.HasPrefix(src[start:], "&=") {
+				l.emit(l.ampersand(), start+1)
+				continue
+			}
+		case '{':
 			depth++
 			l.emit(token.LeftBrace, start+1)
-		case c == '}':
+			continue
+		case '}':
 			l.emit(token.RightBrace, start+1)
 			if insideBraces && depth == 0 {
 				return
 			}
 			depth--
-		default:
-			kind, n := token.Punctuator(src[start:], l.version)
-			if n == 0 {
-				kind, n = token.BadCharacter, 1
-			}
-			l.emit(kind, start+n)
-			l.afterArrow = kind == token.ObjectOperator || kind == token.NullsafeObjectOperator
+			continue
 		}
+		kind, n := token.Punctuator(src[start:], l.version)
+		if n == 0 {
+			kind, n = token.BadCharacter, 1
+		}
+		l.emit(kind, start+n)
+		l.afterArrow = kind == token.ObjectOperator || kind == token.NullsafeObjectOperator
 	}
 }
 
