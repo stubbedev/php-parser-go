@@ -3,19 +3,20 @@ package main
 import (
 	"bytes"
 	"os"
+	"path/filepath"
 	"testing"
 )
 
 func TestNodesAreGeneratedFromTheSchema(t *testing.T) {
-	want, err := Generate("schema.go")
+	want, err := Generate(schemaFile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := os.ReadFile("../nodes_generated.go")
+	got, err := os.ReadFile(filepath.Join(parentDir, outputPath))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(got, want) {
-		t.Error("nodes_generated.go is out of date: run go generate ./ast")
+		t.Error(errOutOfDate)
 	}
 }
