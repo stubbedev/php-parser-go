@@ -458,7 +458,7 @@ func (Name) wrap(n node) Name { return Name{node: n} }
 
 func (Name) is(k Kind) bool { return k == KindName }
 
-func (n Name) Token() token.Kind { return n.rec().token }
+func (n Name) Token() token.Kind { return n.token() }
 
 type NameData struct {
 	Span  Span
@@ -495,7 +495,7 @@ func (Modifier) wrap(n node) Modifier { return Modifier{node: n} }
 
 func (Modifier) is(k Kind) bool { return k == KindModifier }
 
-func (n Modifier) Token() token.Kind { return n.rec().token }
+func (n Modifier) Token() token.Kind { return n.token() }
 
 type ModifierData struct {
 	Span  Span
@@ -794,7 +794,7 @@ func (n Literal) Expr() Expr { return Expr{node: n.node} }
 
 func (n Literal) Parenthesized() bool { return n.flag(parenthesizedBit) }
 
-func (n Literal) Token() token.Kind { return n.rec().token }
+func (n Literal) Token() token.Kind { return n.token() }
 
 type LiteralData struct {
 	Span  Span
@@ -818,7 +818,7 @@ func (n InterpolatedString) Expr() Expr { return Expr{node: n.node} }
 
 func (n InterpolatedString) Parenthesized() bool { return n.flag(parenthesizedBit) }
 
-func (n InterpolatedString) Token() token.Kind { return n.rec().token }
+func (n InterpolatedString) Token() token.Kind { return n.token() }
 
 func (n InterpolatedString) Parts() Nodes[Expr] { return Nodes[Expr]{n.f, n.inline()} }
 
@@ -866,7 +866,7 @@ func (n MagicConst) Expr() Expr { return Expr{node: n.node} }
 
 func (n MagicConst) Parenthesized() bool { return n.flag(parenthesizedBit) }
 
-func (n MagicConst) Token() token.Kind { return n.rec().token }
+func (n MagicConst) Token() token.Kind { return n.token() }
 
 type MagicConstData struct {
 	Span  Span
@@ -1002,7 +1002,7 @@ func (n Binary) Expr() Expr { return Expr{node: n.node} }
 
 func (n Binary) Parenthesized() bool { return n.flag(parenthesizedBit) }
 
-func (n Binary) Op() token.Kind { return n.rec().token }
+func (n Binary) Op() token.Kind { return n.token() }
 
 func (n Binary) Left() Expr { return Expr{node: n.at(n.word(0))} }
 
@@ -1032,7 +1032,7 @@ func (n Unary) Expr() Expr { return Expr{node: n.node} }
 
 func (n Unary) Parenthesized() bool { return n.flag(parenthesizedBit) }
 
-func (n Unary) Op() token.Kind { return n.rec().token }
+func (n Unary) Op() token.Kind { return n.token() }
 
 func (n Unary) Operand() Expr { return Expr{node: n.at(n.inline())} }
 
@@ -1059,7 +1059,7 @@ func (n Postfix) Expr() Expr { return Expr{node: n.node} }
 
 func (n Postfix) Parenthesized() bool { return n.flag(parenthesizedBit) }
 
-func (n Postfix) Op() token.Kind { return n.rec().token }
+func (n Postfix) Op() token.Kind { return n.token() }
 
 func (n Postfix) Operand() Expr { return Expr{node: n.at(n.inline())} }
 
@@ -1086,7 +1086,7 @@ func (n Assign) Expr() Expr { return Expr{node: n.node} }
 
 func (n Assign) Parenthesized() bool { return n.flag(parenthesizedBit) }
 
-func (n Assign) Op() token.Kind { return n.rec().token }
+func (n Assign) Op() token.Kind { return n.token() }
 
 func (n Assign) ByRef() bool { return n.flag(0) }
 
@@ -1149,7 +1149,7 @@ func (n Cast) Expr() Expr { return Expr{node: n.node} }
 
 func (n Cast) Parenthesized() bool { return n.flag(parenthesizedBit) }
 
-func (n Cast) Token() token.Kind { return n.rec().token }
+func (n Cast) Token() token.Kind { return n.token() }
 
 func (n Cast) Operand() Expr { return Expr{node: n.at(n.inline())} }
 
@@ -1251,7 +1251,7 @@ func (n Include) Expr() Expr { return Expr{node: n.node} }
 
 func (n Include) Parenthesized() bool { return n.flag(parenthesizedBit) }
 
-func (n Include) Token() token.Kind { return n.rec().token }
+func (n Include) Token() token.Kind { return n.token() }
 
 func (n Include) Operand() Expr { return Expr{node: n.at(n.inline())} }
 
@@ -2553,7 +2553,7 @@ func (UseItem) wrap(n node) UseItem { return UseItem{node: n} }
 
 func (UseItem) is(k Kind) bool { return k == KindUseItem }
 
-func (n UseItem) Token() token.Kind { return n.rec().token }
+func (n UseItem) Token() token.Kind { return n.token() }
 
 func (n UseItem) Name() Name { return Name{node: n.at(n.word(0))} }
 
@@ -2581,7 +2581,7 @@ func (Use) is(k Kind) bool { return k == KindUse }
 
 func (n Use) Stmt() Stmt { return Stmt{node: n.node} }
 
-func (n Use) Token() token.Kind { return n.rec().token }
+func (n Use) Token() token.Kind { return n.token() }
 
 func (n Use) Prefix() Name { return Name{node: n.at(n.word(0))} }
 

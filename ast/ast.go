@@ -2,12 +2,13 @@ package ast
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
 	"iter"
+	"runtime"
 	"slices"
+	"unsafe"
 
-	"github.com/stubbedev/memory-go/vector"
+	memory "github.com/stubbedev/memory-go"
 
 	"github.com/stubbedev/php-parser-go/internal/offheap"
 	"github.com/stubbedev/php-parser-go/token"
@@ -61,46 +62,68 @@ type record struct {
 	flags uint8
 }
 
-var nilRecord record
-
 type node struct {
 	f  *File
 	id NodeID
 }
 
+var nilRecord record
+
 func (n node) rec() *record {
 	if n.id == 0 {
 		return &nilRecord
 	}
-	return &n.f.nodes[n.id]
+	return n.f.record(n.id)
 }
 
 func (n node) ID() NodeID { return n.id }
 
 func (n node) IsNil() bool { return n.id == 0 }
 
-func (n node) Kind() Kind { return n.rec().kind }
+func (n node) Kind() Kind {
+	k := n.rec().kind
+	runtime.KeepAlive(n.f)
+	return k
+}
 
-func (n node) Span() Span { return n.rec().span }
+func (n node) Span() Span {
+	s := n.rec().span
+	runtime.KeepAlive(n.f)
+	return s
+}
 
 func (n node) Node() Node { return Node{node: n} }
 
 func (n node) base() node { return n }
 
-func (n node) inline() uint32 { return n.rec().data }
+func (n node) inline() uint32 {
+	d := n.rec().data
+	runtime.KeepAlive(n.f)
+	return d
+}
+
+func (n node) token() token.Kind {
+	t := n.rec().token
+	runtime.KeepAlive(n.f)
+	return t
+}
 
 func (n node) word(i uint32) uint32 {
 	if n.id == 0 {
 		return 0
 	}
-	return n.f.extra[n.f.nodes[n.id].data+i]
+	return n.f.word(n.inline() + i)
 }
 
 func (n node) setWord(i, w uint32) { n.f.extra[n.rec().data+i] = w }
 
 func (n node) at(w uint32) node { return node{n.f, NodeID(w)} }
 
-func (n node) flag(bit uint8) bool { return n.rec().flags&(1<<bit) != 0 }
+func (n node) flag(bit uint8) bool {
+	set := n.rec().flags&(1<<bit) != 0
+	runtime.KeepAlive(n.f)
+	return set
+}
 
 func bit(set bool, i uint8) uint8 {
 	if set {
@@ -146,7 +169,7 @@ func (l Nodes[T]) Len() int {
 	if l.f == nil {
 		return 0
 	}
-	return int(l.f.extra[l.off])
+	return int(l.f.word(l.off))
 }
 
 func (l Nodes[T]) At(i int) T {
@@ -154,7 +177,7 @@ func (l Nodes[T]) At(i int) T {
 		panic(fmt.Sprintf("ast: list index %d out of range [0,%d)", i, l.Len()))
 	}
 	var t T
-	return t.wrap(node{l.f, NodeID(l.f.extra[int(l.off)+1+i])})
+	return t.wrap(node{l.f, NodeID(l.f.word(l.off + 1 + uint32(i)))})
 }
 
 func (l Nodes[T]) All() iter.Seq2[int, T] {
@@ -176,61 +199,103 @@ type File struct {
 	extra    []uint32
 	docs     []DocComment
 	root     NodeID
-	storage  *storage
+	mem      memory.Slice[uint32]
+	cleanup  runtime.Cleanup
 }
 
-type storage struct {
-	nodes *vector.Vector[record]
-	extra *vector.Vector[uint32]
-	docs  *vector.Vector[DocComment]
-}
+const (
+	recordWords = int(unsafe.Sizeof(record{}) / unsafe.Sizeof(uint32(0)))
+	docWords    = int(unsafe.Sizeof(DocComment{}) / unsafe.Sizeof(uint32(0)))
+)
 
-func newStorage(nodeHint int) (*storage, error) {
-	var s storage
-	var errNodes, errExtra, errDocs error
-	s.nodes, errNodes = vector.New[record](&offheap.Allocator, nodeHint+1)
-	s.extra, errExtra = vector.New[uint32](&offheap.Allocator, nodeHint+1)
-	s.docs, errDocs = vector.New[DocComment](&offheap.Allocator, 0)
-	if err := errors.Join(errNodes, errExtra, errDocs); err != nil {
-		return nil, fmt.Errorf("allocating a syntax tree for %d nodes: %w", nodeHint, errors.Join(err, s.free()))
+//nolint:gosec // The records, node data and doc comments share one 4-byte aligned block, so a tree is a single allocation.
+func (f *File) adopt(nodes []record, extra []uint32, docs []DocComment) error {
+	mem, err := memory.MakeSliceUninit[uint32](&offheap.Allocator, len(nodes)*recordWords+len(extra)+len(docs)*docWords)
+	if err != nil {
+		return fmt.Errorf("allocating a syntax tree of %d nodes: %w", len(nodes), err)
 	}
-	return &s, nil
+	words := mem.Elems()
+	f.nodes = unsafe.Slice((*record)(unsafe.Pointer(unsafe.SliceData(words))), len(nodes))
+	words = words[len(nodes)*recordWords:]
+	f.extra = words[:len(extra):len(extra)]
+	words = words[len(extra):]
+	f.docs = unsafe.Slice((*DocComment)(unsafe.Pointer(unsafe.SliceData(words))), len(docs))
+	copy(f.nodes, nodes)
+	copy(f.extra, extra)
+	copy(f.docs, docs)
+	f.mem = mem
+	f.cleanup = runtime.AddCleanup(f, freeUnreachable, mem)
+	return nil
 }
 
-func (s *storage) free() error {
-	return errors.Join(freeVector(s.nodes), freeVector(s.extra), freeVector(s.docs))
-}
-
-func freeVector[T any](v *vector.Vector[T]) error {
-	if v == nil {
-		return nil
+func freeTree(mem memory.Slice[uint32]) error {
+	if err := memory.FreeSlice(&offheap.Allocator, mem); err != nil {
+		return fmt.Errorf("freeing the syntax tree: %w", err)
 	}
-	return v.Free()
+	return nil
+}
+
+func freeUnreachable(mem memory.Slice[uint32]) {
+	if err := freeTree(mem); err != nil {
+		panic(err)
+	}
+}
+
+const closedMessage = "ast: syntax tree used after Close"
+
+func (f *File) checkOpen() {
+	if f.nodes == nil {
+		panic(closedMessage)
+	}
+}
+
+func (f *File) record(id NodeID) *record {
+	f.checkOpen()
+	return &f.nodes[id]
+}
+
+func (f *File) word(i uint32) uint32 {
+	f.checkOpen()
+	w := f.extra[i]
+	runtime.KeepAlive(f)
+	return w
 }
 
 func (f *File) Program() Program { return Program{node: node{f, f.root}} }
 
 func (f *File) Node(id NodeID) Node {
+	f.checkOpen()
 	if int(id) >= len(f.nodes) {
 		panic(fmt.Sprintf("ast: node %d out of range [0,%d)", id, len(f.nodes)))
 	}
 	return Node{node: node{f, id}}
 }
 
-func (f *File) Docs() []DocComment { return f.docs }
+func (f *File) Docs() iter.Seq[DocComment] {
+	return func(yield func(DocComment) bool) {
+		f.checkOpen()
+		for i := range len(f.docs) {
+			f.checkOpen()
+			d := f.docs[i]
+			runtime.KeepAlive(f)
+			if !yield(d) {
+				return
+			}
+		}
+	}
+}
 
-// Close frees the memory of the tree. Every node, list and slice taken from
-// it is invalid afterwards. Closing twice does nothing.
+// Close frees the memory of the tree now rather than when the File becomes
+// unreachable. Using any node or list of the tree afterwards panics. Closing
+// twice does nothing.
 func (f *File) Close() error {
-	if f.storage == nil {
+	if f.nodes == nil {
 		return nil
 	}
-	err := f.storage.free()
-	f.nodes, f.extra, f.docs, f.storage = nil, nil, nil, nil
-	if err != nil {
-		return fmt.Errorf("freeing the syntax tree: %w", err)
-	}
-	return nil
+	f.cleanup.Stop()
+	mem := f.mem
+	f.nodes, f.extra, f.docs, f.mem = nil, nil, nil, memory.Slice[uint32]{}
+	return freeTree(mem)
 }
 
 type DocComment struct {
@@ -239,7 +304,9 @@ type DocComment struct {
 }
 
 func (f *File) DocBefore(off uint32) (Span, bool) {
+	f.checkOpen()
 	d, ok := LastDoc(f.docs, off)
+	runtime.KeepAlive(f)
 	if !ok || d.Next != off {
 		return Span{}, false
 	}

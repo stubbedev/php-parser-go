@@ -2,10 +2,16 @@ package ast_test
 
 import (
 	"os"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stubbedev/php-parser-go/ast"
+	"github.com/stubbedev/php-parser-go/internal/offheap"
+	"github.com/stubbedev/php-parser-go/internal/treetest"
+	"github.com/stubbedev/php-parser-go/parser"
 	"github.com/stubbedev/php-parser-go/token"
 )
 
@@ -80,5 +86,80 @@ func TestDocBeforeFindsTheCommentOfTheNextToken(t *testing.T) {
 	}
 	if got := text(len(src)); got != "/** trailing */" {
 		t.Errorf("DocBefore(end) = %q, want the trailing doc comment", got)
+	}
+}
+
+func TestATreeUsedAfterCloseStopsWithAPanic(t *testing.T) {
+	src := "<?php\n/** doc */\nf($a, $b);"
+	file, err := parser.Parse(src, token.Latest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	program := file.Program()
+	call := treetest.As[ast.ExprStmt](t, program.Stmts().At(0)).Expr()
+	args := treetest.As[ast.Call](t, call).Args().Args()
+	docs := file.Docs()
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatalf("closing twice: %v", err)
+	}
+	for name, use := range map[string]func(){
+		"kind":      func() { call.Kind() },
+		"span":      func() { call.Span() },
+		"child":     func() { program.Stmts() },
+		"list size": func() { args.Len() },
+		"list item": func() { args.At(0) },
+		"walk":      func() { ast.Walk(program, func(ast.Node) bool { return true }) },
+		"node":      func() { file.Node(call.ID()) },
+		"docs":      func() { _ = slices.Collect(docs) },
+		"doc":       func() { file.DocBefore(0) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			defer func() {
+				if r := recover(); r != "ast: syntax tree used after Close" {
+					t.Errorf("got %v", r)
+				}
+			}()
+			use()
+		})
+	}
+	if (ast.Expr{}).Span() != (ast.Span{}) {
+		t.Error("a nil view needs no tree")
+	}
+}
+
+func TestTreesFromOneBuilderStayApart(t *testing.T) {
+	b := ast.NewBuilder()
+	build := func(span ast.Span) *ast.File {
+		nop := b.AddNop(ast.NopData{Span: span}).Stmt()
+		file, err := b.Finish(b.AddProgram(ast.ProgramData{Span: span, Stmts: ast.NodesOf(b, []ast.Stmt{nop})}))
+		return treetest.Keep(t, file, err)
+	}
+	first := build(ast.Span{Start: 1, End: 2})
+	second := build(ast.Span{Start: 3, End: 4})
+	if err := second.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if got := first.Program().Stmts().At(0).Span(); got != (ast.Span{Start: 1, End: 2}) {
+		t.Errorf("the first tree changed when the builder made the next: %v", got)
+	}
+}
+
+func TestUnreachableTreesAreFreed(t *testing.T) {
+	before := offheap.Allocator.Stats().Live
+	for range 100 {
+		if _, err := parser.Parse("<?php echo 1;", token.Latest); err != nil {
+			t.Fatal(err)
+		}
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for offheap.Allocator.Stats().Live > before {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d allocations are still live, %d were before", offheap.Allocator.Stats().Live, before)
+		}
+		runtime.GC()
+		time.Sleep(time.Millisecond)
 	}
 }

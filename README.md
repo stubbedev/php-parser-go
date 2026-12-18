@@ -31,9 +31,10 @@ Positions are byte offsets into the source (`ast.Span{Start, End}`), so
 
 A tree is stored flat, outside the Go heap, with
 [memory-go](https://github.com/stubbedev/memory-go): each node is a 16-byte
-record and its children are 4-byte IDs, so a tree is a few allocations that
-the garbage collector never scans, however many trees a program keeps.
-`File.Close` frees one; every node taken from it is invalid afterwards.
+record and its children are 4-byte IDs, so a tree is one allocation that the
+garbage collector never scans, however many trees a program keeps. A tree is
+freed once neither its `File` nor any node taken from it is reachable;
+`File.Close` frees it at once, and using one of its nodes after that panics.
 
 Nodes are read through views, 16-byte values such as `ast.Call` or
 `ast.Expr`, with an accessor per field (`call.Callee()`, `call.Args()`).

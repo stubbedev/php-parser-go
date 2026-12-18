@@ -301,7 +301,7 @@ func writeKind(b *bytes.Buffer, k nodeKind) {
 		case fieldFlag:
 			fmt.Fprintf(b, "func (n %s) %s() bool { return n.flag(%d) }\n\n", k.name, f.name, f.bit)
 		case fieldToken:
-			fmt.Fprintf(b, "func (n %s) %s() token.Kind { return n.rec().token }\n\n", k.name, f.name)
+			fmt.Fprintf(b, "func (n %s) %s() token.Kind { return n.token() }\n\n", k.name, f.name)
 		case fieldSpan:
 			fmt.Fprintf(b, "func (n %s) %s() Span { return Span{%s, %s} }\n\n", k.name, f.name, k.wordExpr(f, 0), k.wordExpr(f, 1))
 		}

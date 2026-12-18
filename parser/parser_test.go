@@ -1060,13 +1060,13 @@ func TestDocBeforeIsTheDocCommentRightBeforeAToken(t *testing.T) {
 	if _, ok := file.DocBefore(first.Span().Start + 1); ok {
 		t.Error("an offset that isn't a token's start has no doc")
 	}
-	docs := file.Docs()
+	docs := slices.Collect(file.Docs())
 	if last := docs[len(docs)-1]; last.Doc.Text(src) != "/** trailing */" || last.Next != uint32(len(src)) {
 		t.Errorf("a doc comment at the end is kept, before the end: %q at %d", last.Doc.Text(src), last.Next)
 	}
 	src = "<?php /** @var A $a */ /** @var B $b */ echo 1;"
 	file = mustParse(t, src, token.Latest)
-	if docs := file.Docs(); len(docs) != 2 || docs[0].Next != docs[1].Next {
+	if docs := slices.Collect(file.Docs()); len(docs) != 2 || docs[0].Next != docs[1].Next {
 		t.Fatalf("both doc comments are kept before the same token: %v", docs)
 	}
 	if doc, ok := file.DocBefore(stmt(file, 0).Span().Start); !ok || doc.Text(src) != "/** @var B $b */" {
@@ -1092,10 +1092,7 @@ func TestDeepNestingIsAnErrorNotACrash(t *testing.T) {
 }
 
 func TestAPanicKeepsThePartialFileAndReportsIt(t *testing.T) {
-	b, err := ast.NewBuilder(0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	b := ast.NewBuilder()
 	p := &parser{src: "<?php", b: b}
 	p.guard(func() {
 		p.stmts = append(p.stmts, b.AddNop(ast.NopData{}).Stmt())

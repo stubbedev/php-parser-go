@@ -2,10 +2,11 @@ package parser
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
 
 	memory "github.com/stubbedev/memory-go"
 
@@ -50,23 +51,72 @@ func ParseCode(src string, version token.Version) (*ast.File, error) {
 	return parse(src, version, lexer.AppendLexCode)
 }
 
-func parse(src string, version token.Version, lex lexFunc) (file *ast.File, err error) {
-	buf, err := memory.MakeSliceUninit[lexer.Token](&offheap.Allocator, len(src)+tokenSlack)
-	if err != nil {
-		return nil, fmt.Errorf("allocating tokens for %d bytes of PHP: %w", len(src), err)
+type workspace struct {
+	b      *ast.Builder
+	tokens *tokenBuffer
+	stmts  []ast.Stmt
+}
+
+type tokenBuffer struct {
+	mem memory.Slice[lexer.Token]
+}
+
+var workspaces sync.Pool
+
+func takeWorkspace() *workspace {
+	if w, ok := workspaces.Get().(*workspace); ok {
+		return w
 	}
-	defer func() {
-		if freeErr := memory.FreeSlice(&offheap.Allocator, buf); freeErr != nil {
-			err = errors.Join(err, fmt.Errorf("freeing the tokens: %w", freeErr))
-		}
-	}()
-	all := lex(buf.Elems()[:0], src, version)
-	b, err := ast.NewBuilder(len(all))
+	w := &workspace{b: ast.NewBuilder(), tokens: &tokenBuffer{}}
+	runtime.AddCleanup(w, freeUnusedTokens, w.tokens)
+	return w
+}
+
+func (w *workspace) release(stmts []ast.Stmt) {
+	clear(stmts)
+	w.stmts = stmts[:0]
+	workspaces.Put(w)
+}
+
+func (t *tokenBuffer) free() error {
+	if err := memory.FreeSlice(&offheap.Allocator, t.mem); err != nil {
+		return fmt.Errorf("freeing the tokens: %w", err)
+	}
+	t.mem = memory.Slice[lexer.Token]{}
+	return nil
+}
+
+func freeUnusedTokens(t *tokenBuffer) {
+	if err := t.free(); err != nil {
+		panic(err)
+	}
+}
+
+func (t *tokenBuffer) room(n int) ([]lexer.Token, error) {
+	if t.mem.Len() >= n {
+		return t.mem.Elems()[:0], nil
+	}
+	if err := t.free(); err != nil {
+		return nil, err
+	}
+	mem, err := memory.MakeSliceUninit[lexer.Token](&offheap.Allocator, n)
+	if err != nil {
+		return nil, fmt.Errorf("allocating %d tokens: %w", n, err)
+	}
+	t.mem = mem
+	return mem.Elems()[:0], nil
+}
+
+func parse(src string, version token.Version, lex lexFunc) (*ast.File, error) {
+	w := takeWorkspace()
+	buf, err := w.tokens.room(len(src) + tokenSlack)
 	if err != nil {
 		return nil, fmt.Errorf("parsing %d bytes of PHP: %w", len(src), err)
 	}
+	b := w.b
+	all := lex(buf, src, version)
 	all, shebang := skipShebang(src, all)
-	p := &parser{src: src, version: version, b: b, toks: all[:0]}
+	p := &parser{src: src, version: version, b: b, toks: all[:0], stmts: w.stmts}
 	pending := 0
 	for _, tok := range all {
 		switch tok.Kind {
@@ -85,7 +135,8 @@ func parse(src string, version token.Version, lex lexFunc) (file *ast.File, err 
 	p.guard(p.file)
 	slices.SortStableFunc(p.errors, func(a, b ast.Error) int { return cmp.Compare(a.Start, b.Start) })
 	root := b.AddProgram(ast.ProgramData{Span: ast.Span{End: uint32(len(src))}, Stmts: ast.NodesOf(b, p.stmts)})
-	file, err = b.Finish(root)
+	file, err := b.Finish(root)
+	w.release(p.stmts)
 	if err != nil {
 		return nil, fmt.Errorf("parsing %d bytes of PHP: %w", len(src), err)
 	}
