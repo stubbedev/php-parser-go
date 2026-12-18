@@ -138,14 +138,6 @@ func TestStringArg(t *testing.T) {
 	}
 }
 
-func TestLastSegment(t *testing.T) {
-	for name, want := range map[string]string{`A\B\Lang`: "Lang", "Lang": "Lang", "": ""} {
-		if got := ast.LastSegment(name); got != want {
-			t.Errorf("ast.LastSegment(%q) = %q", name, got)
-		}
-	}
-}
-
 func TestStringValueOfACallArgument(t *testing.T) {
 	_, src, _ := cursorTree(t, "f('a', 1|);")
 	arg, _ := callArgAt(t, "f('a', 1|);")

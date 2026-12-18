@@ -152,10 +152,6 @@ func (a CallArg) ReceiverCall() (function, firstArg string, ok bool) {
 	return function, firstArg, ok && function != ""
 }
 
-func LastSegment(name string) string {
-	return name[strings.LastIndexByte(name, '\\')+1:]
-}
-
 func CallAt(tree *File, off uint32) (Expr, ArgList) {
 	return cursor{off: off}.call(tree.Program().Node())
 }
@@ -266,7 +262,7 @@ func className(src string, e Expr) string {
 	if !ok {
 		return ""
 	}
-	return strings.TrimPrefix(name.Name().Span().Text(src), `\`)
+	return strings.TrimPrefix(name.Name().Span().Text(src), string(token.CharBackslash))
 }
 
 func MethodName(src string, call Expr) string {
@@ -345,8 +341,8 @@ func (cur cursor) classify(e Expr) (value ArgValue, partial, text, quote string,
 				return 0, "", "", "", false
 			}
 		}
-		closed := span.End-span.Start > 1 && cur.src[span.End-1] == '"'
-		return ArgString, cur.src[span.Start+1 : cur.off], cur.stringText(span, closed), `"`, true
+		closed := span.End-span.Start > 1 && cur.src[span.End-1] == token.CharDoubleQuote
+		return ArgString, cur.src[span.Start+1 : cur.off], cur.stringText(span, closed), string(token.CharDoubleQuote), true
 	case KindConstFetch:
 		return ArgName, cur.src[span.Start:cur.off], span.Text(cur.src), "", true
 	}

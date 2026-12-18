@@ -26,14 +26,14 @@ const (
 )
 
 func ParseVersion(s string) (Version, error) {
-	parts := strings.SplitN(s, ".", 3)
+	parts := strings.SplitN(s, versionSeparator, 3)
 	if len(parts) < 2 {
-		return 0, fmt.Errorf("PHP version %q: want major.minor", s)
+		return 0, fmt.Errorf(errVersionFormat, s)
 	}
 	major, errMajor := strconv.ParseUint(parts[0], 10, 8)
 	minor, errMinor := strconv.ParseUint(parts[1], 10, 8)
 	if err := errors.Join(errMajor, errMinor); err != nil {
-		return 0, fmt.Errorf("PHP version %q: want major.minor: %w", s, err)
+		return 0, fmt.Errorf(errVersionNumber, s, err)
 	}
 	switch {
 	case major < 8:
@@ -44,11 +44,19 @@ func ParseVersion(s string) (Version, error) {
 	return PHP80 + Version(minor), nil
 }
 
+const (
+	versionSeparator   = "."
+	errVersionFormat   = "PHP version %q: want major.minor"
+	errVersionNumber   = errVersionFormat + ": %w"
+	msgKeywordOverflow = "token: %d keywords overflow the keyword table"
+)
+
 func (v Version) String() string {
+	major, minor := 8, int(v-PHP80)
 	if v == PHP74 {
-		return "7.4"
+		major, minor = 7, 4
 	}
-	return "8." + strconv.Itoa(int(v-PHP80))
+	return strconv.Itoa(major) + versionSeparator + strconv.Itoa(minor)
 }
 
 type Kind uint16
@@ -251,11 +259,16 @@ type spec struct {
 	text string
 }
 
+func charSpec(c byte) spec {
+	text := string(rune(c))
+	return spec{text, text}
+}
+
 var specs = [kindCount]spec{
 	Invalid:               {"T_INVALID", ""},
 	InlineHTML:            {"T_INLINE_HTML", ""},
 	OpenTag:               {"T_OPEN_TAG", ""},
-	OpenTagWithEcho:       {"T_OPEN_TAG_WITH_ECHO", "<?="},
+	OpenTagWithEcho:       {"T_OPEN_TAG_WITH_ECHO", TextOpenTagWithEcho},
 	CloseTag:              {"T_CLOSE_TAG", ""},
 	Whitespace:            {"T_WHITESPACE", ""},
 	Comment:               {"T_COMMENT", ""},
@@ -274,7 +287,7 @@ var specs = [kindCount]spec{
 	NumString:             {"T_NUM_STRING", ""},
 	StartHeredoc:          {"T_START_HEREDOC", ""},
 	EndHeredoc:            {"T_END_HEREDOC", ""},
-	DollarOpenCurlyBraces: {"T_DOLLAR_OPEN_CURLY_BRACES", "${"},
+	DollarOpenCurlyBraces: {"T_DOLLAR_OPEN_CURLY_BRACES", TextDollarOpenCurlyBraces},
 	CurlyOpen:             {"T_CURLY_OPEN", ""},
 
 	Abstract:     {"T_ABSTRACT", "abstract"},
@@ -314,7 +327,7 @@ var specs = [kindCount]spec{
 	Function:     {"T_FUNCTION", "function"},
 	Global:       {"T_GLOBAL", "global"},
 	Goto:         {"T_GOTO", "goto"},
-	HaltCompiler: {"T_HALT_COMPILER", "__halt_compiler"},
+	HaltCompiler: {"T_HALT_COMPILER", TextHaltCompiler},
 	If:           {"T_IF", "if"},
 	Implements:   {"T_IMPLEMENTS", "implements"},
 	Include:      {"T_INCLUDE", "include"},
@@ -371,14 +384,14 @@ var specs = [kindCount]spec{
 	UnsetCast:  {"T_UNSET_CAST", ""},
 	VoidCast:   {"T_VOID_CAST", ""},
 
-	Attribute:                         {"T_ATTRIBUTE", "#["},
+	Attribute:                         {"T_ATTRIBUTE", TextAttribute},
 	PlusEqual:                         {"T_PLUS_EQUAL", "+="},
 	MinusEqual:                        {"T_MINUS_EQUAL", "-="},
 	MulEqual:                          {"T_MUL_EQUAL", "*="},
 	DivEqual:                          {"T_DIV_EQUAL", "/="},
 	ConcatEqual:                       {"T_CONCAT_EQUAL", ".="},
 	ModEqual:                          {"T_MOD_EQUAL", "%="},
-	AndEqual:                          {"T_AND_EQUAL", "&="},
+	AndEqual:                          {"T_AND_EQUAL", TextAndEqual},
 	OrEqual:                           {"T_OR_EQUAL", "|="},
 	XorEqual:                          {"T_XOR_EQUAL", "^="},
 	ShiftLeftEqual:                    {"T_SL_EQUAL", "<<="},
@@ -386,7 +399,7 @@ var specs = [kindCount]spec{
 	CoalesceEqual:                     {"T_COALESCE_EQUAL", "??="},
 	PowEqual:                          {"T_POW_EQUAL", "**="},
 	BooleanOr:                         {"T_BOOLEAN_OR", "||"},
-	BooleanAnd:                        {"T_BOOLEAN_AND", "&&"},
+	BooleanAnd:                        {"T_BOOLEAN_AND", TextBooleanAnd},
 	IsEqual:                           {"T_IS_EQUAL", "=="},
 	IsNotEqual:                        {"T_IS_NOT_EQUAL", "!="},
 	IsIdentical:                       {"T_IS_IDENTICAL", "==="},
@@ -398,46 +411,46 @@ var specs = [kindCount]spec{
 	ShiftRight:                        {"T_SR", ">>"},
 	Increment:                         {"T_INC", "++"},
 	Decrement:                         {"T_DEC", "--"},
-	ObjectOperator:                    {"T_OBJECT_OPERATOR", "->"},
-	NullsafeObjectOperator:            {"T_NULLSAFE_OBJECT_OPERATOR", "?->"},
+	ObjectOperator:                    {"T_OBJECT_OPERATOR", TextObjectOperator},
+	NullsafeObjectOperator:            {"T_NULLSAFE_OBJECT_OPERATOR", TextNullsafeObjectOperator},
 	DoubleArrow:                       {"T_DOUBLE_ARROW", "=>"},
 	DoubleColon:                       {"T_DOUBLE_COLON", "::"},
-	NamespaceSeparator:                {"T_NS_SEPARATOR", "\\"},
-	Ellipsis:                          {"T_ELLIPSIS", "..."},
+	NamespaceSeparator:                {"T_NS_SEPARATOR", string(CharBackslash)},
+	Ellipsis:                          {"T_ELLIPSIS", TextEllipsis},
 	Coalesce:                          {"T_COALESCE", "??"},
 	Pow:                               {"T_POW", "**"},
 	Pipe:                              {"T_PIPE", "|>"},
 	AmpersandFollowedByVarOrVararg:    {"T_AMPERSAND_FOLLOWED_BY_VAR_OR_VARARG", ""},
 	AmpersandNotFollowedByVarOrVararg: {"T_AMPERSAND_NOT_FOLLOWED_BY_VAR_OR_VARARG", ""},
 
-	Semicolon:    {";", ";"},
-	Colon:        {":", ":"},
-	Comma:        {",", ","},
-	Dot:          {".", "."},
-	LeftBracket:  {"[", "["},
-	RightBracket: {"]", "]"},
-	LeftParen:    {"(", "("},
-	RightParen:   {")", ")"},
-	BitwiseOr:    {"|", "|"},
-	BitwiseXor:   {"^", "^"},
-	Plus:         {"+", "+"},
-	Minus:        {"-", "-"},
-	Slash:        {"/", "/"},
-	Asterisk:     {"*", "*"},
-	Equals:       {"=", "="},
-	Percent:      {"%", "%"},
-	Bang:         {"!", "!"},
-	Tilde:        {"~", "~"},
-	Dollar:       {"$", "$"},
-	LessThan:     {"<", "<"},
-	GreaterThan:  {">", ">"},
-	Question:     {"?", "?"},
-	At:           {"@", "@"},
-	LeftBrace:    {"{", "{"},
-	RightBrace:   {"}", "}"},
-	DoubleQuote:  {"\"", "\""},
-	Backtick:     {"`", "`"},
-	Ampersand:    {"&", "&"},
+	Semicolon:    charSpec(CharSemicolon),
+	Colon:        charSpec(CharColon),
+	Comma:        charSpec(CharComma),
+	Dot:          charSpec(CharDot),
+	LeftBracket:  charSpec(CharLeftBracket),
+	RightBracket: charSpec(CharRightBracket),
+	LeftParen:    charSpec(CharLeftParen),
+	RightParen:   charSpec(CharRightParen),
+	BitwiseOr:    charSpec(CharVerticalBar),
+	BitwiseXor:   charSpec(CharCaret),
+	Plus:         charSpec(CharPlus),
+	Minus:        charSpec(CharMinus),
+	Slash:        charSpec(CharSlash),
+	Asterisk:     charSpec(CharAsterisk),
+	Equals:       charSpec(CharEquals),
+	Percent:      charSpec(CharPercent),
+	Bang:         charSpec(CharBang),
+	Tilde:        charSpec(CharTilde),
+	Dollar:       charSpec(CharDollar),
+	LessThan:     charSpec(CharLessThan),
+	GreaterThan:  charSpec(CharGreaterThan),
+	Question:     charSpec(CharQuestion),
+	At:           charSpec(CharAt),
+	LeftBrace:    charSpec(CharLeftBrace),
+	RightBrace:   charSpec(CharRightBrace),
+	DoubleQuote:  charSpec(CharDoubleQuote),
+	Backtick:     charSpec(CharBacktick),
+	Ampersand:    charSpec(CharAmpersand),
 }
 
 func (k Kind) String() string {
@@ -487,7 +500,7 @@ func (k Kind) IsSemiReserved() bool {
 	return k == Identifier || k >= Abstract && k <= TraitConst
 }
 
-const LongestKeyword = len("__halt_compiler")
+const LongestKeyword = len(TextHaltCompiler)
 
 type keyword struct {
 	text string
@@ -503,11 +516,11 @@ type keywordTable struct {
 
 func keywordText(k Kind) (string, bool) {
 	text := specs[k].text
-	return text, text != "" && !strings.ContainsAny(text, "()")
+	return text, text != "" && !isModifierSet(text)
 }
 
 var keywords = func() (t keywordTable) {
-	t.entries = []keyword{{"die", Exit}}
+	t.entries = []keyword{{TextDie, Exit}}
 	for k := Abstract; k <= TraitConst; k++ {
 		if text, ok := keywordText(k); ok {
 			t.entries = append(t.entries, keyword{text, k})
@@ -517,7 +530,7 @@ var keywords = func() (t keywordTable) {
 		return cmp.Or(cmp.Compare(len(a.text), len(b.text)), cmp.Compare(a.text, b.text))
 	})
 	if len(t.entries) > math.MaxUint8 {
-		panic(fmt.Sprintf("token: %d keywords overflow the keyword table", len(t.entries)))
+		panic(fmt.Sprintf(msgKeywordOverflow, len(t.entries)))
 	}
 	for i, e := range t.entries {
 		b := &t.buckets[len(e.text)][e.text[0]]
@@ -584,10 +597,14 @@ func Punctuator(src string, v Version) (Kind, int) {
 	return Invalid, 0
 }
 
+func isModifierSet(text string) bool {
+	return strings.IndexByte(text, CharLeftParen) >= 0
+}
+
 var modifierSets = func() map[string]Kind {
 	m := map[string]Kind{}
 	for k := Abstract; k <= TraitConst; k++ {
-		if text := specs[k].text; strings.Contains(text, "(") {
+		if text := specs[k].text; isModifierSet(text) {
 			m[text] = k
 		}
 	}

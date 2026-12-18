@@ -174,7 +174,7 @@ func (l Nodes[T]) Len() int {
 
 func (l Nodes[T]) At(i int) T {
 	if i < 0 || i >= l.Len() {
-		panic(fmt.Sprintf("ast: list index %d out of range [0,%d)", i, l.Len()))
+		panic(fmt.Sprintf(msgListIndexOutOfRange, i, l.Len()))
 	}
 	var t T
 	return t.wrap(node{l.f, NodeID(l.f.word(l.off + 1 + uint32(i)))})
@@ -212,7 +212,7 @@ const (
 func (f *File) adopt(nodes []record, extra []uint32, docs []DocComment) error {
 	mem, err := memory.MakeSliceUninit[uint32](&offheap.Allocator, len(nodes)*recordWords+len(extra)+len(docs)*docWords)
 	if err != nil {
-		return fmt.Errorf("allocating a syntax tree of %d nodes: %w", len(nodes), err)
+		return fmt.Errorf(errAllocatingTree, len(nodes), err)
 	}
 	words := mem.Elems()
 	f.nodes = unsafe.Slice((*record)(unsafe.Pointer(unsafe.SliceData(words))), len(nodes))
@@ -230,7 +230,7 @@ func (f *File) adopt(nodes []record, extra []uint32, docs []DocComment) error {
 
 func freeTree(mem memory.Slice[uint32]) error {
 	if err := memory.FreeSlice(&offheap.Allocator, mem); err != nil {
-		return fmt.Errorf("freeing the syntax tree: %w", err)
+		return fmt.Errorf(errFreeingTree, err)
 	}
 	return nil
 }
@@ -241,11 +241,9 @@ func freeUnreachable(mem memory.Slice[uint32]) {
 	}
 }
 
-const closedMessage = "ast: syntax tree used after Close"
-
 func (f *File) checkOpen() {
 	if f.nodes == nil {
-		panic(closedMessage)
+		panic(ClosedMessage)
 	}
 }
 
@@ -266,7 +264,7 @@ func (f *File) Program() Program { return Program{node: node{f, f.root}} }
 func (f *File) Node(id NodeID) Node {
 	f.checkOpen()
 	if int(id) >= len(f.nodes) {
-		panic(fmt.Sprintf("ast: node %d out of range [0,%d)", id, len(f.nodes)))
+		panic(fmt.Sprintf(msgNodeOutOfRange, id, len(f.nodes)))
 	}
 	return Node{node: node{f, id}}
 }

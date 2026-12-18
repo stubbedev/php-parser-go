@@ -54,7 +54,7 @@ func (cur cursor) newSlot(n New) (NameSlot, bool, bool) {
 		return NameSlot{}, false, false
 	}
 	if IsMissing(n.Class()) {
-		if cur.off < n.Span().Start+uint32(len("new")) {
+		if cur.off < n.Span().Start+uint32(len(token.New.Text())) {
 			return NameSlot{}, false, false
 		}
 		return NameSlot{Kind: NameNew}, true, true
@@ -69,7 +69,7 @@ func (cur cursor) newSlot(n New) (NameSlot, bool, bool) {
 }
 
 func (cur cursor) useSlot(n Use) (NameSlot, bool, bool) {
-	if !cur.inStatement(n.Span(), len("use")) {
+	if !cur.inStatement(n.Span(), token.Use) {
 		return NameSlot{}, false, false
 	}
 	slot := NameSlot{Kind: NameUse}
@@ -78,7 +78,7 @@ func (cur cursor) useSlot(n Use) (NameSlot, bool, bool) {
 			slot.Partial = partial
 			return slot, true, true
 		}
-		slot.Partial = prefix.Span().Text(cur.src) + `\`
+		slot.Partial = prefix.Span().Text(cur.src) + string(token.CharBackslash)
 	}
 	for _, item := range n.Items().All() {
 		if item.Name().IsNil() {
@@ -93,7 +93,7 @@ func (cur cursor) useSlot(n Use) (NameSlot, bool, bool) {
 }
 
 func (cur cursor) traitUseSlot(n TraitUse) (NameSlot, bool, bool) {
-	if !cur.inStatement(n.Span(), len("use")) {
+	if !cur.inStatement(n.Span(), token.Use) {
 		return NameSlot{}, false, false
 	}
 	for _, name := range n.Traits().All() {
@@ -111,7 +111,7 @@ func (cur cursor) traitUseSlot(n TraitUse) (NameSlot, bool, bool) {
 }
 
 func (cur cursor) attributeSlot(g AttributeGroup) (NameSlot, bool, bool) {
-	if cur.off < g.Span().Start+uint32(len("#[")) || !cur.beforeCloser(g.Span(), ']') {
+	if cur.off < g.Span().Start+uint32(len(token.TextAttribute)) || !cur.beforeCloser(g.Span(), token.CharRightBracket) {
 		return NameSlot{}, false, false
 	}
 	slot := NameSlot{Kind: NameAttribute}
@@ -138,8 +138,8 @@ func (cur cursor) nameBefore(n Node) (string, bool) {
 	return cur.src[span.Start:cur.off], true
 }
 
-func (cur cursor) inStatement(span Span, keyword int) bool {
-	return cur.off > span.Start+uint32(keyword) && cur.beforeCloser(span, ';')
+func (cur cursor) inStatement(span Span, keyword token.Kind) bool {
+	return cur.off > span.Start+uint32(len(keyword.Text())) && cur.beforeCloser(span, token.CharSemicolon)
 }
 
 func (cur cursor) beforeCloser(span Span, closer byte) bool {

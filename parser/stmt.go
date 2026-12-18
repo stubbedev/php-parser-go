@@ -33,7 +33,7 @@ func (p *parser) endStatement() {
 	if p.accept(token.Semicolon) {
 		return
 	}
-	p.unexpected("expected ';'")
+	p.unexpected(expectedKind(token.Semicolon))
 	if p.onLaterLine() {
 		return
 	}
@@ -229,7 +229,7 @@ func (p *parser) attributedDecl(start uint32) ast.Stmt {
 	case token.Enum:
 		return p.enumDecl(start, doc, attrs)
 	case token.Const:
-		p.requires(token.PHP85, start, "attributes on constants")
+		p.requires(token.PHP85, start, featureAttributesOnConsts)
 		return p.constStmt(start, doc, attrs)
 	}
 	if !p.enter() {
@@ -300,7 +300,7 @@ func (p *parser) ifStmt() ast.Stmt {
 			p.next()
 			cond := p.parenthesized()
 			if p.peek() != token.Colon {
-				p.unexpected("expected ':'")
+				p.unexpected(expectedKind(token.Colon))
 			}
 			body := p.altBody(token.ElseIf, token.Else, token.EndIf)
 			elseIfs.Add(p.b.AddElseIf(ast.ElseIfData{Cond: cond, Body: body, Span: p.span(elseStart)}))
@@ -308,7 +308,7 @@ func (p *parser) ifStmt() ast.Stmt {
 		d.ElseIfs = elseIfs.Finish()
 		if p.accept(token.Else) {
 			if p.peek() != token.Colon {
-				p.unexpected("expected ':'")
+				p.unexpected(expectedKind(token.Colon))
 			}
 			d.Else = p.altBody(token.EndIf)
 		}
@@ -395,7 +395,7 @@ func (p *parser) forExprs(end token.Kind, voidLast bool) ast.Nodes[ast.Expr] {
 			continue
 		}
 		if void && !voidLast {
-			p.unexpected("expected ','")
+			p.unexpected(expectedKind(token.Comma))
 		}
 		break
 	}
@@ -449,7 +449,7 @@ func (p *parser) switchStmt() ast.Stmt {
 			c.Cond = p.expr()
 		}
 		if !p.accept(token.Colon) && !p.accept(token.Semicolon) {
-			p.unexpected("expected ':'")
+			p.unexpected(expectedKind(token.Colon))
 		}
 		c.Stmts = p.statements(isAlternativeEnd(token.Case, token.Default, token.EndSwitch))
 		c.Span = p.span(caseStart)
@@ -495,7 +495,7 @@ func (p *parser) catch() ast.Catch {
 		p.next()
 		d.Var = p.b.AddVariable(ast.VariableData{Span: p.span(varStart)})
 	} else {
-		p.requires(token.PHP80, start, "catching an exception without a variable")
+		p.requires(token.PHP80, start, featureCatchWithoutVariable)
 	}
 	p.expect(token.RightParen)
 	d.Body = p.block()

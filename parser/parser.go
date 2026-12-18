@@ -37,9 +37,8 @@ type parser struct {
 }
 
 const (
-	maxDepth            = 4096
-	internalErrorPrefix = "internal parser error: "
-	tokenSlack          = 2
+	maxDepth   = 4096
+	tokenSlack = 2
 )
 
 type lexFunc func(dst []lexer.Token, src string, version token.Version) []lexer.Token
@@ -81,7 +80,7 @@ func (w *workspace) release(stmts []ast.Stmt) {
 
 func (t *tokenBuffer) free() error {
 	if err := memory.FreeSlice(&offheap.Allocator, t.mem); err != nil {
-		return fmt.Errorf("freeing the tokens: %w", err)
+		return fmt.Errorf(errFreeingTokens, err)
 	}
 	t.mem = memory.Slice[lexer.Token]{}
 	return nil
@@ -102,7 +101,7 @@ func (t *tokenBuffer) room(n int) ([]lexer.Token, error) {
 	}
 	mem, err := memory.MakeSliceUninit[lexer.Token](&offheap.Allocator, n)
 	if err != nil {
-		return nil, fmt.Errorf("allocating %d tokens: %w", n, err)
+		return nil, fmt.Errorf(errAllocatingToken, n, err)
 	}
 	t.mem = mem
 	return mem.Elems()[:0], nil
@@ -112,7 +111,7 @@ func parse(src string, version token.Version, lex lexFunc) (*ast.File, error) {
 	w := takeWorkspace()
 	buf, err := w.tokens.room(len(src) + tokenSlack)
 	if err != nil {
-		return nil, fmt.Errorf("parsing %d bytes of PHP: %w", len(src), err)
+		return nil, fmt.Errorf(errParsing, len(src), err)
 	}
 	b := w.b
 	all := lex(buf, src, version)
@@ -139,7 +138,7 @@ func parse(src string, version token.Version, lex lexFunc) (*ast.File, error) {
 	file, err := b.Finish(root)
 	w.release(p.stmts)
 	if err != nil {
-		return nil, fmt.Errorf("parsing %d bytes of PHP: %w", len(src), err)
+		return nil, fmt.Errorf(errParsing, len(src), err)
 	}
 	file.Version, file.Shebang, file.Errors, file.Warnings = version, shebang, p.errors, p.warnings
 	return file, nil
@@ -154,12 +153,12 @@ func (p *parser) attachDocs(pending int, next uint32) int {
 }
 
 func skipShebang(src string, toks []lexer.Token) ([]lexer.Token, ast.Span) {
-	if len(toks) == 0 || toks[0].Kind != token.InlineHTML || !strings.HasPrefix(src, "#!") {
+	if len(toks) == 0 || toks[0].Kind != token.InlineHTML || !strings.HasPrefix(src, token.TextShebang) {
 		return toks, ast.Span{}
 	}
 	html := &toks[0]
 	end := html.End
-	if newline := strings.IndexByte(src[:end], '\n'); newline >= 0 {
+	if newline := strings.IndexByte(src[:end], token.CharNewline); newline >= 0 {
 		end = uint32(newline + 1)
 	}
 	if end == html.End {
@@ -173,7 +172,7 @@ func (p *parser) file() {
 	for k := p.peek(); k != eof; k = p.peek() {
 		start, before := p.start(), p.pos
 		if k == token.RightBrace {
-			p.unexpected("expected a statement")
+			p.unexpected(expected(descStatement))
 			p.next()
 			p.stmts = append(p.stmts, p.b.AddBadStmt(ast.BadStmtData{Span: p.span(start)}).Stmt())
 			continue
@@ -189,7 +188,7 @@ func (p *parser) guard(run func()) {
 	defer func() {
 		if r := recover(); r != nil {
 			at := p.start()
-			p.errors = append(p.errors, ast.Error{Start: at, End: at, Message: fmt.Sprintf("%s%v", internalErrorPrefix, r)})
+			p.errors = append(p.errors, ast.Error{Start: at, End: at, Message: fmt.Sprintf(msgInternalError, r)})
 		}
 	}()
 	run()
@@ -201,7 +200,7 @@ func (p *parser) enter() bool {
 		return true
 	}
 	t := p.tok()
-	p.unterminatedAt(ast.Span{Start: t.Start, End: t.End}, "nesting is too deep to parse")
+	p.unterminatedAt(ast.Span{Start: t.Start, End: t.End}, msgNestingTooDeep)
 	p.pos = len(p.toks)
 	return false
 }
@@ -210,15 +209,15 @@ func noStop(token.Kind) bool { return false }
 
 func (p *parser) unterminated(comment lexer.Token) {
 	text := comment.Text(p.src)
-	if !strings.HasPrefix(text, "/*") || len(text) >= 4 && strings.HasSuffix(text, "*/") {
+	if !strings.HasPrefix(text, token.TextBlockCommentStart) || len(text) >= len(token.TextBlockCommentStart)+len(token.TextBlockCommentEnd) && strings.HasSuffix(text, token.TextBlockCommentEnd) {
 		return
 	}
-	start := ast.Span{Start: comment.Start, End: comment.Start + 2}
+	start := ast.Span{Start: comment.Start, End: comment.Start + uint32(len(token.TextBlockCommentStart))}
 	if p.version < token.PHP80 {
-		p.warnings = append(p.warnings, ast.Error{Span: start, Message: "unterminated comment"})
+		p.warnings = append(p.warnings, ast.Error{Span: start, Message: msgUnterminatedComment})
 		return
 	}
-	p.unterminatedAt(start, "unterminated comment")
+	p.unterminatedAt(start, msgUnterminatedComment)
 }
 
 func (p *parser) unterminatedAt(span ast.Span, message string) {
@@ -302,7 +301,7 @@ func (p *parser) expect(k token.Kind) bool {
 	if p.accept(k) {
 		return true
 	}
-	p.unexpected("expected " + kindName(k))
+	p.unexpected(expectedKind(k))
 	return false
 }
 
@@ -317,27 +316,35 @@ func (p *parser) close(k token.Kind) bool {
 func kindName(k token.Kind) string {
 	switch k {
 	case token.Variable:
-		return "a variable"
+		return descVariable
 	case token.Identifier:
-		return "an identifier"
+		return descIdentifier
 	case token.NumString:
-		return "a number"
+		return descNumber
 	case token.EndHeredoc:
-		return "the end of the heredoc"
+		return descEndOfHeredoc
 	}
-	return "'" + k.Text() + "'"
+	return quoted(k.Text())
 }
+
+func quoted(text string) string {
+	return string(token.CharSingleQuote) + text + string(token.CharSingleQuote)
+}
+
+func expected(what string) string { return fmt.Sprintf(msgExpected, what) }
+
+func expectedKind(k token.Kind) string { return expected(kindName(k)) }
 
 func (p *parser) unexpected(message string) {
 	t := p.tok()
-	found := "end of file"
+	found := msgEndOfFile
 	if t.Kind != eof {
-		found = "'" + t.Text(p.src) + "'"
+		found = quoted(t.Text(p.src))
 	}
 	if message != "" {
-		message = ", " + message
+		message = msgDetailSeparator + message
 	}
-	p.errorAt(ast.Span{Start: t.Start, End: t.End}, "syntax error, unexpected "+found+message)
+	p.errorAt(ast.Span{Start: t.Start, End: t.End}, fmt.Sprintf(msgSyntaxError, found)+message)
 }
 
 func (p *parser) errorAt(span ast.Span, message string) {
@@ -349,7 +356,7 @@ func (p *parser) errorAt(span ast.Span, message string) {
 
 func (p *parser) requires(v token.Version, start uint32, feature string) {
 	if p.version < v {
-		p.errorAt(p.span(start), feature+" requires PHP "+v.String())
+		p.errorAt(p.span(start), fmt.Sprintf(msgRequiresVersion, feature, v))
 	}
 }
 
@@ -405,7 +412,7 @@ func (p *parser) atStatementStart() bool {
 }
 
 func (p *parser) onLaterLine() bool {
-	return p.pos > 0 && p.pos < len(p.toks) && strings.IndexByte(p.src[p.toks[p.pos-1].End:p.toks[p.pos].Start], '\n') >= 0
+	return p.pos > 0 && p.pos < len(p.toks) && strings.IndexByte(p.src[p.toks[p.pos-1].End:p.toks[p.pos].Start], token.CharNewline) >= 0
 }
 
 func (p *parser) closingParen(open int) int {
@@ -454,7 +461,7 @@ func (p *parser) startsStatement(k token.Kind) bool {
 
 func (p *parser) identifier() ast.Identifier {
 	if !isIdentifier(p.peek()) {
-		p.unexpected("expected an identifier")
+		p.unexpected(expectedKind(token.Identifier))
 		return ast.Identifier{}
 	}
 	return p.identifierToken()
@@ -467,7 +474,7 @@ func (p *parser) identifierToken() ast.Identifier {
 
 func (p *parser) memberName() ast.Identifier {
 	if !p.peek().IsSemiReserved() {
-		p.unexpected("expected a name")
+		p.unexpected(expected(descName))
 		return ast.Identifier{}
 	}
 	return p.identifierToken()
@@ -476,7 +483,7 @@ func (p *parser) memberName() ast.Identifier {
 func (p *parser) name() ast.Name {
 	n := p.nameTokens()
 	if n == 0 {
-		p.unexpected("expected a name")
+		p.unexpected(expected(descName))
 		return ast.Name{}
 	}
 	return p.takeName(n)
@@ -502,7 +509,7 @@ func (p *parser) keywordFetch(start uint32, kind token.Kind) ast.Expr {
 
 func (p *parser) nameOf(allowed func(token.Kind) bool) ast.Name {
 	if n := p.nameTokens(); n > 0 && !allowed(p.nameKind(n)) {
-		p.unexpected("expected a name")
+		p.unexpected(expected(descName))
 	}
 	return p.name()
 }

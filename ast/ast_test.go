@@ -118,7 +118,7 @@ func TestATreeUsedAfterCloseStopsWithAPanic(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			defer func() {
-				if r := recover(); r != "ast: syntax tree used after Close" {
+				if r := recover(); r != ast.ClosedMessage {
 					t.Errorf("got %v", r)
 				}
 			}()

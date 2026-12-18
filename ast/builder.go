@@ -45,7 +45,7 @@ func freeUnusedWorkspace(w *workspace) {
 		memory.FreeSlice(&offheap.Allocator, w.docs),
 	)
 	if err != nil {
-		panic(fmt.Errorf("freeing a syntax tree builder: %w", err))
+		panic(fmt.Errorf(errFreeingBuilder, err))
 	}
 }
 
@@ -79,7 +79,7 @@ func (b *Builder) add(kind Kind, span Span, tok token.Kind, flags uint8, data ui
 		nodes, err := grow(&b.work.nodes, b.nodes, 1)
 		b.nodes, b.file.nodes = nodes, nodes[:cap(nodes)]
 		if err != nil {
-			b.fail(fmt.Errorf("adding a %s node: %w", kind, err))
+			b.fail(fmt.Errorf(errAddingNode, kind, err))
 			return node{f: b.file}
 		}
 	}
@@ -96,7 +96,7 @@ func (b *Builder) reserve(n int) ([]uint32, uint32) {
 		extra, err := grow(&b.work.extra, b.extra, n)
 		b.extra, b.file.extra = extra, extra[:cap(extra)]
 		if err != nil {
-			b.fail(fmt.Errorf("adding %d words of node data: %w", n, err))
+			b.fail(fmt.Errorf(errAddingWords, n, err))
 			b.lost = slices.Grow(b.lost[:0], n)[:n]
 			return b.lost, 0
 		}
@@ -110,7 +110,7 @@ func (b *Builder) AddDoc(d DocComment) {
 		docs, err := grow(&b.work.docs, b.docs, 1)
 		b.docs = docs
 		if err != nil {
-			b.fail(fmt.Errorf("adding a doc comment: %w", err))
+			b.fail(fmt.Errorf(errAddingDoc, err))
 			return
 		}
 	}
@@ -169,7 +169,7 @@ func (l NodesBuilder[T]) Finish() Nodes[T] {
 
 func (l NodesBuilder[T]) checkOpen() {
 	if l.b.open != l.level {
-		panic(fmt.Sprintf("ast: list %d used while list %d is open", l.level, l.b.open))
+		panic(fmt.Sprintf(msgListsInterleaved, l.level, l.b.open))
 	}
 }
 

@@ -1,9 +1,13 @@
 package lexer
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/stubbedev/php-parser-go/token"
+)
 
 // LastSegment returns what follows the last `\` of a name as written:
 // `View` for `View`, `Facades\View` and `\Illuminate\Support\Facades\View`.
 func LastSegment(name string) string {
-	return name[strings.LastIndexByte(name, '\\')+1:]
+	return name[strings.LastIndexByte(name, token.CharBackslash)+1:]
 }

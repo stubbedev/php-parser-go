@@ -50,7 +50,7 @@ func (r GrammarRange) String() string {
 	if r.oldest == r.Newest() {
 		return r.oldest.String()
 	}
-	return r.oldest.String() + "-" + r.Newest().String()
+	return r.oldest.String() + grammarRangeSeparator + r.Newest().String()
 }
 
 func (r GrammarRange) Parse(src string) (*ast.File, error) {

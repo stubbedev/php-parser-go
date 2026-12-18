@@ -1,6 +1,8 @@
 package parser
 
 import (
+	"fmt"
+
 	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/token"
 )
@@ -68,12 +70,12 @@ const (
 )
 
 var modifierTargetNames = [...]string{
-	onClass:      "class",
-	onMethod:     "method",
-	onProperty:   "property",
-	onClassConst: "class constant",
-	onParam:      "parameter",
-	onHook:       "property hook",
+	onClass:      targetClass,
+	onMethod:     targetMethod,
+	onProperty:   targetProperty,
+	onClassConst: targetClassConst,
+	onParam:      targetParam,
+	onHook:       targetHook,
 }
 
 func isAccess(k token.Kind) bool {
@@ -106,21 +108,21 @@ func (p *parser) checkModifiers(mods ast.Nodes[ast.Modifier], target modifierTar
 		kind := m.Token()
 		if kind == token.Var {
 			if target != onProperty || mods.Len() > 1 {
-				p.errorAt(m.Span(), "var can only be used alone, before a property")
+				p.errorAt(m.Span(), msgVarAlone)
 			}
 			continue
 		}
 		if !p.modifierAllowed(kind, target) {
-			p.errorAt(m.Span(), "cannot use the "+kind.Text()+" modifier on a "+modifierTargetNames[target])
+			p.errorAt(m.Span(), fmt.Sprintf(msgModifierNotAllowed, kind.Text(), modifierTargetNames[target]))
 			continue
 		}
 		for j := range i {
 			earlier := mods.At(j).Token()
 			switch {
 			case isAccess(kind) && isAccess(earlier), isSetAccess(kind) && isSetAccess(earlier):
-				p.errorAt(m.Span(), "multiple access type modifiers are not allowed")
+				p.errorAt(m.Span(), msgMultipleAccessModifiers)
 			case kind == earlier:
-				p.errorAt(m.Span(), "multiple "+kind.Text()+" modifiers are not allowed")
+				p.errorAt(m.Span(), fmt.Sprintf(msgRepeatedModifier, kind.Text()))
 			default:
 				continue
 			}
@@ -134,7 +136,7 @@ func (p *parser) checkModifiers(mods ast.Nodes[ast.Modifier], target modifierTar
 		}
 	}
 	if !abstract.IsNil() && !final.IsNil() {
-		p.errorAt(final.Span(), "cannot use the final modifier on an abstract "+modifierTargetNames[target])
+		p.errorAt(final.Span(), fmt.Sprintf(msgModifierOnAbstract, token.Final.Text(), modifierTargetNames[target]))
 	}
 }
 
@@ -145,7 +147,7 @@ func (p *parser) params() ast.Nodes[ast.Param] {
 	params := ast.StartNodes[ast.Param](p.b)
 	for p.peek() != token.RightParen && p.peek() != eof {
 		params.Add(p.param())
-		if !p.trailingComma("a trailing comma in a parameter list") {
+		if !p.trailingComma(featureTrailingCommaParams) {
 			break
 		}
 	}
@@ -159,7 +161,7 @@ func (p *parser) param() ast.Param {
 	d := ast.ParamData{Attrs: p.attributes(), Modifiers: p.modifiers()}
 	p.checkModifiers(d.Modifiers, onParam)
 	if d.Modifiers.Len() > 0 {
-		p.requires(token.PHP80, start, "constructor property promotion")
+		p.requires(token.PHP80, start, featurePromotion)
 	}
 	if p.startsType() {
 		d.Type = p.typeDecl()
@@ -217,10 +219,10 @@ func (p *parser) typeDecl() ast.Type {
 			types.Add(p.typeAtom())
 		}
 		union := p.b.AddUnionType(ast.UnionTypeData{Types: types.Finish(), Span: p.span(start)}).Type()
-		p.requires(token.PHP80, start, "union types")
+		p.requires(token.PHP80, start, featureUnionTypes)
 		return union
 	case grouped:
-		p.unexpected("expected '|'")
+		p.unexpected(expectedKind(token.BitwiseOr))
 	case p.peek() == token.AmpersandNotFollowedByVarOrVararg:
 		return p.intersection(first, start)
 	}
@@ -234,7 +236,7 @@ func (p *parser) typeAtom() ast.Type {
 		types := p.intersectionTypes(first)
 		p.expect(token.RightParen)
 		inner := p.b.AddIntersectionType(ast.IntersectionTypeData{Types: types, Span: p.span(start)}).Type()
-		p.requires(token.PHP82, start, "disjunctive normal form types")
+		p.requires(token.PHP82, start, featureDNFTypes)
 		return inner
 	}
 	return p.namedType()
@@ -261,7 +263,7 @@ func (p *parser) namedType() ast.Type {
 	case token.Array, token.Callable, token.Static:
 		p.next()
 		if k == token.Static {
-			p.requires(token.PHP80, start, "the static return type")
+			p.requires(token.PHP80, start, featureStaticReturnType)
 		}
 		name = p.b.AddName(ast.NameData{Span: p.span(start), Token: k})
 	default:
@@ -304,7 +306,7 @@ func (p *parser) classDecl(start uint32, doc ast.Span, attrs ast.Nodes[ast.Attri
 	for k := p.peek(); k == token.Abstract || k == token.Final || k == token.Readonly; k = p.peek() {
 		m := p.modifier()
 		if k == token.Readonly {
-			p.requires(token.PHP82, m.Span().Start, "readonly classes")
+			p.requires(token.PHP82, m.Span().Start, featureReadonlyClasses)
 		}
 		mods.Add(m)
 	}
@@ -332,7 +334,7 @@ func (p *parser) anonymousClass() ast.ClassDecl {
 	d := ast.ClassDeclData{Attrs: p.attributes()}
 	if p.peek() == token.Readonly {
 		m := p.modifier()
-		p.requires(token.PHP83, m.Span().Start, "readonly anonymous classes")
+		p.requires(token.PHP83, m.Span().Start, featureReadonlyAnonClasses)
 		d.Modifiers = ast.NodesOf(p.b, []ast.Modifier{m})
 	}
 	p.expect(token.Class)
@@ -400,7 +402,7 @@ func (p *parser) member() ast.Member {
 	case token.Use:
 		return p.traitUse(start, doc)
 	case token.Case:
-		p.requires(token.PHP81, p.start(), "enum cases")
+		p.requires(token.PHP81, p.start(), featureEnumCases)
 		p.next()
 		d := ast.EnumCaseData{Attrs: attrs, Doc: doc, Name: p.memberName()}
 		if p.accept(token.Equals) {
@@ -421,7 +423,7 @@ func (p *parser) member() ast.Member {
 	if p.startsType() || p.peek() == token.Variable {
 		return p.property(start, doc, attrs, mods)
 	}
-	p.unexpected("expected a class member")
+	p.unexpected(expected(descClassMember))
 	p.skipTo(func(k token.Kind) bool { return k == token.Semicolon })
 	p.accept(token.Semicolon)
 	return p.b.AddBadMember(ast.BadMemberData{Span: p.span(start)}).Member()
@@ -434,7 +436,7 @@ func (p *parser) classConst(start uint32, doc ast.Span, attrs ast.Nodes[ast.Attr
 	if p.peekAt(1) != token.Equals {
 		typeStart := p.start()
 		d.Type = p.typeDecl()
-		p.requires(token.PHP83, typeStart, "typed class constants")
+		p.requires(token.PHP83, typeStart, featureTypedClassConstants)
 	}
 	d.Items = p.constItems(p.memberName)
 	p.expect(token.Semicolon)
@@ -477,7 +479,7 @@ func (p *parser) method(start uint32, doc ast.Span, attrs ast.Nodes[ast.Attribut
 
 func (p *parser) property(start uint32, doc ast.Span, attrs ast.Nodes[ast.AttributeGroup], mods ast.Nodes[ast.Modifier]) ast.Member {
 	if mods.Len() == 0 {
-		p.unexpected("expected a modifier, 'function' or 'const'")
+		p.unexpected(expected(fmt.Sprintf(descModifierOrFunction, kindName(token.Function), kindName(token.Const))))
 	}
 	p.checkModifiers(mods, onProperty)
 	d := ast.PropertyData{Attrs: attrs, Doc: doc, Modifiers: mods}
@@ -503,7 +505,7 @@ func (p *parser) property(start uint32, doc ast.Span, attrs ast.Nodes[ast.Attrib
 	d.Items = items.Finish()
 	if p.peek() == token.LeftBrace {
 		if d.Items.Len() > 1 {
-			p.unexpected("property hooks can't be used on a list of properties")
+			p.unexpected(msgHooksOnPropertyList)
 		}
 		d.Hooks = p.hooks()
 	} else {
@@ -516,7 +518,7 @@ func (p *parser) property(start uint32, doc ast.Span, attrs ast.Nodes[ast.Attrib
 func (p *parser) hooks() ast.Nodes[ast.PropertyHook] {
 	start := p.start()
 	p.next()
-	p.requires(token.PHP84, start, "property hooks")
+	p.requires(token.PHP84, start, featurePropertyHooks)
 	hooks := ast.StartNodes[ast.PropertyHook](p.b)
 	for p.peek() != token.RightBrace && p.peek() != eof {
 		hook := p.hook()

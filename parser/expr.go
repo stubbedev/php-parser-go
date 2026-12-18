@@ -201,7 +201,7 @@ func (p *parser) operators(lhs ast.Expr, min int, start uint32) ast.Expr {
 			lhs = p.b.AddBinary(ast.BinaryData{Span: p.span(start), Op: k, Left: lhs, Right: rhs}).Expr()
 			if as == nonassoc {
 				if nbp, _, ok := infix(p.peek(), p.version); ok && nbp == bp {
-					p.unexpected("this operator is non-associative")
+					p.unexpected(msgNonAssociative)
 				}
 			}
 		}
@@ -225,7 +225,7 @@ func (p *parser) assignment(target ast.Expr, start uint32) ast.Expr {
 	}
 	if op == token.Equals && isAmpersand(p.peek()) {
 		if target.Kind() == ast.KindList {
-			p.unexpected("a destructuring assignment can't take a reference")
+			p.unexpected(msgReferenceDestructuring)
 		}
 		p.next()
 		value := p.variable()
@@ -239,7 +239,7 @@ func (p *parser) variable() ast.Expr {
 	start := p.start()
 	e := p.postfix(p.primary(), start)
 	if !p.writable(e) {
-		p.errorAt(e.Span(), "expected a variable")
+		p.errorAt(e.Span(), expectedKind(token.Variable))
 	}
 	return e
 }
@@ -263,8 +263,8 @@ func (p *parser) unary() ast.Expr {
 		return p.unaryOf(k, p.variable(), start)
 	case token.IntCast, token.FloatCast, token.StringCast, token.ArrayCast, token.ObjectCast, token.BoolCast, token.UnsetCast:
 		cast := p.next()
-		if p.version >= token.PHP80 && k == token.FloatCast && strings.Contains(strings.ToLower(cast.Text(p.src)), "real") {
-			p.errorAt(ast.Span{Start: cast.Start, End: cast.End}, "the (real) cast has been removed, use (float) instead")
+		if p.version >= token.PHP80 && k == token.FloatCast && strings.Contains(strings.ToLower(cast.Text(p.src)), token.TextRealCast) {
+			p.errorAt(ast.Span{Start: cast.Start, End: cast.End}, msgRealCastRemoved)
 		}
 		operand := p.exprBP(bpUnary)
 		return p.b.AddCast(ast.CastData{Token: k, Operand: operand, Span: p.span(start)}).Expr()
@@ -284,7 +284,7 @@ func (p *parser) unary() ast.Expr {
 		p.next()
 		operand := p.expr()
 		e := p.b.AddThrow(ast.ThrowData{Operand: operand, Span: p.span(start)}).Expr()
-		p.requires(token.PHP80, start, "throw expressions")
+		p.requires(token.PHP80, start, featureThrowExpressions)
 		return e
 	case token.Include, token.IncludeOnce, token.Require, token.RequireOnce:
 		p.next()
@@ -349,7 +349,7 @@ func (p *parser) primary() ast.Expr {
 	start := p.start()
 	k := p.peek()
 	if p.atStatementStart() {
-		p.unexpected("expected an expression")
+		p.unexpected(expected(descExpression))
 		return p.badExpr(start)
 	}
 	switch k {
@@ -362,7 +362,7 @@ func (p *parser) primary() ast.Expr {
 		p.next()
 		return p.literal(k, start)
 	case token.EncapsedAndWhitespace:
-		p.unterminatedAt(ast.Span{Start: start, End: start + 1}, "unterminated string")
+		p.unterminatedAt(ast.Span{Start: start, End: start + 1}, msgUnterminatedString)
 		p.next()
 		return p.literal(k, start)
 	case token.DoubleQuote, token.Backtick:
@@ -419,7 +419,7 @@ func (p *parser) primary() ast.Expr {
 		}
 		p.next()
 		if p.peek() != token.DoubleColon {
-			p.unexpected("expected '::'")
+			p.unexpected(expectedKind(token.DoubleColon))
 		}
 		return p.keywordFetch(start, token.Static)
 	case token.Attribute:
@@ -436,7 +436,7 @@ func (p *parser) primary() ast.Expr {
 			return p.constFetch(start)
 		}
 	}
-	p.unexpected("expected an expression")
+	p.unexpected(expected(descExpression))
 	if k != eof && k != token.Semicolon && k != token.RightBrace && k != token.RightParen && k != token.CloseTag {
 		p.next()
 	}
@@ -478,7 +478,7 @@ func (p *parser) variableVariableBody(start uint32) ast.Expr {
 	if p.peek() == token.Variable || p.peek() == token.Dollar {
 		return p.variableVariableOf(p.simpleVariable(), start)
 	}
-	p.unexpected("expected a variable")
+	p.unexpected(expectedKind(token.Variable))
 	return p.badExpr(start)
 }
 
@@ -554,7 +554,7 @@ func (p *parser) identifierExpr(start uint32) ast.Expr {
 func (p *parser) memberAccessName() ast.Expr {
 	start := p.start()
 	if p.keywordStartsNextStatement() {
-		p.unexpected("expected a property or method name")
+		p.unexpected(expected(descMemberName))
 		return p.badExpr(start)
 	}
 	switch p.peek() {
@@ -569,7 +569,7 @@ func (p *parser) memberAccessName() ast.Expr {
 		p.expect(token.RightBrace)
 		return name
 	}
-	p.unexpected("expected a property or method name")
+	p.unexpected(expected(descMemberName))
 	return p.badExpr(start)
 }
 
@@ -592,7 +592,7 @@ func (p *parser) staticMember(class ast.Expr, start uint32) ast.Expr {
 		if p.peek() == token.LeftParen {
 			return p.staticCall(class, name, start)
 		}
-		p.requires(token.PHP83, nameStart, "dynamic class constant fetch")
+		p.requires(token.PHP83, nameStart, featureDynamicConstFetch)
 		return p.classConstFetch(class, name, start)
 	case k.IsSemiReserved():
 		p.next()
@@ -610,7 +610,7 @@ func (p *parser) classConstFetch(class, name ast.Expr, start uint32) ast.Expr {
 }
 
 func (p *parser) missingClassMember(class ast.Expr, start, nameStart uint32) ast.Expr {
-	p.unexpected("expected a class member")
+	p.unexpected(expected(descClassMember))
 	return p.classConstFetch(class, p.badExpr(nameStart), start)
 }
 
@@ -654,7 +654,7 @@ func (p *parser) classStartsNextStatement() bool {
 		return true
 	}
 	gap := p.src[p.toks[name-1].End:p.toks[name].Start]
-	return strings.IndexByte(gap, '\n') >= 0 || !startsMemberName(p.toks[name].Kind)
+	return strings.IndexByte(gap, token.CharNewline) >= 0 || !startsMemberName(p.toks[name].Kind)
 }
 
 // startsMemberName reports whether k can follow `::` in a finished access:
@@ -703,9 +703,9 @@ func (p *parser) args() ast.ArgList {
 			restStart := p.start()
 			p.next()
 			if args.Len() == 0 {
-				p.requires(token.PHP81, restStart, "first-class callable syntax")
+				p.requires(token.PHP81, restStart, featureFirstClassCallables)
 			} else {
-				p.requires(token.PHP86, restStart, "partial function application")
+				p.requires(token.PHP86, restStart, featurePartialApplication)
 			}
 			rest = true
 			break
@@ -729,19 +729,19 @@ func (p *parser) arg() ast.Arg {
 	case p.peek().IsSemiReserved() && p.peekAt(1) == token.Colon:
 		d.Name = p.memberName()
 		p.next()
-		p.requires(token.PHP80, start, "named arguments")
+		p.requires(token.PHP80, start, featureNamedArguments)
 	}
 	if !d.Unpack && p.peek() == token.Question {
 		if next := p.peekAt(1); next == token.Comma || next == token.RightParen {
 			p.next()
-			p.requires(token.PHP86, start, "partial function application")
+			p.requires(token.PHP86, start, featurePartialApplication)
 			d.Placeholder = true
 			d.Span = p.span(start)
 			return p.b.AddArg(d)
 		}
 	}
 	if p.peek() == token.Comma {
-		p.unexpected("expected an expression")
+		p.unexpected(expected(descExpression))
 		d.Value = p.badExpr(p.start())
 	} else {
 		d.Value = p.expr()
@@ -853,7 +853,7 @@ func (p *parser) classReference() ast.Expr {
 		p.next()
 		inner := p.expr()
 		p.expect(token.RightParen)
-		p.requires(token.PHP80, start, "an expression as the class name")
+		p.requires(token.PHP80, start, featureExpressionClassName)
 		return inner
 	default:
 		e = p.simpleVariable()
@@ -894,7 +894,7 @@ func (p *parser) attributedClosure(start uint32, attrs ast.Nodes[ast.AttributeGr
 	if k := p.peek(); k == token.Function || k == token.Fn {
 		return p.closure(start, attrs, static)
 	}
-	p.unexpected("expected a closure after attributes")
+	p.unexpected(expected(descClosureAfterAttrs))
 	return p.b.AddBadExpr(ast.BadExprData{Span: p.span(start), Attrs: attrs}).Expr()
 }
 
@@ -937,7 +937,7 @@ func (p *parser) closureUses() ast.Nodes[ast.ClosureUse] {
 		}
 		d.Span = p.span(useStart)
 		uses.Add(p.b.AddClosureUse(d))
-		if !p.trailingComma("a trailing comma in a closure's use list") {
+		if !p.trailingComma(featureTrailingCommaUses) {
 			break
 		}
 	}
@@ -992,13 +992,13 @@ func (p *parser) interpolated(open, close token.Kind) ast.Expr {
 			p.next()
 			parts.Add(p.dollarBraces(partStart))
 		default:
-			p.unexpected("expected string content")
+			p.unexpected(expected(descStringContent))
 			p.next()
 		}
 	}
 	list := parts.Finish()
 	if p.peek() == eof {
-		p.unterminatedAt(ast.Span{Start: opening.Start, End: opening.End}, "unterminated string")
+		p.unterminatedAt(ast.Span{Start: opening.Start, End: opening.End}, msgUnterminatedString)
 	} else {
 		p.expect(close)
 	}
@@ -1026,7 +1026,7 @@ func (p *parser) variableInString() ast.Expr {
 			p.next()
 			dim = p.b.AddVariable(ast.VariableData{Span: p.span(dimStart)}).Expr()
 		default:
-			p.unexpected("expected an array offset")
+			p.unexpected(expected(descArrayOffset))
 		}
 		p.expect(token.RightBracket)
 		e = p.b.AddArrayDimFetch(ast.ArrayDimFetchData{Array: e, Dim: dim, Span: p.span(start)}).Expr()

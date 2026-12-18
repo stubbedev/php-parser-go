@@ -3,15 +3,17 @@ package ast
 import (
 	"sort"
 	"strings"
+
+	"github.com/stubbedev/php-parser-go/token"
 )
 
 type Lines []uint32
 
 func NewLines(src string) Lines {
 	starts := make(Lines, 1, len(src)/32+1)
-	for i := strings.IndexByte(src, '\n'); i >= 0; {
+	for i := strings.IndexByte(src, token.CharNewline); i >= 0; {
 		starts = append(starts, uint32(i+1))
-		next := strings.IndexByte(src[i+1:], '\n')
+		next := strings.IndexByte(src[i+1:], token.CharNewline)
 		if next < 0 {
 			break
 		}

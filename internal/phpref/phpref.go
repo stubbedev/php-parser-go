@@ -2,6 +2,7 @@ package phpref
 
 import (
 	"bufio"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -15,7 +16,38 @@ import (
 	"github.com/stubbedev/php-parser-go/token"
 )
 
-const tokenizersEnvVar = "PHP_TOKENIZERS"
+const (
+	tokenizersEnvVar = "PHP_TOKENIZERS"
+	ciEnvVar         = "CI"
+	defaultCommand   = "php"
+	commandSeparator = ";"
+	runCodeFlag      = "-r"
+	iniFlag          = "-d"
+	versionProbe     = `if (!function_exists("token_get_all")) exit(1); echo PHP_MAJOR_VERSION, ".", PHP_MINOR_VERSION;`
+	fatalPrefix      = "fatal: "
+	resultSeparator  = "\t"
+	recordSeparator  = "\n"
+	scriptFile       = "script.php"
+	scriptMode       = 0o644
+	phpExtension     = ".php"
+	autoloadFile     = "autoload.php"
+	minCorpusFiles   = 100
+	maxResultLine    = 1 << 30
+	scriptPrologue   = "<?php\nregister_shutdown_function(function () use (&$path) { $e = error_get_last(); if ($e && $e['type'] === E_COMPILE_ERROR) { echo $path, \"" + resultSeparator + fatalPrefix + "\", str_replace(\"\\n\", ' ', $e['message']), \"\\n\"; } });\nwhile (($path = fgets(STDIN)) !== false) {\n    $path = rtrim($path, \"\\n\");\n    $length = (int) fgets(STDIN);\n    $source = $length > 0 ? stream_get_contents(STDIN, $length) : '';\n"
+	scriptEpilogue   = "\n}\n"
+	msgRaceSkip      = "compared with PHP in a run without -race"
+	msgNoTokenizer   = "skipping %s: no PHP with the tokenizer extension: %v"
+	msgCommandFailed = "%s: %v"
+	msgOutsideRange  = "skipping %s: PHP %s is outside the lexer's %s to %s"
+	msgNoPHP         = "no PHP %s to %s with the tokenizer extension (set " + tokenizersEnvVar + " to commands separated by '" + commandSeparator + "')"
+	msgRunFailed     = "running PHP %s: %v"
+	corpusMissing    = "the corpus isn't installed: run composer install in testdata/corpus"
+)
+
+var (
+	iniSettings = []string{"short_open_tag=0", "memory_limit=-1", "display_errors=stderr"}
+	vendorPath  = []string{"..", "..", "testdata", "corpus", "vendor"}
+)
 
 type PHP struct {
 	Command []string
@@ -29,67 +61,65 @@ type PHP struct {
 func Versions(t testing.TB) []PHP {
 	t.Helper()
 	if raceDetector {
-		t.Skip("compared with PHP in a run without -race")
+		t.Skip(msgRaceSkip)
 	}
 	commands := os.Getenv(tokenizersEnvVar)
 	if commands == "" {
-		commands = "php"
+		commands = defaultCommand
 	}
 	var refs []PHP
-	for command := range strings.SplitSeq(commands, ";") {
+	for command := range strings.SplitSeq(commands, commandSeparator) {
 		argv := strings.Fields(command)
-		out, err := exec.Command(argv[0], append(argv[1:], "-r", `if (!function_exists("token_get_all")) exit(1); echo PHP_MAJOR_VERSION, ".", PHP_MINOR_VERSION;`)...).Output()
+		out, err := exec.Command(argv[0], append(argv[1:], runCodeFlag, versionProbe)...).Output()
 		if err != nil {
-			t.Logf("skipping %s: no PHP with the tokenizer extension: %v", command, err)
+			t.Logf(msgNoTokenizer, command, err)
 			continue
 		}
 		version, err := token.ParseVersion(string(out))
 		if err != nil {
-			t.Fatalf("%s: %v", command, err)
+			t.Fatalf(msgCommandFailed, command, err)
 		}
 		if version.String() != string(out) {
-			t.Logf("skipping %s: PHP %s is outside the lexer's %s to %s", command, out, token.PHP74, token.Latest)
+			t.Logf(msgOutsideRange, command, out, token.PHP74, token.Latest)
 			continue
 		}
 		refs = append(refs, PHP{argv, version})
 	}
 	if len(refs) == 0 {
-		skipOutsideCI(t, "no PHP "+token.PHP74.String()+" to "+token.Latest.String()+" with the tokenizer extension (set "+tokenizersEnvVar+" to commands separated by ';')")
+		skipOutsideCI(t, fmt.Sprintf(msgNoPHP, token.PHP74, token.Latest))
 	}
 	return refs
 }
 
 func skipOutsideCI(t testing.TB, reason string) {
 	t.Helper()
-	if os.Getenv("CI") != "" {
+	if os.Getenv(ciEnvVar) != "" {
 		t.Fatal(reason)
 	}
 	t.Skip(reason)
 }
 
-const corpusMissing = "the corpus isn't installed: run composer install in testdata/corpus"
-
 // VendorDir is the Composer vendor tree of testdata/corpus, the PHP sources
 // the lexer and parser are compared with PHP and nikic/php-parser over.
 func VendorDir() string {
 	_, here, _, _ := runtime.Caller(0)
-	return filepath.Join(filepath.Dir(here), "..", "..", "testdata", "corpus", "vendor")
+	return filepath.Join(append([]string{filepath.Dir(here)}, vendorPath...)...)
 }
 
 func Autoload() string {
-	return filepath.Join(VendorDir(), "autoload.php")
+	return filepath.Join(VendorDir(), autoloadFile)
 }
 
 func Corpus(t testing.TB) []string {
 	t.Helper()
 	var files []string
 	_ = filepath.WalkDir(VendorDir(), func(path string, d fs.DirEntry, err error) error {
-		if err == nil && !d.IsDir() && strings.HasSuffix(path, ".php") {
+		if err == nil && !d.IsDir() && strings.HasSuffix(path, phpExtension) {
 			files = append(files, path)
 		}
 		return nil
 	})
-	if len(files) < 100 {
+	if len(files) < minCorpusFiles {
 		skipOutsideCI(t, corpusMissing)
 	}
 	return files
@@ -104,12 +134,15 @@ func SkipWithoutCorpus(b *testing.B) {
 
 func (php PHP) Run(t testing.TB, script string, sources map[string]string, args ...string) map[string]string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "script.php")
-	full := "<?php\nregister_shutdown_function(function () use (&$path) { $e = error_get_last(); if ($e && $e['type'] === E_COMPILE_ERROR) { echo $path, \"\\tfatal: \", str_replace(\"\\n\", ' ', $e['message']), \"\\n\"; } });\nwhile (($path = fgets(STDIN)) !== false) {\n    $path = rtrim($path, \"\\n\");\n    $length = (int) fgets(STDIN);\n    $source = $length > 0 ? stream_get_contents(STDIN, $length) : '';\n" + script + "\n}\n"
-	if err := os.WriteFile(path, []byte(full), 0o644); err != nil {
+	path := filepath.Join(t.TempDir(), scriptFile)
+	if err := os.WriteFile(path, []byte(scriptPrologue+script+scriptEpilogue), scriptMode); err != nil {
 		t.Fatal(err)
 	}
-	cmdArgs := append(append(append([]string{}, php.Command[1:]...), "-d", "short_open_tag=0", "-d", "memory_limit=-1", "-d", "display_errors=stderr", path), args...)
+	cmdArgs := append([]string{}, php.Command[1:]...)
+	for _, setting := range iniSettings {
+		cmdArgs = append(cmdArgs, iniFlag, setting)
+	}
+	cmdArgs = append(append(cmdArgs, path), args...)
 	names := make([]string, 0, len(sources))
 	for name := range sources {
 		names = append(names, name)
@@ -120,17 +153,17 @@ func (php PHP) Run(t testing.TB, script string, sources map[string]string, args 
 		cmd := exec.Command(php.Command[0], cmdArgs...)
 		var input strings.Builder
 		for _, name := range names {
-			input.WriteString(name + "\n" + strconv.Itoa(len(sources[name])) + "\n" + sources[name])
+			input.WriteString(name + recordSeparator + strconv.Itoa(len(sources[name])) + recordSeparator + sources[name])
 		}
 		cmd.Stdin = strings.NewReader(input.String())
 		out, err := cmd.Output()
 		fatal := ""
 		scanner := bufio.NewScanner(strings.NewReader(string(out)))
-		scanner.Buffer(nil, 1<<30)
+		scanner.Buffer(nil, maxResultLine)
 		for scanner.Scan() {
-			name, result, _ := strings.Cut(scanner.Text(), "\t")
+			name, result, _ := strings.Cut(scanner.Text(), resultSeparator)
 			results[name] = result
-			if strings.HasPrefix(result, "fatal: ") {
+			if strings.HasPrefix(result, fatalPrefix) {
 				fatal = name
 			}
 		}
@@ -138,7 +171,7 @@ func (php PHP) Run(t testing.TB, script string, sources map[string]string, args 
 			break
 		}
 		if fatal == "" {
-			t.Fatalf("running PHP %s: %v", php.Version, err)
+			t.Fatalf(msgRunFailed, php.Version, err)
 		}
 		remaining := names[:0]
 		for _, name := range names {

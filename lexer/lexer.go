@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/stubbedev/php-parser-go/token"
 )
@@ -109,7 +110,7 @@ func (l *lexer) grow() {
 func (l *lexer) html() {
 	src := l.src
 	for i := l.pos; i < len(src); {
-		j := strings.Index(src[i:], "<?")
+		j := strings.Index(src[i:], token.TextShortOpenTag)
 		if j < 0 {
 			break
 		}
@@ -121,7 +122,7 @@ func (l *lexer) html() {
 			l.emit(kind, at+n)
 			return
 		}
-		i = at + 2
+		i = at + len(token.TextShortOpenTag)
 	}
 	if l.pos < len(src) {
 		l.emit(token.InlineHTML, len(src))
@@ -129,23 +130,22 @@ func (l *lexer) html() {
 }
 
 func openTag(s string) (token.Kind, int) {
-	if strings.HasPrefix(s, "<?=") {
-		return token.OpenTagWithEcho, 3
+	if strings.HasPrefix(s, token.TextOpenTagWithEcho) {
+		return token.OpenTagWithEcho, len(token.TextOpenTagWithEcho)
 	}
-	if !hasPrefixFold(s, "<?php") {
+	if !hasPrefixFold(s, token.TextOpenTag) {
 		return token.Invalid, 0
 	}
-	if len(s) == 5 {
-		return token.OpenTag, 5
+	n := len(token.TextOpenTag)
+	if len(s) == n {
+		return token.OpenTag, n
 	}
-	switch s[5] {
-	case ' ', '\t', '\n':
-		return token.OpenTag, 6
-	case '\r':
-		if len(s) > 6 && s[6] == '\n' {
-			return token.OpenTag, 7
-		}
-		return token.OpenTag, 6
+	switch s[n] {
+	case token.CharSpace, token.CharTab, token.CharNewline:
+		return token.OpenTag, n + 1
+	case token.CharCarriageReturn:
+		end, _ := newlineEnd(s, n)
+		return token.OpenTag, end
 	}
 	return token.Invalid, 0
 }
@@ -178,88 +178,89 @@ func (l *lexer) scripting(insideBraces bool) {
 			}
 			continue
 		}
+		if isDigit(c) {
+			l.number()
+			continue
+		}
 		switch c {
-		case '?':
-			if strings.HasPrefix(src[start:], "?>") {
-				l.emit(token.CloseTag, closeTagEnd(src, start+2))
+		case token.CharQuestion:
+			if strings.HasPrefix(src[start:], token.TextCloseTag) {
+				l.emit(token.CloseTag, closeTagEnd(src, start+len(token.TextCloseTag)))
 				if !insideBraces {
 					return
 				}
 				l.html()
 				continue
 			}
-		case '$':
+		case token.CharDollar:
 			if start+1 < len(src) && isLabelStart(src[start+1]) {
 				l.emit(token.Variable, labelEnd(src, start+2))
 				continue
 			}
-		case '\\':
+		case token.CharBackslash:
 			if start+1 < len(src) && isLabelStart(src[start+1]) && token.NameFullyQualified.In(l.version) {
 				l.emit(token.NameFullyQualified, qualifiedEnd(src, labelEnd(src, start+2)))
 				continue
 			}
-		case '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
-			l.number()
-			continue
-		case '.':
+		case token.CharDot:
 			if start+1 < len(src) && isDigit(src[start+1]) {
 				l.number()
 				continue
 			}
-		case '\'':
+		case token.CharSingleQuote:
 			l.singleQuoted(start + 1)
 			continue
-		case '"':
+		case token.CharDoubleQuote:
 			l.doubleQuoted(start + 1)
 			continue
-		case '`':
+		case token.CharBacktick:
 			l.emit(token.Backtick, start+1)
-			l.interpolated('`', 0, "")
+			l.interpolated(token.CharBacktick, 0, "")
 			if l.pos < len(l.src) {
 				l.emit(token.Backtick, l.pos+1)
 			}
 			continue
-		case '#':
-			if !commentKeepsArrow && strings.HasPrefix(src[start:], "#[") && token.Attribute.In(l.version) {
-				l.emit(token.Attribute, start+2)
+		case token.CharHash:
+			if !commentKeepsArrow && strings.HasPrefix(src[start:], token.TextAttribute) && token.Attribute.In(l.version) {
+				l.emit(token.Attribute, start+len(token.TextAttribute))
 				continue
 			}
 			l.emit(token.Comment, l.lineCommentEnd(start))
 			l.afterArrow = commentKeepsArrow
 			continue
-		case '/':
-			if strings.HasPrefix(src[start:], "//") {
+		case token.CharSlash:
+			if strings.HasPrefix(src[start:], token.TextLineComment) {
 				l.emit(token.Comment, l.lineCommentEnd(start))
 				l.afterArrow = commentKeepsArrow
 				continue
 			}
-			if strings.HasPrefix(src[start:], "/*") {
+			if strings.HasPrefix(src[start:], token.TextBlockCommentStart) {
 				l.blockComment()
 				l.afterArrow = commentKeepsArrow
 				continue
 			}
-		case '(':
+		case token.CharLeftParen:
 			if l.cast() {
 				continue
 			}
-		case '<':
-			if strings.HasPrefix(src[start:], "<<<") && l.heredoc() {
+		case token.CharLessThan:
+			if strings.HasPrefix(src[start:], token.TextHeredocStart) && l.heredoc() {
 				continue
 			}
-			if strings.HasPrefix(src[start:], "<>") {
-				l.emit(token.IsNotEqual, start+2)
+			if strings.HasPrefix(src[start:], token.TextIsNotEqualAlternative) {
+				l.emit(token.IsNotEqual, start+len(token.TextIsNotEqualAlternative))
 				continue
 			}
-		case '&':
-			if !strings.HasPrefix(src[start:], "&&") && !strings.HasPrefix(src[start:], "&=") {
+		case token.CharAmpersand:
+			if !strings.HasPrefix(src[start:], token.TextBooleanAnd) && !strings.HasPrefix(src[start:], token.TextAndEqual) {
 				l.emit(l.ampersand(), start+1)
 				continue
 			}
-		case '{':
+		case token.CharLeftBrace:
 			depth++
 			l.emit(token.LeftBrace, start+1)
 			continue
-		case '}':
+		case token.CharRightBrace:
 			l.emit(token.RightBrace, start+1)
 			if insideBraces && depth == 0 {
 				return
@@ -279,15 +280,15 @@ func (l *lexer) scripting(insideBraces bool) {
 func (l *lexer) word() {
 	src, start := l.src, l.pos
 	end := labelEnd(src, start+1)
-	if end-start == 1 && (src[start] == 'b' || src[start] == 'B') && end < len(src) {
+	if end-start == 1 && lowerASCII(src[start]) == binaryStringPrefix && end < len(src) {
 		switch {
-		case src[end] == '\'':
+		case src[end] == token.CharSingleQuote:
 			l.singleQuoted(end + 1)
 			return
-		case src[end] == '"':
+		case src[end] == token.CharDoubleQuote:
 			l.doubleQuoted(end + 1)
 			return
-		case strings.HasPrefix(src[end:], "<<<"):
+		case strings.HasPrefix(src[end:], token.TextHeredocStart):
 			l.pos = end
 			first := len(l.tokens)
 			if l.heredoc() {
@@ -297,9 +298,9 @@ func (l *lexer) word() {
 			l.pos = start
 		}
 	}
-	if end < len(src) && src[end] == '\\' && end+1 < len(src) && isLabelStart(src[end+1]) && token.NameQualified.In(l.version) {
+	if end < len(src) && src[end] == token.CharBackslash && end+1 < len(src) && isLabelStart(src[end+1]) && token.NameQualified.In(l.version) {
 		kind := token.NameQualified
-		if strings.EqualFold(src[start:end], "namespace") {
+		if strings.EqualFold(src[start:end], token.Namespace.Text()) {
 			kind = token.NameRelative
 		}
 		l.emit(kind, qualifiedEnd(src, end))
@@ -331,7 +332,7 @@ func (l *lexer) word() {
 			return
 		}
 	case token.Readonly:
-		if next := l.wordGap(end); l.version == token.PHP81 && next < len(src) && src[next] == '(' {
+		if next := l.wordGap(end); l.version == token.PHP81 && next < len(src) && src[next] == token.CharLeftParen {
 			kind = token.Identifier
 		}
 	}
@@ -344,13 +345,9 @@ func keyword(label string) token.Kind {
 	}
 	var buf [token.LongestKeyword]byte
 	for i := range len(label) {
-		c := label[i]
-		if 'A' <= c && c <= 'Z' {
-			c += 'a' - 'A'
-		}
-		buf[i] = c
+		buf[i] = lowerASCII(label[i])
 	}
-	if string(buf[:len(label)]) == "enum" {
+	if string(buf[:len(label)]) == keywordEnum {
 		return token.Enum
 	}
 	if kind, ok := token.Keyword(string(buf[:len(label)])); ok {
@@ -374,7 +371,7 @@ func (l *lexer) enumKind(end int) token.Kind {
 	if next == end || next >= len(l.src) || !isLabelStart(l.src[next]) {
 		return token.Identifier
 	}
-	if hasPrefixFold(l.src[next:], "extends") || hasPrefixFold(l.src[next:], "implements") {
+	if hasPrefixFold(l.src[next:], token.Extends.Text()) || hasPrefixFold(l.src[next:], token.Implements.Text()) {
 		return token.Identifier
 	}
 	return token.Enum
@@ -382,13 +379,14 @@ func (l *lexer) enumKind(end int) token.Kind {
 
 func (l *lexer) yieldFrom(end int) (int, bool) {
 	next := l.wordGap(end)
-	if next == end || !hasPrefixFold(l.src[next:], "from") {
+	if next == end || !hasPrefixFold(l.src[next:], keywordFrom) {
 		return 0, false
 	}
-	if next+4 < len(l.src) && isLabelChar(l.src[next+4]) {
+	end = next + len(keywordFrom)
+	if end < len(l.src) && isLabelChar(l.src[end]) {
 		return 0, false
 	}
-	return next + 4, true
+	return end, true
 }
 
 func (l *lexer) ampersand() token.Kind {
@@ -396,7 +394,7 @@ func (l *lexer) ampersand() token.Kind {
 		return token.Ampersand
 	}
 	next := l.wordGap(l.pos + 1)
-	if next < len(l.src) && (l.src[next] == '$' || strings.HasPrefix(l.src[next:], "...")) {
+	if next < len(l.src) && (l.src[next] == token.CharDollar || strings.HasPrefix(l.src[next:], token.TextEllipsis)) {
 		return token.AmpersandFollowedByVarOrVararg
 	}
 	return token.AmpersandNotFollowedByVarOrVararg
@@ -411,13 +409,13 @@ func (l *lexer) number() {
 	}
 	end := digitsEnd(src, start, isDigit)
 	float := false
-	if end < len(src) && src[end] == '.' {
+	if end < len(src) && src[end] == token.CharDot {
 		float = true
 		end = digitsEnd(src, end+1, isDigit)
 	}
-	if end < len(src) && (src[end] == 'e' || src[end] == 'E') {
+	if end < len(src) && lowerASCII(src[end]) == exponentMarker {
 		exp := end + 1
-		if exp < len(src) && (src[exp] == '+' || src[exp] == '-') {
+		if exp < len(src) && (src[exp] == token.CharPlus || src[exp] == token.CharMinus) {
 			exp++
 		}
 		if exp < len(src) && isDigit(src[exp]) {
@@ -430,28 +428,28 @@ func (l *lexer) number() {
 		return
 	}
 	text := src[start:end]
-	if len(text) > 1 && text[0] == '0' {
-		l.emit(integerKind(text[1:], 8), end)
+	if len(text) > 1 && text[0] == token.CharDigitZero {
+		l.emit(integerKind(text[1:], baseOctal), end)
 		return
 	}
-	l.emit(integerKind(text, 10), end)
+	l.emit(integerKind(text, baseDecimal), end)
 }
 
 func (l *lexer) radixPrefix(i int) (func(byte) bool, int) {
 	src := l.src
-	if len(src)-i <= 2 || src[i] != '0' {
+	if len(src)-i <= 2 || src[i] != token.CharDigitZero {
 		return nil, 0
 	}
 	var digit func(byte) bool
 	base := 0
-	switch src[i+1] {
-	case 'x', 'X':
-		digit, base = isHexDigit, 16
-	case 'b', 'B':
-		digit, base = isBinaryDigit, 2
-	case 'o', 'O':
+	switch lowerASCII(src[i+1]) {
+	case prefixHex:
+		digit, base = isHexDigit, baseHex
+	case prefixBinary:
+		digit, base = isBinaryDigit, baseBinary
+	case prefixOctal:
 		if l.version >= token.PHP81 {
-			digit, base = isOctalDigit, 8
+			digit, base = isOctalDigit, baseOctal
 		}
 	}
 	if base == 0 || !digit(src[i+2]) {
@@ -461,8 +459,8 @@ func (l *lexer) radixPrefix(i int) (func(byte) bool, int) {
 }
 
 func integerKind(digits string, base int) token.Kind {
-	if strings.IndexByte(digits, '_') >= 0 {
-		digits = strings.ReplaceAll(digits, "_", "")
+	if strings.IndexByte(digits, token.CharUnderscore) >= 0 {
+		digits = strings.ReplaceAll(digits, string(token.CharUnderscore), "")
 	}
 	if _, err := strconv.ParseInt(digits, base, 64); errors.Is(err, strconv.ErrRange) {
 		return token.FloatLiteral
@@ -477,7 +475,7 @@ func digitsEnd(src string, i int, digit func(byte) bool) int {
 			i++
 			continue
 		}
-		if src[i] == '_' && i > start && i+1 < len(src) && digit(src[i+1]) {
+		if src[i] == token.CharUnderscore && i > start && i+1 < len(src) && digit(src[i+1]) {
 			i += 2
 			continue
 		}
@@ -490,9 +488,9 @@ func (l *lexer) singleQuoted(i int) {
 	src := l.src
 	for i < len(src) {
 		switch src[i] {
-		case '\\':
+		case token.CharBackslash:
 			i += 2
-		case '\'':
+		case token.CharSingleQuote:
 			l.emit(token.ConstantString, i+1)
 			return
 		default:
@@ -506,18 +504,18 @@ func (l *lexer) doubleQuoted(i int) {
 	src := l.src
 	for j := i; j < len(src); j++ {
 		switch src[j] {
-		case '\\':
+		case token.CharBackslash:
 			j++
-		case '"':
+		case token.CharDoubleQuote:
 			l.emit(token.ConstantString, j+1)
 			return
-		case '$':
-			if j+1 < len(src) && (isLabelStart(src[j+1]) || src[j+1] == '{') {
+		case token.CharDollar:
+			if j+1 < len(src) && (isLabelStart(src[j+1]) || src[j+1] == token.CharLeftBrace) {
 				l.interpolatedString(i)
 				return
 			}
-		case '{':
-			if j+1 < len(src) && src[j+1] == '$' {
+		case token.CharLeftBrace:
+			if j+1 < len(src) && src[j+1] == token.CharDollar {
 				l.interpolatedString(i)
 				return
 			}
@@ -531,7 +529,7 @@ func (l *lexer) doubleQuoted(i int) {
 
 func (l *lexer) interpolatedString(bodyStart int) {
 	l.emit(token.DoubleQuote, bodyStart)
-	l.interpolated('"', 0, "")
+	l.interpolated(token.CharDoubleQuote, 0, "")
 	if l.pos < len(l.src) {
 		l.emit(token.DoubleQuote, l.pos+1)
 	}
@@ -541,7 +539,7 @@ func (l *lexer) interpolated(terminator byte, bodyStart int, label string) {
 	src := l.src
 	i := l.pos
 	for i < len(src) {
-		if label != "" && (i == bodyStart || src[i-1] == '\n' || src[i-1] == '\r') {
+		if label != "" && (i == bodyStart || src[i-1] == token.CharNewline || src[i-1] == token.CharCarriageReturn) {
 			if end, ok := closingLabel(src, i, label); ok {
 				l.text(i)
 				l.emit(token.EndHeredoc, end)
@@ -550,27 +548,27 @@ func (l *lexer) interpolated(terminator byte, bodyStart int, label string) {
 		}
 		c := src[i]
 		switch {
-		case c == '\\':
+		case c == token.CharBackslash:
 			i += 2
 			continue
 		case terminator != 0 && c == terminator:
 			l.text(i)
 			return
-		case c == '$' && i+1 < len(src) && isLabelStart(src[i+1]):
+		case c == token.CharDollar && i+1 < len(src) && isLabelStart(src[i+1]):
 			l.text(i)
 			l.variableInString()
 			i = l.pos
 			continue
-		case c == '$' && i+1 < len(src) && src[i+1] == '{':
+		case c == token.CharDollar && i+1 < len(src) && src[i+1] == token.CharLeftBrace:
 			l.text(i)
 			l.emit(token.DollarOpenCurlyBraces, i+2)
-			if end := labelEndAt(src, l.pos); end > l.pos && end < len(src) && (src[end] == '[' || src[end] == '}') {
+			if end := labelEndAt(src, l.pos); end > l.pos && end < len(src) && (src[end] == token.CharLeftBracket || src[end] == token.CharRightBrace) {
 				l.emit(token.StringVarname, end)
 			}
 			l.embeddedCode()
 			i = l.pos
 			continue
-		case c == '{' && i+1 < len(src) && src[i+1] == '$':
+		case c == token.CharLeftBrace && i+1 < len(src) && src[i+1] == token.CharDollar:
 			l.text(i)
 			l.emit(token.CurlyOpen, i+1)
 			l.embeddedCode()
@@ -605,15 +603,15 @@ func (l *lexer) variableInString() {
 	l.emit(token.Variable, labelEnd(src, l.pos+2))
 	i := l.pos
 	switch {
-	case i < len(src) && src[i] == '[':
+	case i < len(src) && src[i] == token.CharLeftBracket:
 		l.emit(token.LeftBracket, i+1)
 		l.offsetInString()
-	case strings.HasPrefix(src[i:], "->") && i+2 < len(src) && isLabelStart(src[i+2]):
-		l.emit(token.ObjectOperator, i+2)
-		l.emit(token.Identifier, labelEnd(src, i+3))
-	case strings.HasPrefix(src[i:], "?->") && i+3 < len(src) && isLabelStart(src[i+3]) && token.NullsafeObjectOperator.In(l.version):
-		l.emit(token.NullsafeObjectOperator, i+3)
-		l.emit(token.Identifier, labelEnd(src, i+4))
+	case strings.HasPrefix(src[i:], token.TextObjectOperator) && isLabelStart(at(src, i+len(token.TextObjectOperator))):
+		l.emit(token.ObjectOperator, i+len(token.TextObjectOperator))
+		l.emit(token.Identifier, labelEnd(src, l.pos+1))
+	case strings.HasPrefix(src[i:], token.TextNullsafeObjectOperator) && isLabelStart(at(src, i+len(token.TextNullsafeObjectOperator))) && token.NullsafeObjectOperator.In(l.version):
+		l.emit(token.NullsafeObjectOperator, i+len(token.TextNullsafeObjectOperator))
+		l.emit(token.Identifier, labelEnd(src, l.pos+1))
 	}
 }
 
@@ -622,16 +620,16 @@ func (l *lexer) offsetInString() {
 	for l.pos < len(src) {
 		i := l.pos
 		switch c := src[i]; {
-		case c == ']':
+		case c == token.CharRightBracket:
 			l.emit(token.RightBracket, i+1)
 			return
-		case c == '$' && i+1 < len(src) && isLabelStart(src[i+1]):
+		case c == token.CharDollar && i+1 < len(src) && isLabelStart(src[i+1]):
 			l.emit(token.Variable, labelEnd(src, i+2))
 		case isLabelStart(c):
 			l.emit(token.Identifier, labelEnd(src, i+1))
 		case isDigit(c):
 			l.emit(token.NumString, l.offsetNumberEnd(i))
-		case c == '-' || c == '[':
+		case c == token.CharMinus || c == token.CharLeftBracket:
 			kind, n := token.Punctuator(src[i:i+1], l.version)
 			l.emit(kind, i+n)
 		default:
@@ -649,12 +647,9 @@ func (l *lexer) offsetNumberEnd(i int) int {
 
 func (l *lexer) heredoc() bool {
 	src := l.src
-	i := l.pos + 3
-	for i < len(src) && (src[i] == ' ' || src[i] == '\t') {
-		i++
-	}
+	i := skipSpaces(src, l.pos+len(token.TextHeredocStart))
 	quote := byte(0)
-	if i < len(src) && (src[i] == '\'' || src[i] == '"') {
+	if i < len(src) && (src[i] == token.CharSingleQuote || src[i] == token.CharDoubleQuote) {
 		quote = src[i]
 		i++
 	}
@@ -675,7 +670,7 @@ func (l *lexer) heredoc() bool {
 		return false
 	}
 	l.emit(token.StartHeredoc, bodyStart)
-	if quote == '\'' {
+	if quote == token.CharSingleQuote {
 		l.nowdoc(bodyStart, label)
 		return true
 	}
@@ -691,7 +686,7 @@ func (l *lexer) nowdoc(bodyStart int, label string) {
 			l.emit(token.EndHeredoc, end)
 			return
 		}
-		nl := strings.IndexAny(src[i:], "\r\n")
+		nl := strings.IndexAny(src[i:], token.TextCRLF)
 		if nl < 0 {
 			break
 		}
@@ -701,9 +696,7 @@ func (l *lexer) nowdoc(bodyStart int, label string) {
 }
 
 func closingLabel(src string, i int, label string) (int, bool) {
-	for i < len(src) && (src[i] == ' ' || src[i] == '\t') {
-		i++
-	}
+	i = skipSpaces(src, i)
 	if !strings.HasPrefix(src[i:], label) {
 		return 0, false
 	}
@@ -716,18 +709,26 @@ func closingLabel(src string, i int, label string) (int, bool) {
 
 func newlineEnd(src string, i int) (int, bool) {
 	switch {
-	case strings.HasPrefix(src[i:], "\r\n"):
-		return i + 2, true
-	case i < len(src) && (src[i] == '\n' || src[i] == '\r'):
+	case strings.HasPrefix(src[i:], token.TextCRLF):
+		return i + len(token.TextCRLF), true
+	case i < len(src) && (src[i] == token.CharNewline || src[i] == token.CharCarriageReturn):
 		return i + 1, true
 	}
 	return i, false
 }
 
+var longestCastName = func() int {
+	n := 0
+	for name := range castKinds {
+		n = max(n, len(name))
+	}
+	return n
+}()
+
 var castKinds = map[string]token.Kind{
 	"int": token.IntCast, "integer": token.IntCast,
 	"bool": token.BoolCast, "boolean": token.BoolCast,
-	"float": token.FloatCast, "double": token.FloatCast, "real": token.FloatCast,
+	"float": token.FloatCast, "double": token.FloatCast, token.TextRealCast: token.FloatCast,
 	"string": token.StringCast, "binary": token.StringCast,
 	"array": token.ArrayCast, "object": token.ObjectCast,
 	"unset": token.UnsetCast, "void": token.VoidCast,
@@ -740,7 +741,7 @@ func (l *lexer) cast() bool {
 	for i < len(src) && isLetter(src[i]) {
 		i++
 	}
-	if i == nameStart || i-nameStart > len("integer") {
+	if i == nameStart || i-nameStart > longestCastName {
 		return false
 	}
 	kind, ok := castKinds[strings.ToLower(src[nameStart:i])]
@@ -748,7 +749,7 @@ func (l *lexer) cast() bool {
 		return false
 	}
 	i = skipSpaces(src, i)
-	if i >= len(src) || src[i] != ')' {
+	if i >= len(src) || src[i] != token.CharRightParen {
 		return false
 	}
 	l.emit(kind, i+1)
@@ -758,15 +759,11 @@ func (l *lexer) cast() bool {
 func (l *lexer) blockComment() {
 	src, start := l.src, l.pos
 	kind := token.Comment
-	if len(src)-start > 3 && src[start+2] == '*' && isWhitespace(src[start+3]) {
+	body := start + len(token.TextBlockCommentStart)
+	if at(src, body) == token.CharAsterisk && isWhitespace(at(src, body+1)) {
 		kind = token.DocComment
 	}
-	end := strings.Index(src[start+2:], "*/")
-	if end < 0 {
-		l.emit(kind, len(src))
-		return
-	}
-	l.emit(kind, start+2+end+2)
+	l.emit(kind, blockCommentEnd(src, body))
 }
 
 func (l *lexer) lineCommentEnd(start int) int {
@@ -781,10 +778,10 @@ func (l *lexer) lineCommentEnd(start int) int {
 func lineCommentEnd(src string, i int) int {
 	for ; i < len(src); i++ {
 		switch src[i] {
-		case '\n', '\r':
+		case token.CharNewline, token.CharCarriageReturn:
 			return i
-		case '?':
-			if i+1 < len(src) && src[i+1] == '>' {
+		case token.CharQuestion:
+			if strings.HasPrefix(src[i:], token.TextCloseTag) {
 				return i
 			}
 		}
@@ -802,14 +799,10 @@ func skipTrivia(src string, i int) int {
 		switch {
 		case isWhitespace(src[i]):
 			i++
-		case src[i] == '#' && !strings.HasPrefix(src[i:], "#[") || strings.HasPrefix(src[i:], "//"):
+		case src[i] == token.CharHash && !strings.HasPrefix(src[i:], token.TextAttribute) || strings.HasPrefix(src[i:], token.TextLineComment):
 			i = lineCommentEnd(src, i)
-		case strings.HasPrefix(src[i:], "/*"):
-			end := strings.Index(src[i+2:], "*/")
-			if end < 0 {
-				return len(src)
-			}
-			i += 2 + end + 2
+		case strings.HasPrefix(src[i:], token.TextBlockCommentStart):
+			i = blockCommentEnd(src, i+len(token.TextBlockCommentStart))
 		default:
 			return i
 		}
@@ -817,12 +810,27 @@ func skipTrivia(src string, i int) int {
 	return i
 }
 
+func blockCommentEnd(src string, body int) int {
+	end := strings.Index(src[body:], token.TextBlockCommentEnd)
+	if end < 0 {
+		return len(src)
+	}
+	return body + end + len(token.TextBlockCommentEnd)
+}
+
+func at(src string, i int) byte {
+	if i >= len(src) {
+		return 0
+	}
+	return src[i]
+}
+
 func hasPrefixFold(s, prefix string) bool {
 	return len(s) >= len(prefix) && strings.EqualFold(s[:len(prefix)], prefix)
 }
 
 func skipSpaces(src string, i int) int {
-	for i < len(src) && (src[i] == ' ' || src[i] == '\t') {
+	for i < len(src) && (src[i] == token.CharSpace || src[i] == token.CharTab) {
 		i++
 	}
 	return i
@@ -843,7 +851,7 @@ func labelEndAt(src string, i int) int {
 }
 
 func qualifiedEnd(src string, i int) int {
-	for i+1 < len(src) && src[i] == '\\' && isLabelStart(src[i+1]) {
+	for i+1 < len(src) && src[i] == token.CharBackslash && isLabelStart(src[i+1]) {
 		i = labelEnd(src, i+2)
 	}
 	return i
@@ -862,16 +870,16 @@ const (
 var charClasses = func() (t [256]charClass) {
 	for c := range 256 {
 		b := byte(c)
-		if b == ' ' || b == '\t' || b == '\n' || b == '\r' {
+		if b == token.CharSpace || b == token.CharTab || b == token.CharNewline || b == token.CharCarriageReturn {
 			t[c] |= classWhitespace
 		}
-		if 'a' <= b && b <= 'z' || 'A' <= b && b <= 'Z' {
+		if token.CharLowerA <= b && b <= token.CharLowerZ || token.CharUpperA <= b && b <= token.CharUpperZ {
 			t[c] |= classLetter | classLabelStart | classLabelChar
 		}
-		if '0' <= b && b <= '9' {
+		if token.CharDigitZero <= b && b <= token.CharDigitNine {
 			t[c] |= classDigit | classLabelChar
 		}
-		if b == '_' || b >= 0x80 {
+		if b == token.CharUnderscore || b >= utf8.RuneSelf {
 			t[c] |= classLabelStart | classLabelChar
 		}
 	}
@@ -883,6 +891,29 @@ func isLetter(c byte) bool      { return charClasses[c]&classLetter != 0 }
 func isLabelStart(c byte) bool  { return charClasses[c]&classLabelStart != 0 }
 func isLabelChar(c byte) bool   { return charClasses[c]&classLabelChar != 0 }
 func isDigit(c byte) bool       { return charClasses[c]&classDigit != 0 }
-func isBinaryDigit(c byte) bool { return c == '0' || c == '1' }
-func isOctalDigit(c byte) bool  { return '0' <= c && c <= '7' }
-func isHexDigit(c byte) bool    { return isDigit(c) || 'a' <= c && c <= 'f' || 'A' <= c && c <= 'F' }
+func isBinaryDigit(c byte) bool { return c == token.CharDigitZero || c == token.CharDigitOne }
+func isOctalDigit(c byte) bool  { return token.CharDigitZero <= c && c <= token.CharDigitSeven }
+func isHexDigit(c byte) bool {
+	return isDigit(c) || token.CharLowerA <= lowerASCII(c) && lowerASCII(c) <= token.CharLowerF
+}
+
+func lowerASCII(c byte) byte {
+	if token.CharUpperA <= c && c <= token.CharUpperZ {
+		return c + token.CharLowerA - token.CharUpperA
+	}
+	return c
+}
+
+const (
+	binaryStringPrefix = 'b'
+	exponentMarker     = 'e'
+	prefixHex          = 'x'
+	prefixBinary       = 'b'
+	prefixOctal        = 'o'
+	keywordEnum        = "enum"
+	keywordFrom        = "from"
+	baseBinary         = 2
+	baseOctal          = 8
+	baseDecimal        = 10
+	baseHex            = 16
+)
