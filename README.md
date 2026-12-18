@@ -25,6 +25,7 @@ go get github.com/stubbedev/php-parser-go
 | `parser` | `parser.Parse` and `parser.ParseCode` build an `*ast.File` from source; `parser.NewDocument` reparses a changing source incrementally |
 | `names` | `names.Resolve` gives the fully qualified name of every class, function and constant name in a tree |
 | `phpdoc` | `Doc.Parse` reads a doc comment into its summary, description and tags, with PHPStan and Psalm types |
+| `symbols` | `symbols.Build` lists the classes, interfaces, traits, enums, members, functions and constants a file declares |
 
 Positions are byte offsets into the source (`ast.Span{Start, End}`), so
 `n.Span().Text(src)` returns the text of any node. `ast.NewLines(src)` maps offsets to
@@ -78,6 +79,20 @@ import or namespace changed it resolves the whole tree again.
 `table.Class(name, offset)` resolves a class name that is not a node of the
 tree, such as one in a doc comment, through the namespace and imports in
 effect at `offset`.
+
+## Symbols
+
+`symbols.Build(tree, src, names)` lists what a file declares, with resolved
+names: classes, interfaces, traits and enums with their parents, interfaces,
+traits and members; methods, properties (promoted constructor parameters
+included), class constants and enum cases with visibility, `private(set)`,
+modifiers, types and parameters; functions; and constants from `const` and
+`define('NAME', ...)`. Types are text with class names fully qualified
+(`?\App\Model|int`), so they parse as PHPDoc types. Spans point back into
+the source for the declaration, its name, its doc comment and default
+values. A table needs no tree: `Table.Encode` and `symbols.Decode` store it
+in the same kind of checked binary form as a tree, so an index of a whole
+project loads without parsing it.
 
 ## Doc comments
 
