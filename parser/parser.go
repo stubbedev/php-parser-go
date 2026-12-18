@@ -44,16 +44,16 @@ const (
 type lexFunc func(dst []lexer.Token, src string, version token.Version) []lexer.Token
 
 var lexers = [...]lexFunc{
-	ast.ModeFile: lexer.AppendSyntax,
-	ast.ModeCode: lexer.AppendSyntaxCode,
+	lexer.ModeFile: lexer.AppendSyntax,
+	lexer.ModeCode: lexer.AppendSyntaxCode,
 }
 
 func Parse(src string, version token.Version) (*ast.File, error) {
-	return parse(src, version, ast.ModeFile)
+	return parse(src, version, lexer.ModeFile)
 }
 
 func ParseCode(src string, version token.Version) (*ast.File, error) {
-	return parse(src, version, ast.ModeCode)
+	return parse(src, version, lexer.ModeCode)
 }
 
 type workspace struct {
@@ -112,7 +112,7 @@ func (t *tokenBuffer) room(n int) ([]lexer.Token, error) {
 	return mem.Elems()[:0], nil
 }
 
-func parse(src string, version token.Version, mode ast.Mode) (*ast.File, error) {
+func parse(src string, version token.Version, mode lexer.Mode) (*ast.File, error) {
 	w := takeWorkspace()
 	buf, err := w.tokens.room(len(src) + tokenSlack)
 	if err != nil {

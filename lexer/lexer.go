@@ -9,6 +9,13 @@ import (
 	"github.com/stubbedev/php-parser-go/token"
 )
 
+type Mode uint8
+
+const (
+	ModeFile Mode = iota
+	ModeCode
+)
+
 type Token struct {
 	Kind  token.Kind
 	Start uint32

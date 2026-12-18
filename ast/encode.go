@@ -15,6 +15,7 @@ import (
 	"sync"
 	"unsafe"
 
+	"github.com/stubbedev/php-parser-go/lexer"
 	"github.com/stubbedev/php-parser-go/token"
 )
 
@@ -48,7 +49,7 @@ type header struct {
 	order     uint32
 	sourceLen uint32
 	version   token.Version
-	mode      Mode
+	mode      lexer.Mode
 	_         [2]byte
 	root      NodeID
 	shebang   Span
@@ -184,7 +185,7 @@ func appendDiagnostics(buf []byte, lists ...[]Error) []byte {
 	return buf
 }
 
-func Decode(r io.Reader, src string, version token.Version, mode Mode) (*File, error) {
+func Decode(r io.Reader, src string, version token.Version, mode lexer.Mode) (*File, error) {
 	var h header
 	if err := readFull(r, h.bytes()); err != nil {
 		return nil, fmt.Errorf(errDecodingHeader, err)
@@ -219,7 +220,7 @@ func readFull(r io.Reader, buf []byte) error {
 	return err
 }
 
-func (h *header) check(src string, version token.Version, mode Mode) error {
+func (h *header) check(src string, version token.Version, mode lexer.Mode) error {
 	switch {
 	case string(h.magic[:]) != encodingMagic:
 		return fmt.Errorf(errNotEncoded, ErrCorrupt)

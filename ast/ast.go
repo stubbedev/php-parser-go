@@ -11,6 +11,7 @@ import (
 	memory "github.com/stubbedev/memory-go"
 
 	"github.com/stubbedev/php-parser-go/internal/offheap"
+	"github.com/stubbedev/php-parser-go/lexer"
 	"github.com/stubbedev/php-parser-go/token"
 )
 
@@ -190,16 +191,9 @@ func (l Nodes[T]) All() iter.Seq2[int, T] {
 	}
 }
 
-type Mode uint8
-
-const (
-	ModeFile Mode = iota
-	ModeCode
-)
-
 type File struct {
 	Version  token.Version
-	Mode     Mode
+	Mode     lexer.Mode
 	Shebang  Span
 	Errors   []Error
 	Warnings []Error

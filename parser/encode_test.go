@@ -9,6 +9,7 @@ import (
 	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/internal/phpref"
 	"github.com/stubbedev/php-parser-go/internal/treetest"
+	"github.com/stubbedev/php-parser-go/lexer"
 	"github.com/stubbedev/php-parser-go/token"
 )
 
@@ -21,7 +22,7 @@ func encode(tb testing.TB, tree *ast.File, src string) []byte {
 	return buf.Bytes()
 }
 
-func checkRoundTrip(t *testing.T, name, src string, version token.Version, mode ast.Mode) {
+func checkRoundTrip(t *testing.T, name, src string, version token.Version, mode lexer.Mode) {
 	t.Helper()
 	tree, err := parse(src, version, mode)
 	tree = treetest.Keep(t, tree, err)
@@ -41,12 +42,12 @@ func checkRoundTrip(t *testing.T, name, src string, version token.Version, mode 
 
 func TestEncodedTreesDecodeToTheSameTree(t *testing.T) {
 	for _, src := range programs {
-		for _, mode := range []ast.Mode{ast.ModeFile, ast.ModeCode} {
+		for _, mode := range []lexer.Mode{lexer.ModeFile, lexer.ModeCode} {
 			checkRoundTrip(t, src, src, token.Latest, mode)
 		}
 	}
 	for path, src := range phpref.ReadAll(t, phpref.Corpus(t)) {
-		checkRoundTrip(t, path, src, token.PHP74, ast.ModeFile)
+		checkRoundTrip(t, path, src, token.PHP74, lexer.ModeFile)
 	}
 }
 
@@ -64,19 +65,19 @@ func TestDecodeRefusesBytesWrittenForSomethingElse(t *testing.T) {
 		bytes   []byte
 		src     string
 		version token.Version
-		mode    ast.Mode
+		mode    lexer.Mode
 		want    error
 	}{
-		{"other source", encoded, src + " ", token.PHP84, ast.ModeFile, ast.ErrStale},
-		{"same length, other source", encoded, src[:len(src)-1] + "]", token.PHP84, ast.ModeFile, ast.ErrStale},
-		{"other version", encoded, src, token.PHP85, ast.ModeFile, ast.ErrStale},
-		{"other mode", encoded, src, token.PHP84, ast.ModeCode, ast.ErrStale},
-		{"empty", nil, src, token.PHP84, ast.ModeFile, ast.ErrCorrupt},
-		{"truncated", encoded[:len(encoded)-1], src, token.PHP84, ast.ModeFile, ast.ErrCorrupt},
-		{"flipped magic", flipped(0), src, token.PHP84, ast.ModeFile, ast.ErrCorrupt},
-		{"flipped header", flipped(60), src, token.PHP84, ast.ModeFile, ast.ErrCorrupt},
-		{"flipped diagnostics", flipped(100), src, token.PHP84, ast.ModeFile, ast.ErrCorrupt},
-		{"flipped tree", flipped(len(encoded) - 1), src, token.PHP84, ast.ModeFile, ast.ErrCorrupt},
+		{"other source", encoded, src + " ", token.PHP84, lexer.ModeFile, ast.ErrStale},
+		{"same length, other source", encoded, src[:len(src)-1] + "]", token.PHP84, lexer.ModeFile, ast.ErrStale},
+		{"other version", encoded, src, token.PHP85, lexer.ModeFile, ast.ErrStale},
+		{"other mode", encoded, src, token.PHP84, lexer.ModeCode, ast.ErrStale},
+		{"empty", nil, src, token.PHP84, lexer.ModeFile, ast.ErrCorrupt},
+		{"truncated", encoded[:len(encoded)-1], src, token.PHP84, lexer.ModeFile, ast.ErrCorrupt},
+		{"flipped magic", flipped(0), src, token.PHP84, lexer.ModeFile, ast.ErrCorrupt},
+		{"flipped header", flipped(60), src, token.PHP84, lexer.ModeFile, ast.ErrCorrupt},
+		{"flipped diagnostics", flipped(100), src, token.PHP84, lexer.ModeFile, ast.ErrCorrupt},
+		{"flipped tree", flipped(len(encoded) - 1), src, token.PHP84, lexer.ModeFile, ast.ErrCorrupt},
 	}
 	for _, c := range cases {
 		decoded, err := ast.Decode(bytes.NewReader(c.bytes), c.src, c.version, c.mode)
@@ -102,7 +103,7 @@ func BenchmarkDecode(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		for _, c := range all {
-			tree, err := ast.Decode(bytes.NewReader(c.encoded), c.src, token.Latest, ast.ModeFile)
+			tree, err := ast.Decode(bytes.NewReader(c.encoded), c.src, token.Latest, lexer.ModeFile)
 			treetest.Close(b, tree, err)
 		}
 	}
