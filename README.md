@@ -43,6 +43,14 @@ when the kind matches. A missing child is a nil view (`IsNil`), and a list is
 an `ast.Nodes[T]`. `n.ID()` and `File.Node` name a node by a 4-byte ID that
 can be stored anywhere.
 
+`File.Encode` writes a tree to disk in a binary form, and `ast.Decode`
+reads it back about nine times faster than parsing the source again: the
+tree's memory block is written and read as it is, behind a fixed header.
+Decode checks the bytes against the source, the PHP version, the parse mode
+and the build of this module, and returns `ast.ErrStale` or `ast.ErrCorrupt`
+instead of a tree that doesn't belong to them. The bytes are in the byte
+order of the machine that wrote them.
+
 The kinds are declared once in `ast/gen/schema.go`; `just generate` writes
 the views, the `Kind` constants and the builder the parser uses from it.
 

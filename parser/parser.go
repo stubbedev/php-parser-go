@@ -43,12 +43,17 @@ const (
 
 type lexFunc func(dst []lexer.Token, src string, version token.Version) []lexer.Token
 
+var lexers = [...]lexFunc{
+	ast.ModeFile: lexer.AppendSyntax,
+	ast.ModeCode: lexer.AppendSyntaxCode,
+}
+
 func Parse(src string, version token.Version) (*ast.File, error) {
-	return parse(src, version, lexer.AppendSyntax)
+	return parse(src, version, ast.ModeFile)
 }
 
 func ParseCode(src string, version token.Version) (*ast.File, error) {
-	return parse(src, version, lexer.AppendSyntaxCode)
+	return parse(src, version, ast.ModeCode)
 }
 
 type workspace struct {
@@ -107,14 +112,14 @@ func (t *tokenBuffer) room(n int) ([]lexer.Token, error) {
 	return mem.Elems()[:0], nil
 }
 
-func parse(src string, version token.Version, lex lexFunc) (*ast.File, error) {
+func parse(src string, version token.Version, mode ast.Mode) (*ast.File, error) {
 	w := takeWorkspace()
 	buf, err := w.tokens.room(len(src) + tokenSlack)
 	if err != nil {
 		return nil, fmt.Errorf(errParsing, len(src), err)
 	}
 	b := w.b
-	all := lex(buf, src, version)
+	all := lexers[mode](buf, src, version)
 	all, shebang := skipShebang(src, all)
 	p := &parser{src: src, version: version, b: b, toks: all[:0], stmts: w.stmts}
 	pending := 0
@@ -140,7 +145,7 @@ func parse(src string, version token.Version, lex lexFunc) (*ast.File, error) {
 	if err != nil {
 		return nil, fmt.Errorf(errParsing, len(src), err)
 	}
-	file.Version, file.Shebang, file.Errors, file.Warnings = version, shebang, p.errors, p.warnings
+	file.Version, file.Mode, file.Shebang, file.Errors, file.Warnings = version, mode, shebang, p.errors, p.warnings
 	return file, nil
 }
 

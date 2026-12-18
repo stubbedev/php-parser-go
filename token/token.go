@@ -251,7 +251,7 @@ const (
 	Backtick
 	Ampersand
 
-	kindCount
+	NumKinds
 )
 
 type spec struct {
@@ -264,7 +264,7 @@ func charSpec(c byte) spec {
 	return spec{text, text}
 }
 
-var specs = [kindCount]spec{
+var specs = [NumKinds]spec{
 	Invalid:               {"T_INVALID", ""},
 	InlineHTML:            {"T_INLINE_HTML", ""},
 	OpenTag:               {"T_OPEN_TAG", ""},
@@ -457,7 +457,7 @@ func (k Kind) String() string {
 	return specs[k].php
 }
 
-var introduced = [kindCount]Version{
+var introduced = [NumKinds]Version{
 	NameQualified:                     PHP80,
 	NameFullyQualified:                PHP80,
 	NameRelative:                      PHP80,
@@ -573,7 +573,7 @@ func packPunctuator(src string) uint32 {
 
 var punctuators = func() (byFirst [256][]punctuator) {
 	for n := longestPunctuator; n > 0; n-- {
-		for k := Attribute; k < kindCount; k++ {
+		for k := Attribute; k < NumKinds; k++ {
 			if text := specs[k].text; len(text) == n {
 				byFirst[text[0]] = append(byFirst[text[0]], punctuator{
 					bytes: packPunctuator(text),
