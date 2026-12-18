@@ -1,0 +1,183 @@
+package phpdoc
+
+import (
+	"iter"
+	"strings"
+
+	"github.com/stubbedev/php-parser-go/ast"
+	"github.com/stubbedev/php-parser-go/token"
+)
+
+type TagFlags uint8
+
+const (
+	TagStatic TagFlags = 1 << iota
+	TagByRef
+	TagVariadic
+	TagNegated
+	TagEquality
+)
+
+type Tag struct {
+	Span        ast.Span
+	Name        ast.Span
+	Kind        TagKind
+	Prefix      Prefix
+	Variance    Variance
+	Flags       TagFlags
+	Type        Type
+	Bound       Type
+	Default     Type
+	From        Type
+	Variable    ast.Span
+	Ident       ast.Span
+	Alias       ast.Span
+	Description ast.Span
+}
+
+type Doc struct {
+	src         string
+	Span        ast.Span
+	Summary     ast.Span
+	Description ast.Span
+	Tags        []Tag
+	Errors      []ast.Error
+	nodes       []node
+	lists       []TypeID
+	p           parser
+}
+
+func (d *Doc) Parse(src string, comment ast.Span) {
+	d.src, d.Span = src, comment
+	d.Summary, d.Description = ast.Span{}, ast.Span{}
+	d.Tags, d.Errors = d.Tags[:0], d.Errors[:0]
+	d.nodes, d.lists = append(d.nodes[:0], node{}), d.lists[:0]
+	d.p.d = d
+	body := ast.Span{Start: comment.Start, End: comment.End}
+	if strings.HasPrefix(comment.Text(src), textCommentStart) {
+		body.Start += uint32(len(textCommentStart))
+	}
+	if strings.HasSuffix(comment.Text(src), token.TextBlockCommentEnd) && body.End-body.Start >= uint32(len(token.TextBlockCommentEnd)) {
+		body.End -= uint32(len(token.TextBlockCommentEnd))
+	}
+	prose := body
+	first := true
+	for line := range d.lines(body) {
+		if line.Start >= line.End || src[line.Start] != token.CharAt {
+			continue
+		}
+		if first {
+			prose.End, first = line.Start, false
+		}
+		d.Tags = append(d.Tags, Tag{Span: ast.Span{Start: line.Start, End: body.End}})
+	}
+	for i := range d.Tags {
+		if i+1 < len(d.Tags) {
+			d.Tags[i].Span.End = d.Tags[i+1].Span.Start
+		}
+		d.Tags[i].Span.End = d.trimEnd(d.Tags[i].Span)
+		d.p.tag(&d.Tags[i])
+	}
+	d.prose(prose)
+}
+
+func (d *Doc) lines(body ast.Span) iter.Seq[ast.Span] {
+	return func(yield func(ast.Span) bool) {
+		at := body.Start
+		for at <= body.End {
+			end := body.End
+			if nl := strings.IndexByte(d.src[at:body.End], token.CharNewline); nl >= 0 {
+				end = at + uint32(nl)
+			}
+			if !yield(ast.Span{Start: d.lineContent(at, end), End: end}) {
+				return
+			}
+			at = end + 1
+		}
+	}
+}
+
+func (d *Doc) lineContent(at, end uint32) uint32 {
+	for at < end && isSpace(d.src[at]) {
+		at++
+	}
+	if at < end && d.src[at] == token.CharAsterisk {
+		at++
+	}
+	for at < end && isSpace(d.src[at]) {
+		at++
+	}
+	return at
+}
+
+func (d *Doc) trimEnd(s ast.Span) uint32 {
+	end := s.End
+	for {
+		for end > s.Start && isSpace(d.src[end-1]) {
+			end--
+		}
+		if end == s.Start || d.src[end-1] != token.CharAsterisk {
+			return end
+		}
+		before := end - 1
+		for before > s.Start && isHorizontalSpace(d.src[before-1]) {
+			before--
+		}
+		if before == s.Start || d.src[before-1] != token.CharNewline {
+			return end
+		}
+		end = before
+	}
+}
+
+func (d *Doc) prose(region ast.Span) {
+	var summary, rest ast.Span
+	inSummary, summaryDone := false, false
+	for line := range d.lines(region) {
+		end := d.trimEnd(line)
+		switch {
+		case line.Start >= end:
+			summaryDone = summaryDone || inSummary
+		case !inSummary:
+			summary, inSummary = ast.Span{Start: line.Start, End: end}, true
+		case !summaryDone:
+			summary.End = end
+		case rest.End == 0:
+			rest = ast.Span{Start: line.Start, End: end}
+		default:
+			rest.End = end
+		}
+	}
+	d.Summary, d.Description = summary, rest
+}
+
+func (d *Doc) Prose(s ast.Span) string {
+	var b strings.Builder
+	for line := range d.lines(s) {
+		if b.Len() > 0 {
+			b.WriteByte(token.CharNewline)
+		}
+		b.WriteString(ast.Span{Start: line.Start, End: d.trimEnd(line)}.Text(d.src))
+	}
+	return b.String()
+}
+
+func (d *Doc) Names() iter.Seq[Type] {
+	return func(yield func(Type) bool) {
+		for id := range d.nodes {
+			if d.nodes[id].kind == KindName && !yield(Type{d, TypeID(id)}) {
+				return
+			}
+		}
+	}
+}
+
+func (d *Doc) TagsOf(kind TagKind) iter.Seq[*Tag] {
+	return func(yield func(*Tag) bool) {
+		for i := range d.Tags {
+			if d.Tags[i].Kind == kind && !yield(&d.Tags[i]) {
+				return
+			}
+		}
+	}
+}

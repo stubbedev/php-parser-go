@@ -24,6 +24,7 @@ go get github.com/stubbedev/php-parser-go
 | `ast` | The syntax tree: node kinds, typed views, byte-offset spans, `ast.Walk`, and cursor and line helpers |
 | `parser` | `parser.Parse` and `parser.ParseCode` build an `*ast.File` from source; `parser.NewDocument` reparses a changing source incrementally |
 | `names` | `names.Resolve` gives the fully qualified name of every class, function and constant name in a tree |
+| `phpdoc` | `Doc.Parse` reads a doc comment into its summary, description and tags, with PHPStan and Psalm types |
 
 Positions are byte offsets into the source (`ast.Span{Start, End}`), so
 `n.Span().Text(src)` returns the text of any node. `ast.NewLines(src)` maps offsets to
@@ -77,6 +78,23 @@ import or namespace changed it resolves the whole tree again.
 `table.Class(name, offset)` resolves a class name that is not a node of the
 tree, such as one in a doc comment, through the namespace and imports in
 effect at `offset`.
+
+## Doc comments
+
+`File.Docs()` lists the doc comments of a tree and `phpdoc.Doc.Parse(src,
+span)` parses one. A `Doc` holds the summary, the description and the tags,
+and reuses its memory when it parses the next comment. Typed tags (`@param`,
+`@return`, `@var`, `@throws`, `@property`, `@method`, `@template`,
+`@extends`, `@implements`, `@use`, `@mixin`, type aliases and imports,
+assertions, `@param-out`, `@self-out`), with or without a `psalm-` or
+`phpstan-` prefix, carry their type as a tree: unions, intersections,
+nullables, generics, array and object shapes, callables, conditional types,
+literals, constant fetches with wildcards, `T[]` and `T[K]`. A malformed type
+is an entry in `Doc.Errors`, and the tag keeps the text after it as its
+description. `Doc.Names()` lists the class names in the types, to resolve with
+`table.Class(name.Text(), name.Span().Start)`; template names declared by the
+comment or its class are left to the caller. Every doc comment of the corpus
+parses without errors, and every type reparses to itself when printed.
 
 ## Example
 
