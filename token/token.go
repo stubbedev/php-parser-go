@@ -1,10 +1,14 @@
 package token
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"math"
+	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 type Version uint8
@@ -483,26 +487,87 @@ func (k Kind) IsSemiReserved() bool {
 	return k == Identifier || k >= Abstract && k <= TraitConst
 }
 
-var keywords = func() map[string]Kind {
-	m := map[string]Kind{"die": Exit}
+const LongestKeyword = len("__halt_compiler")
+
+type keyword struct {
+	text string
+	kind Kind
+}
+
+type keywordBucket struct{ from, to uint8 }
+
+type keywordTable struct {
+	buckets [LongestKeyword + 1][utf8.RuneSelf]keywordBucket
+	entries []keyword
+}
+
+func keywordText(k Kind) (string, bool) {
+	text := specs[k].text
+	return text, text != "" && !strings.ContainsAny(text, "()")
+}
+
+var keywords = func() (t keywordTable) {
+	t.entries = []keyword{{"die", Exit}}
 	for k := Abstract; k <= TraitConst; k++ {
-		if text := specs[k].text; text != "" && !strings.ContainsAny(text, "()") {
-			m[text] = k
+		if text, ok := keywordText(k); ok {
+			t.entries = append(t.entries, keyword{text, k})
 		}
 	}
-	return m
+	slices.SortFunc(t.entries, func(a, b keyword) int {
+		return cmp.Or(cmp.Compare(len(a.text), len(b.text)), cmp.Compare(a.text, b.text))
+	})
+	if len(t.entries) > math.MaxUint8 {
+		panic(fmt.Sprintf("token: %d keywords overflow the keyword table", len(t.entries)))
+	}
+	for i, e := range t.entries {
+		b := &t.buckets[len(e.text)][e.text[0]]
+		if b.to == 0 {
+			b.from = uint8(i)
+		}
+		b.to = uint8(i + 1)
+	}
+	return t
 }()
 
 func Keyword(lowerLabel string) (Kind, bool) {
-	k, ok := keywords[lowerLabel]
-	return k, ok
+	if len(lowerLabel) == 0 || len(lowerLabel) > LongestKeyword || lowerLabel[0] >= utf8.RuneSelf {
+		return Invalid, false
+	}
+	b := keywords.buckets[len(lowerLabel)][lowerLabel[0]]
+	for _, e := range keywords.entries[b.from:b.to] {
+		if e.text == lowerLabel {
+			return e.kind, true
+		}
+	}
+	return Invalid, false
 }
 
-var punctuators = func() (byFirst [256][]Kind) {
-	for n := 3; n > 0; n-- {
+const longestPunctuator = 3
+
+type punctuator struct {
+	bytes, mask uint32
+	n           uint8
+	kind        Kind
+}
+
+func packPunctuator(src string) uint32 {
+	var w uint32
+	for i := range min(len(src), longestPunctuator) {
+		w |= uint32(src[i]) << (8 * i)
+	}
+	return w
+}
+
+var punctuators = func() (byFirst [256][]punctuator) {
+	for n := longestPunctuator; n > 0; n-- {
 		for k := Attribute; k < kindCount; k++ {
 			if text := specs[k].text; len(text) == n {
-				byFirst[text[0]] = append(byFirst[text[0]], k)
+				byFirst[text[0]] = append(byFirst[text[0]], punctuator{
+					bytes: packPunctuator(text),
+					mask:  1<<(8*n) - 1,
+					n:     uint8(n),
+					kind:  k,
+				})
 			}
 		}
 	}
@@ -510,9 +575,10 @@ var punctuators = func() (byFirst [256][]Kind) {
 }()
 
 func Punctuator(src string, v Version) (Kind, int) {
-	for _, k := range punctuators[src[0]] {
-		if text := specs[k].text; k.In(v) && strings.HasPrefix(src, text) {
-			return k, len(text)
+	w := packPunctuator(src)
+	for _, p := range punctuators[src[0]] {
+		if w&p.mask == p.bytes && p.kind.In(v) {
+			return p.kind, int(p.n)
 		}
 	}
 	return Invalid, 0

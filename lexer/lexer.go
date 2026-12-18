@@ -59,16 +59,29 @@ func (l *lexer) run() []Token {
 }
 
 func (l *lexer) emit(kind token.Kind, end int) {
+	if l.halted || l.haltLeft != 0 || len(l.tokens) == cap(l.tokens) {
+		l.emitSlow(kind, end)
+		return
+	}
+	l.push(kind, end)
+}
+
+func (l *lexer) push(kind token.Kind, end int) {
+	n := len(l.tokens)
+	l.tokens = l.tokens[:n+1]
+	t := &l.tokens[n]
+	t.Kind, t.Start, t.End = kind, uint32(l.pos), uint32(end)
+	l.pos = end
+}
+
+func (l *lexer) emitSlow(kind token.Kind, end int) {
 	if l.halted {
 		return
 	}
-	n := len(l.tokens)
-	if n == cap(l.tokens) {
+	if len(l.tokens) == cap(l.tokens) {
 		l.grow()
 	}
-	l.tokens = l.tokens[:n+1]
-	l.tokens[n] = Token{Kind: kind, Start: uint32(l.pos), End: uint32(end)}
-	l.pos = end
+	l.push(kind, end)
 	if l.haltLeft == 0 || kind.IsTrivia() || kind == token.OpenTag {
 		return
 	}
@@ -278,11 +291,10 @@ func (l *lexer) word() {
 }
 
 func keyword(label string) token.Kind {
-	const longest = len("__halt_compiler")
-	if len(label) > longest {
+	if len(label) > token.LongestKeyword {
 		return token.Identifier
 	}
-	var buf [longest]byte
+	var buf [token.LongestKeyword]byte
 	for i := range len(label) {
 		c := label[i]
 		if 'A' <= c && c <= 'Z' {
@@ -789,23 +801,40 @@ func qualifiedEnd(src string, i int) int {
 	return i
 }
 
-func isWhitespace(c byte) bool {
-	return c == ' ' || c == '\t' || c == '\n' || c == '\r'
-}
+type charClass uint8
 
-func isLetter(c byte) bool {
-	return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z'
-}
+const (
+	classWhitespace charClass = 1 << iota
+	classLetter
+	classDigit
+	classLabelStart
+	classLabelChar
+)
 
-func isLabelStart(c byte) bool {
-	return isLetter(c) || c == '_' || c >= 0x80
-}
+var charClasses = func() (t [256]charClass) {
+	for c := range 256 {
+		b := byte(c)
+		if b == ' ' || b == '\t' || b == '\n' || b == '\r' {
+			t[c] |= classWhitespace
+		}
+		if 'a' <= b && b <= 'z' || 'A' <= b && b <= 'Z' {
+			t[c] |= classLetter | classLabelStart | classLabelChar
+		}
+		if '0' <= b && b <= '9' {
+			t[c] |= classDigit | classLabelChar
+		}
+		if b == '_' || b >= 0x80 {
+			t[c] |= classLabelStart | classLabelChar
+		}
+	}
+	return t
+}()
 
-func isLabelChar(c byte) bool {
-	return isLabelStart(c) || isDigit(c)
-}
-
-func isDigit(c byte) bool       { return '0' <= c && c <= '9' }
+func isWhitespace(c byte) bool  { return charClasses[c]&classWhitespace != 0 }
+func isLetter(c byte) bool      { return charClasses[c]&classLetter != 0 }
+func isLabelStart(c byte) bool  { return charClasses[c]&classLabelStart != 0 }
+func isLabelChar(c byte) bool   { return charClasses[c]&classLabelChar != 0 }
+func isDigit(c byte) bool       { return charClasses[c]&classDigit != 0 }
 func isBinaryDigit(c byte) bool { return c == '0' || c == '1' }
 func isOctalDigit(c byte) bool  { return '0' <= c && c <= '7' }
 func isHexDigit(c byte) bool    { return isDigit(c) || 'a' <= c && c <= 'f' || 'A' <= c && c <= 'F' }

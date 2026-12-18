@@ -55,7 +55,14 @@ func TestLookups(t *testing.T) {
 	if k, ok := Keyword("die"); !ok || k != Exit {
 		t.Errorf("die: %v %v", k, ok)
 	}
-	for _, notKeyword := range []string{"private(set)", "enum", "self", "Function"} {
+	for k := Abstract; k <= TraitConst; k++ {
+		if text, ok := keywordText(k); ok {
+			if got, ok := Keyword(text); !ok || got != k {
+				t.Errorf("%s: %v %v", text, got, ok)
+			}
+		}
+	}
+	for _, notKeyword := range []string{"private(set)", "enum", "self", "Function", "", "fn2", "__halt_compiler_", "échec"} {
 		if _, ok := Keyword(notKeyword); ok {
 			t.Errorf("%s is not looked up as a keyword", notKeyword)
 		}
