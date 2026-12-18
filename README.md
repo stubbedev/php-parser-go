@@ -74,6 +74,10 @@ nikic/php-parser's NameResolver on the corpus. After `Document.Update` or `Repla
 every subtree the document copied and resolves only the rest; when an
 import or namespace changed it resolves the whole tree again.
 
+`table.Class(name, offset)` resolves a class name that is not a node of the
+tree, such as one in a doc comment, through the namespace and imports in
+effect at `offset`.
+
 ## Example
 
 ```go

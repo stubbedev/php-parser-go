@@ -41,7 +41,8 @@ func (r Resolved) Global() string { return lexer.LastSegment(r.Name) }
 type Table struct {
 	entries []entry
 	text    string
-	scopes  string
+	scopes  scopes
+	shape   string
 }
 
 type entry struct {
@@ -138,29 +139,17 @@ func set(words ...string) map[string]struct{} {
 	return m
 }
 
-type importAt struct {
-	target string
-	at     uint32
-}
-
-type scope struct {
-	start     uint32
-	namespace string
-	imports   [numSymbols]map[string][]importAt
-}
-
 type resolver struct {
 	tree     *ast.File
 	src      string
 	version  token.Version
-	scopes   []scope
+	scopes   scopes
 	claimed  []uint64
 	entries  []entry
 	text     []byte
 	interned map[string]uint32
-	scratch  []byte
-	key      []byte
 	shape    []byte
+	buffers
 }
 
 var resolvers = sync.Pool{New: func() any { return &resolver{interned: map[string]uint32{}} }}
@@ -174,12 +163,12 @@ func Update(prev *Table, tree *ast.File, src string, reused []ast.Relocation) *T
 	defer r.release()
 	r.tree, r.src, r.version = tree, src, tree.Version
 	r.readScopes(tree.Program())
-	if prev == nil || prev.scopes != string(r.shape) {
+	if prev == nil || prev.shape != string(r.shape) {
 		reused = nil
 	}
 	r.scan(prev, reused)
 	slices.SortFunc(r.entries, func(a, b entry) int { return cmp.Compare(a.id, b.id) })
-	return &Table{entries: slices.Clone(r.entries), text: string(r.text), scopes: string(r.shape)}
+	return &Table{entries: slices.Clone(r.entries), text: string(r.text), scopes: slices.Clone(r.scopes), shape: string(r.shape)}
 }
 
 func (r *resolver) release() {
@@ -198,7 +187,7 @@ func (r *resolver) readScopes(program ast.Program) {
 }
 
 func (r *resolver) open(start uint32, namespace string) {
-	r.scopes = append(r.scopes, scope{start: start, namespace: namespace})
+	r.scopes = append(r.scopes, scope{start: start, namespace: strings.Clone(namespace)})
 	r.shape = append(append(r.shape, namespace...), fieldEnd)
 }
 
@@ -235,7 +224,7 @@ func (r *resolver) use(u ast.Use) {
 		}
 		name := item.Name()
 		sym := importSymbol(item.Token())
-		target := strings.TrimPrefix(r.canonical(name.Span().Text(r.src)), string(separator))
+		target := strings.Clone(strings.TrimPrefix(r.canonical(name.Span().Text(r.src)), string(separator)))
 		if prefix != "" {
 			target = prefix + string(separator) + target
 		}
@@ -250,7 +239,7 @@ func (r *resolver) use(u ast.Use) {
 		sc.imports[sym][key] = append(sc.imports[sym][key], importAt{target, u.Span().End})
 		r.shape = append(append(append(append(r.shape, byte(sym)), key...), fieldEnd), target...)
 		r.shape = append(r.shape, fieldEnd)
-		r.scratch = append(r.scratch[:0], target...)
+		r.out = append(r.out[:0], target...)
 		r.add(name.ID(), sym, Import, false)
 	}
 }
@@ -263,21 +252,6 @@ func importSymbol(k token.Kind) Symbol {
 		return Constant
 	}
 	return Class
-}
-
-func (r *resolver) scopeAt(at uint32) *scope {
-	i, _ := slices.BinarySearchFunc(r.scopes, at+1, func(s scope, at uint32) int { return cmp.Compare(s.start, at) })
-	return &r.scopes[i-1]
-}
-
-func (r *resolver) imported(sc *scope, sym Symbol, alias string, at uint32) (string, bool) {
-	list := sc.imports[sym][string(r.aliasKey(alias, sym))]
-	for _, imp := range slices.Backward(list) {
-		if imp.at <= at {
-			return imp.target, true
-		}
-	}
-	return "", false
 }
 
 func as[T ast.View[T], V ast.View[V]](n V) T {
@@ -310,7 +284,7 @@ func (r *resolver) relocate(prev *Table, moved ast.Relocation) {
 		if e.role == Import {
 			continue
 		}
-		r.scratch = append(r.scratch[:0], prev.text[e.at:e.at+e.length]...)
+		r.out = append(r.out[:0], prev.text[e.at:e.at+e.length]...)
 		r.add(moved.ID(e.id), e.symbol, e.role, e.fallback)
 	}
 }
@@ -395,7 +369,7 @@ func (r *resolver) declare(id ast.Identifier, sym Symbol) {
 		return
 	}
 	span := id.Span()
-	r.scratch = r.qualify(r.scratch[:0], r.scopeAt(span.Start), span.Text(r.src))
+	r.out = r.scopes.at(span.Start).qualify(r.out[:0], span.Text(r.src))
 	r.add(id.ID(), sym, Declaration, false)
 }
 
@@ -431,48 +405,9 @@ func (r *resolver) reference(name ast.Name, sym Symbol) {
 }
 
 func (r *resolver) resolveText(name ast.Name, text string, sym Symbol) {
-	at := name.Span().Start
-	sc := r.scopeAt(at)
-	fallback := false
-	switch name.Token() {
-	case token.NameFullyQualified:
-		r.scratch = append(r.scratch[:0], text[1:]...)
-	case token.NameRelative:
-		r.scratch = r.qualify(r.scratch[:0], sc, text[strings.IndexByte(text, separator)+1:])
-	case token.NameQualified:
-		first := strings.IndexByte(text, separator)
-		if target, ok := r.imported(sc, Class, text[:first], at); ok {
-			r.scratch = append(append(r.scratch[:0], target...), text[first:]...)
-		} else {
-			r.scratch = r.qualify(r.scratch[:0], sc, text)
-		}
-	default:
-		if target, ok := r.imported(sc, sym, text, at); ok {
-			r.scratch = append(r.scratch[:0], target...)
-		} else {
-			r.scratch = r.qualify(r.scratch[:0], sc, text)
-			fallback = sym != Class && sc.namespace != ""
-		}
-	}
+	ref := reference{text: text, form: name.Token(), sym: sym, at: name.Span().Start}
+	fallback := r.resolve(r.scopes.at(ref.at), ref)
 	r.add(name.ID(), sym, Reference, fallback)
-}
-
-func (r *resolver) qualify(dst []byte, sc *scope, name string) []byte {
-	if sc.namespace != "" {
-		dst = append(append(dst, sc.namespace...), separator)
-	}
-	return append(dst, name...)
-}
-
-func (r *resolver) aliasKey(alias string, sym Symbol) []byte {
-	r.key = append(r.key[:0], alias...)
-	if sym == Constant {
-		return r.key
-	}
-	for i, c := range r.key {
-		r.key[i] = token.LowerASCII(c)
-	}
-	return r.key
 }
 
 func (r *resolver) isBuiltinType(text string) bool {
@@ -486,16 +421,16 @@ func (r *resolver) isOneOf(text string, words map[string]struct{}) bool {
 }
 
 func (r *resolver) add(id ast.NodeID, sym Symbol, role Role, fallback bool) {
-	if len(r.scratch) == 0 {
+	if len(r.out) == 0 {
 		return
 	}
-	at, ok := r.interned[string(r.scratch)]
+	at, ok := r.interned[string(r.out)]
 	if !ok {
 		at = uint32(len(r.text))
-		r.text = append(r.text, r.scratch...)
-		r.interned[string(r.scratch)] = at
+		r.text = append(r.text, r.out...)
+		r.interned[string(r.out)] = at
 	}
-	r.entries = append(r.entries, entry{id: id, at: at, length: uint32(len(r.scratch)), symbol: sym, role: role, fallback: fallback})
+	r.entries = append(r.entries, entry{id: id, at: at, length: uint32(len(r.out)), symbol: sym, role: role, fallback: fallback})
 }
 
 func (r *resolver) canonical(text string) string {

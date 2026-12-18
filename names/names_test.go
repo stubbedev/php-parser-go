@@ -168,6 +168,34 @@ new B \ /* c */ C; namespace \ D::e();`, []string{
 	}
 }
 
+func TestClassResolvesWhereItIsWritten(t *testing.T) {
+	const src = "<?php\nnamespace A;\n/** first */\nuse B\\C;\nuse D\\E as F;\n/** after */\nclass G {}\nnamespace H { /** braced */ }\n"
+	tree, err := parser.Parse(src, token.Latest)
+	tree = treetest.Keep(t, tree, err)
+	table := names.Resolve(tree, src)
+	first, after, braced := uint32(strings.Index(src, "/** first")), uint32(strings.Index(src, "/** after")), uint32(strings.Index(src, "/** braced"))
+	for _, c := range []struct {
+		name string
+		at   uint32
+		want string
+	}{
+		{"C", after, "B\\C"},
+		{"c", after, "B\\C"},
+		{"C", first, "A\\C"},
+		{"F", after, "D\\E"},
+		{"F\\G", after, "D\\E\\G"},
+		{"\\X", after, "X"},
+		{"namespace\\Y", after, "A\\Y"},
+		{"Z", after, "A\\Z"},
+		{"C", braced, "H\\C"},
+		{"C", 0, "C"},
+	} {
+		if got := table.Class(c.name, c.at); got != c.want {
+			t.Errorf("%s at %d: %s, want %s", c.name, c.at, got, c.want)
+		}
+	}
+}
+
 func TestLookupFindsEveryEntry(t *testing.T) {
 	const src = `<?php namespace N; use A\B; new B; f(); C;`
 	tree, err := parser.Parse(src, token.Latest)
