@@ -9,7 +9,7 @@ import (
 
 func (p *parser) statements(stop func(token.Kind) bool) ast.Nodes[ast.Stmt] {
 	stmts := ast.StartNodes[ast.Stmt](p.b)
-	for k := p.peek(); k != eof && k != token.RightBrace && !stop(k); k = p.peek() {
+	for k := p.peek(); k != eof && k != token.RightBrace && !stop(k) && !p.startsMember(k); k = p.peek() {
 		before := p.pos
 		if s := p.statement(); !s.IsNil() {
 			stmts.Add(s)
@@ -17,6 +17,10 @@ func (p *parser) statements(stop func(token.Kind) bool) ast.Nodes[ast.Stmt] {
 		p.ensureProgress(before)
 	}
 	return stmts.Finish()
+}
+
+func (p *parser) startsMember(k token.Kind) bool {
+	return p.classBodies > 0 && k.IsVisibility()
 }
 
 func (p *parser) block() ast.Block {

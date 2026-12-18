@@ -31,9 +31,10 @@ type parser struct {
 	warnings  []ast.Error
 	truncated bool
 
-	docAt   int
-	depth   int
-	closers []int32
+	docAt       int
+	depth       int
+	closers     []int32
+	classBodies int
 
 	horizon    int
 	peak       int

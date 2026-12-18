@@ -392,11 +392,13 @@ func (p *parser) members() ast.Nodes[ast.Member] {
 		return ast.Nodes[ast.Member]{}
 	}
 	members := ast.StartNodes[ast.Member](p.b)
+	p.classBodies++
 	for p.peek() != token.RightBrace && p.peek() != eof {
 		before := p.pos
 		members.Add(p.member())
 		p.ensureProgress(before)
 	}
+	p.classBodies--
 	list := members.Finish()
 	p.expect(token.RightBrace)
 	return list

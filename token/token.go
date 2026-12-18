@@ -496,6 +496,10 @@ func (k Kind) IsAssignment() bool {
 	return k == Equals || k >= PlusEqual && k <= PowEqual
 }
 
+func (k Kind) IsVisibility() bool {
+	return k == Public || k == Protected || k == Private
+}
+
 func (k Kind) IsSemiReserved() bool {
 	return k == Identifier || k >= Abstract && k <= TraitConst
 }

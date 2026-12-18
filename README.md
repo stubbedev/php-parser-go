@@ -98,7 +98,9 @@ ast.Walk(file.Program(), func(n ast.Node) bool {
 
 The parser never gives up on a file. A syntax error becomes an entry in
 `File.Errors` and a `Bad*` node in the tree, and parsing carries on after it,
-so a file being typed still has a tree. Constructs PHP accepts but warns about
+so a file being typed still has a tree. Inside a class, a block left open
+by a missing `}` ends at the next `public`, `protected` or `private`, so the
+methods after it are still members of the class. Constructs PHP accepts but warns about
 go to `File.Warnings`. A panic inside the parser is recovered and reported as
 an error in `File.Errors`. `Parse` itself returns an error only when it cannot
 get memory for the tree.
