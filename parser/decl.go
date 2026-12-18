@@ -112,8 +112,7 @@ func (p *parser) checkModifiers(mods ast.Nodes[ast.Modifier], target modifierTar
 			}
 			continue
 		}
-		if !p.modifierAllowed(kind, target) {
-			p.errorAt(m.Span(), fmt.Sprintf(msgModifierNotAllowed, kind.Text(), modifierTargetNames[target]))
+		if !p.allowModifier(m, target) {
 			continue
 		}
 		for j := range i {
@@ -138,6 +137,15 @@ func (p *parser) checkModifiers(mods ast.Nodes[ast.Modifier], target modifierTar
 	if !abstract.IsNil() && !final.IsNil() {
 		p.errorAt(final.Span(), fmt.Sprintf(msgModifierOnAbstract, token.Final.Text(), modifierTargetNames[target]))
 	}
+}
+
+func (p *parser) allowModifier(m ast.Modifier, target modifierTarget) bool {
+	kind := m.Token()
+	if p.modifierAllowed(kind, target) {
+		return true
+	}
+	p.errorAt(m.Span(), fmt.Sprintf(msgModifierNotAllowed, kind.Text(), modifierTargetNames[target]))
+	return false
 }
 
 func (p *parser) params() ast.Nodes[ast.Param] {
@@ -590,7 +598,7 @@ func (p *parser) adaptation() ast.TraitAdaptation {
 	case p.expect(token.As):
 		if k := p.peek(); isModifier(k) && k != token.Var {
 			d.Modifier = p.modifier()
-			p.checkModifiers(ast.NodesOf(p.b, []ast.Modifier{d.Modifier}), onMethod)
+			p.allowModifier(d.Modifier, onMethod)
 		}
 		if d.Modifier.IsNil() || p.peek().IsSemiReserved() {
 			d.Alias = p.memberName()
