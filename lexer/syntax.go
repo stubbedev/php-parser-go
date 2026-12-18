@@ -17,6 +17,11 @@ type Syntax struct {
 	Checkpoints []Checkpoint
 }
 
+type Unchanged struct {
+	Head int
+	Tail int
+}
+
 type Edit struct {
 	Start  int
 	OldEnd int
@@ -63,10 +68,10 @@ func (s Syntax) Lex(src string, version token.Version, mode Mode) Syntax {
 	return l.finish()
 }
 
-func (s Syntax) Relex(old Syntax, e Edit, src string, version token.Version, mode Mode) Syntax {
+func (s Syntax) Relex(old Syntax, e Edit, src string, version token.Version, mode Mode) (Syntax, Unchanged) {
 	i, _ := slices.BinarySearchFunc(old.Checkpoints, uint32(e.Start), byOffset)
 	if i == 0 {
-		return s.Lex(src, version, mode)
+		return s.Lex(src, version, mode), Unchanged{}
 	}
 	from := old.Checkpoints[i-1]
 	l := s.lexer(src, version)
@@ -75,7 +80,12 @@ func (s Syntax) Relex(old Syntax, e Edit, src string, version token.Version, mod
 	l.pos = int(from.Offset)
 	l.resume = &resumption{old: old, edit: e}
 	l.scripting(false)
-	return l.finish()
+	relexed := l.finish()
+	unchanged := Unchanged{Head: int(from.Token)}
+	if r := l.resume; r.stopped {
+		unchanged.Tail = len(old.Tokens) - int(old.Checkpoints[r.from].Token)
+	}
+	return relexed, unchanged
 }
 
 func (s Syntax) lexer(src string, version token.Version) *lexer {

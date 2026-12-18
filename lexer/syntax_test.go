@@ -2,6 +2,7 @@ package lexer
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/stubbedev/php-parser-go/internal/edittest"
@@ -10,8 +11,16 @@ import (
 
 func checkRelex(t *testing.T, name string, old Syntax, before, after string, mode Mode) Syntax {
 	t.Helper()
-	got := Syntax{}.Relex(old, Diff(before, after), after, token.Latest, mode)
+	got, unchanged := Syntax{}.Relex(old, Diff(before, after), after, token.Latest, mode)
 	want := Syntax{}.Lex(after, token.Latest, mode)
+	shift := Diff(before, after).Shift()
+	moved := make([]Token, 0, unchanged.Tail)
+	for _, tok := range old.Tokens[len(old.Tokens)-unchanged.Tail:] {
+		moved = append(moved, Token{Kind: tok.Kind, Start: uint32(int(tok.Start) + shift), End: uint32(int(tok.End) + shift)})
+	}
+	if !slices.Equal(old.Tokens[:unchanged.Head], want.Tokens[:unchanged.Head]) || !slices.Equal(moved, want.Tokens[len(want.Tokens)-unchanged.Tail:]) {
+		t.Errorf("%s: %+v claims tokens that changed", name, unchanged)
+	}
 	if !reflect.DeepEqual(got.Tokens, want.Tokens) {
 		t.Errorf("%s: relexed tokens differ from a fresh lex of\n%s", name, after)
 	}

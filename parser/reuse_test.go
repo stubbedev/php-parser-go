@@ -2,6 +2,9 @@ package parser
 
 import (
 	"bytes"
+	"maps"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stubbedev/php-parser-go/ast"
@@ -62,6 +65,8 @@ func TestUpdateMatchesFreshParse(t *testing.T) {
 		{"doc comment", "<?php\n/** a */\nfunction f() {}\nfunction g() {}\n", "<?php\n/** ab */\nfunction f() {}\nfunction g() {}\n"},
 		{"unterminated string", "<?php\n$a = 1;\n$b = 'x';\n$c = 3;\n", "<?php\n$a = 1;\n$b = 'x;\n$c = 3;\n"},
 		{"to empty", "<?php\n$a = 1;\n", ""},
+		{"after a shebang", "#!/usr/bin/env php\n<?php\n$a = 1;\n$b = 2;\n", "#!/usr/bin/env php\n<?php\n$a = 1;\n$b = 3;\n"},
+		{"edit the shebang", "#!/usr/bin/env php\n<?php\n$a = 1;\n", "#!/usr/bin/php\n<?php\n$a = 1;\n"},
 		{"from empty", "", "<?php\n$a = 1;\n"},
 	}
 	for _, c := range cases {
@@ -118,34 +123,73 @@ func FuzzUpdate(f *testing.F) {
 	})
 }
 
-func BenchmarkUpdate(b *testing.B) {
+const (
+	classFileSize = 20000
+	classMarker   = "\nclass "
+	bodyReturn    = "        return "
+	bodyIndent    = 8
+	bodyInsert    = "$x = 1; "
+)
+
+type editedSource struct {
+	d   *Document
+	src [2]string
+}
+
+func editedCorpus(b *testing.B, edit func(src string) (string, bool)) []editedSource {
+	b.Helper()
 	sources := phpref.ReadAll(b, phpref.Corpus(b))
-	type versions struct {
-		d   *Document
-		src [2]string
-	}
-	docs := make([]versions, 0, len(sources))
-	for _, src := range sources {
-		at := len(src) / 2
-		docs = append(docs, versions{d: newDocument(b, src, token.PHP74, lexer.ModeFile), src: [2]string{src[:at] + " " + src[at:], src}})
-	}
-	b.Run("parse", func(b *testing.B) {
-		b.ReportAllocs()
-		for i := range b.N {
-			for _, v := range docs {
-				tree, err := Parse(v.src[i%2], token.PHP74)
-				treetest.Close(b, tree, err)
-			}
+	edited := make([]editedSource, 0, len(sources))
+	for _, path := range slices.Sorted(maps.Keys(sources)) {
+		src := sources[path]
+		if after, ok := edit(src); ok {
+			edited = append(edited, editedSource{d: newDocument(b, src, token.Latest, lexer.ModeFile), src: [2]string{after, src}})
 		}
-	})
-	b.Run("update", func(b *testing.B) {
-		b.ReportAllocs()
-		for i := range b.N {
-			for _, v := range docs {
-				if _, err := v.d.Update(v.src[i%2]); err != nil {
-					b.Fatal(err)
+	}
+	return edited
+}
+
+func insertMidway(src string) (string, bool) {
+	at := len(src) / 2
+	return src[:at] + " " + src[at:], true
+}
+
+func insertInMethod(src string) (string, bool) {
+	if len(src) < classFileSize || !strings.Contains(src, classMarker) {
+		return "", false
+	}
+	at := strings.Index(src[len(src)/2:], bodyReturn)
+	if at < 0 {
+		return "", false
+	}
+	at += len(src)/2 + bodyIndent
+	return src[:at] + bodyInsert + src[at:], true
+}
+
+func BenchmarkUpdate(b *testing.B) {
+	for _, c := range []struct {
+		name string
+		edit func(string) (string, bool)
+	}{{"midway", insertMidway}, {"method", insertInMethod}} {
+		edited := editedCorpus(b, c.edit)
+		b.Run(c.name+"/parse", func(b *testing.B) {
+			b.ReportAllocs()
+			for i := range b.N {
+				for _, e := range edited {
+					tree, err := Parse(e.src[i%2], token.Latest)
+					treetest.Close(b, tree, err)
 				}
 			}
-		}
-	})
+		})
+		b.Run(c.name+"/update", func(b *testing.B) {
+			b.ReportAllocs()
+			for i := range b.N {
+				for _, e := range edited {
+					if _, err := e.d.Update(e.src[i%2]); err != nil {
+						b.Fatal(err)
+					}
+				}
+			}
+		})
+	}
 }

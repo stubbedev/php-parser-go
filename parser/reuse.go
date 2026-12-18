@@ -122,6 +122,10 @@ type reuse struct {
 	old  *trace
 	edit lexer.Edit
 
+	unchanged lexer.Unchanged
+	head      int
+	tail      int
+
 	prefix    int
 	suffixOld int
 	suffixNew int
@@ -131,11 +135,11 @@ type reuse struct {
 
 func (r *reuse) against(toks []lexer.Token) *reuse {
 	old, shift := r.old.tokens, r.edit.Shift()
-	r.prefix, r.next = 0, 0
+	r.prefix, r.next = r.head, 0
 	for r.prefix < len(old) && r.prefix < len(toks) && old[r.prefix] == toks[r.prefix] && int(toks[r.prefix].End) <= r.edit.Start {
 		r.prefix++
 	}
-	tail := 0
+	tail := r.tail
 	for tail < len(old)-r.prefix && tail < len(toks)-r.prefix {
 		o, n := old[len(old)-1-tail], toks[len(toks)-1-tail]
 		if o.Kind != n.Kind || o.End-o.Start != n.End-n.Start || int(o.Start) < r.edit.OldEnd || int(n.Start) != int(o.Start)+shift {
@@ -291,8 +295,9 @@ func (d *Document) Replace(start, end int, text string) (*ast.File, error) {
 
 func (d *Document) apply(src string, edit lexer.Edit) (*ast.File, error) {
 	in := input{src, d.in.version, d.in.mode}
-	syntax := d.spareSyntax.Relex(d.syntax, edit, src, in.version, in.mode)
-	inc := &increment{from: &reuse{file: d.file, old: &d.trace, edit: edit, reused: d.reused[:0]}, record: &d.spare}
+	syntax, unchanged := d.spareSyntax.Relex(d.syntax, edit, src, in.version, in.mode)
+	from := &reuse{file: d.file, old: &d.trace, edit: edit, unchanged: unchanged, reused: d.reused[:0]}
+	inc := &increment{from: from, record: &d.spare}
 	file, err := takeWorkspace().parse(in, syntax.Tokens, d.spare.tokens[:0], inc)
 	if err != nil {
 		return nil, err

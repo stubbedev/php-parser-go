@@ -136,23 +136,21 @@ func run(in input) (*ast.File, error) {
 
 func (w *workspace) parse(in input, all, toks []lexer.Token, inc *increment) (*ast.File, error) {
 	src, b := in.src, w.b
-	all, shebang := skipShebang(src, all)
+	shebang := shebangOf(src, all)
 	p := &parser{src: src, version: in.version, b: b, toks: toks, stmts: w.stmts}
-	pending := 0
-	for _, tok := range all {
-		switch tok.Kind {
-		case token.OpenTag:
-		case token.Comment:
-			p.unterminated(tok)
-		case token.DocComment:
-			p.unterminated(tok)
-			b.AddDoc(ast.DocComment{Doc: ast.Span{Start: tok.Start, End: tok.End}})
-		default:
-			pending = p.attachDocs(pending, tok.Start)
-			p.toks = append(p.toks, tok)
-		}
+	r := reader{p: p, shebang: shebang.End}
+	if inc != nil && inc.from != nil {
+		u := inc.from.unchanged
+		r.read(all[:u.Head])
+		inc.from.head = len(p.toks)
+		r.read(all[u.Head : len(all)-u.Tail])
+		inc.from.tail = len(p.toks)
+		r.read(all[len(all)-u.Tail:])
+		inc.from.tail = len(p.toks) - inc.from.tail
+	} else {
+		r.read(all)
 	}
-	p.attachDocs(pending, uint32(len(src)))
+	p.attachDocs(r.pending, uint32(len(src)))
 	if inc != nil {
 		inc.begin(p)
 	}
@@ -179,20 +177,50 @@ func (p *parser) attachDocs(pending int, next uint32) int {
 	return pending
 }
 
-func skipShebang(src string, toks []lexer.Token) ([]lexer.Token, ast.Span) {
-	if len(toks) == 0 || toks[0].Kind != token.InlineHTML || !strings.HasPrefix(src, token.TextShebang) {
-		return toks, ast.Span{}
+type reader struct {
+	p       *parser
+	pending int
+	shebang uint32
+}
+
+func (r *reader) read(toks []lexer.Token) {
+	p := r.p
+	for _, tok := range toks {
+		tok, ok := afterShebang(tok, r.shebang)
+		if !ok {
+			continue
+		}
+		switch tok.Kind {
+		case token.OpenTag:
+		case token.Comment:
+			p.unterminated(tok)
+		case token.DocComment:
+			p.unterminated(tok)
+			p.b.AddDoc(ast.DocComment{Doc: ast.Span{Start: tok.Start, End: tok.End}})
+		default:
+			r.pending = p.attachDocs(r.pending, tok.Start)
+			p.toks = append(p.toks, tok)
+		}
 	}
-	html := &toks[0]
-	end := html.End
+}
+
+func afterShebang(tok lexer.Token, shebangEnd uint32) (lexer.Token, bool) {
+	if tok.Start >= shebangEnd {
+		return tok, true
+	}
+	tok.Start = shebangEnd
+	return tok, tok.End > shebangEnd
+}
+
+func shebangOf(src string, toks []lexer.Token) ast.Span {
+	if len(toks) == 0 || toks[0].Kind != token.InlineHTML || !strings.HasPrefix(src, token.TextShebang) {
+		return ast.Span{}
+	}
+	end := toks[0].End
 	if newline := strings.IndexByte(src[:end], token.CharNewline); newline >= 0 {
 		end = uint32(newline + 1)
 	}
-	if end == html.End {
-		return toks[1:], ast.Span{End: end}
-	}
-	html.Start = end
-	return toks, ast.Span{End: end}
+	return ast.Span{End: end}
 }
 
 func (p *parser) file() {
