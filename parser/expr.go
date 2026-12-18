@@ -195,10 +195,10 @@ func (p *parser) operators(lhs ast.Expr, min int, start uint32) ast.Expr {
 			return lhs
 		}
 		p.next()
-		switch {
-		case k == token.Question:
+		switch k {
+		case token.Question:
 			lhs = p.ternary(lhs, start)
-		case k == token.InstanceOf:
+		case token.InstanceOf:
 			lhs = &ast.InstanceOf{Operand: lhs, Class: p.classReference()}
 			lhs.(*ast.InstanceOf).Span = p.span(start)
 		default:
@@ -424,7 +424,7 @@ func (p *parser) primary() ast.Expr {
 	case token.Readonly:
 		if p.peekAt(1) == token.LeftParen {
 			t := p.next()
-			return &ast.ConstFetch{Name: &ast.Name{Span: ast.Span{Start: t.Start, End: t.End}, Kind: token.Identifier}, Span: p.span(start)}
+			return &ast.ConstFetch{Name: &ast.Name{Start: t.Start, End: t.End, Kind: token.Identifier}, Span: p.span(start)}
 		}
 	case token.Identifier, token.NameQualified, token.NameFullyQualified, token.NameRelative, token.NamespaceSeparator, token.Namespace:
 		if p.nameTokens() > 0 {

@@ -50,7 +50,7 @@ func ParseCode(src string, version token.Version) *ast.File {
 }
 
 func parse(src string, version token.Version, all []lexer.Token) *ast.File {
-	file := &ast.File{Span: ast.Span{End: uint32(len(src))}, Version: version}
+	file := &ast.File{End: uint32(len(src)), Version: version}
 	all, file.Shebang = skipShebang(src, all)
 	p := &parser{src: src, version: version, toks: all[:0]}
 	pending := 0
@@ -116,7 +116,7 @@ func (p *parser) guard(run func()) {
 	defer func() {
 		if r := recover(); r != nil {
 			at := p.start()
-			p.errors = append(p.errors, ast.Error{Span: ast.Span{Start: at, End: at}, Message: fmt.Sprintf("%s%v", internalErrorPrefix, r)})
+			p.errors = append(p.errors, ast.Error{Start: at, End: at, Message: fmt.Sprintf("%s%v", internalErrorPrefix, r)})
 		}
 	}()
 	run()
@@ -205,10 +205,7 @@ func (p *parser) span(start uint32) ast.Span {
 		p.emptyAt = max(p.emptyAt, start)
 		return ast.Span{Start: start, End: start}
 	}
-	end := p.prevEnd
-	if p.emptyAt > end {
-		end = p.emptyAt
-	}
+	end := max(p.emptyAt, p.prevEnd)
 	return ast.Span{Start: start, End: end}
 }
 
@@ -380,7 +377,7 @@ func (p *parser) identifier() *ast.Identifier {
 		return nil
 	}
 	t := p.next()
-	return &ast.Identifier{Span: ast.Span{Start: t.Start, End: t.End}}
+	return &ast.Identifier{Start: t.Start, End: t.End}
 }
 
 func (p *parser) memberName() *ast.Identifier {
@@ -389,7 +386,7 @@ func (p *parser) memberName() *ast.Identifier {
 		return nil
 	}
 	t := p.next()
-	return &ast.Identifier{Span: ast.Span{Start: t.Start, End: t.End}}
+	return &ast.Identifier{Start: t.Start, End: t.End}
 }
 
 func (p *parser) name() *ast.Name {

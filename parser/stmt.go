@@ -1,6 +1,8 @@
 package parser
 
 import (
+	"slices"
+
 	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/token"
 )
@@ -175,7 +177,7 @@ func (p *parser) statementBody() ast.Stmt {
 	case token.Enum:
 		return p.enumDecl(start, doc, nil)
 	case token.Attribute:
-		return p.attributedDecl(start, doc)
+		return p.attributedDecl(start)
 	case token.Identifier:
 		if p.peekAt(1) == token.Colon {
 			name := p.identifier()
@@ -200,10 +202,10 @@ func (p *parser) isFunctionDecl() bool {
 	return next == token.Identifier || next == token.Readonly
 }
 
-func (p *parser) attributedDecl(start uint32, doc ast.Span) ast.Stmt {
+func (p *parser) attributedDecl(start uint32) ast.Stmt {
 	attrsAt := p.pos
 	attrs := p.attributes()
-	doc = p.docSince(attrsAt)
+	doc := p.docSince(attrsAt)
 	switch p.peek() {
 	case token.Function:
 		if p.isFunctionDecl() {
@@ -268,12 +270,7 @@ func (p *parser) condition() ast.Expr {
 
 func isAlternativeEnd(ends ...token.Kind) func(token.Kind) bool {
 	return func(k token.Kind) bool {
-		for _, end := range ends {
-			if k == end {
-				return true
-			}
-		}
-		return false
+		return slices.Contains(ends, k)
 	}
 }
 

@@ -1111,7 +1111,7 @@ func TestNestedCloneCallsParseInLinearTime(t *testing.T) {
 			t.Errorf("closed=%v: errors %v", closed, file.Errors)
 		}
 		clones := 0
-		var operand ast.Expr = file.Stmts[0].(*ast.ExprStmt).Expr
+		operand := file.Stmts[0].(*ast.ExprStmt).Expr
 		for {
 			c, ok := operand.(*ast.Clone)
 			if !ok {

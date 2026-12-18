@@ -283,7 +283,7 @@ func keyword(label string) token.Kind {
 		return token.Identifier
 	}
 	var buf [longest]byte
-	for i := 0; i < len(label); i++ {
+	for i := range len(label) {
 		c := label[i]
 		if 'A' <= c && c <= 'Z' {
 			c += 'a' - 'A'

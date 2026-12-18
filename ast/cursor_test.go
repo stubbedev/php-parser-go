@@ -75,8 +75,10 @@ func TestCallArg(t *testing.T) {
 			if arg.Call == nil || arg.InArray != tt.inArray {
 				t.Fatalf("call %v, in array %v", arg.Call, arg.InArray)
 			}
-			got := ast.CallArg{Function: arg.Function, Method: arg.Method, Class: arg.Class, Static: arg.Static, New: arg.New,
-				Index: arg.Index, Value: arg.Value, Partial: arg.Partial, Text: arg.Text, Quote: arg.Quote}
+			got := ast.CallArg{
+				Function: arg.Function, Method: arg.Method, Class: arg.Class, Static: arg.Static, New: arg.New,
+				Index: arg.Index, Value: arg.Value, Partial: arg.Partial, Text: arg.Text, Quote: arg.Quote,
+			}
 			if got != tt.want {
 				t.Fatalf("got %#v, want %#v", got, tt.want)
 			}

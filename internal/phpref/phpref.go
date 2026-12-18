@@ -36,7 +36,7 @@ func Versions(t testing.TB) []PHP {
 		commands = "php"
 	}
 	var refs []PHP
-	for _, command := range strings.Split(commands, ";") {
+	for command := range strings.SplitSeq(commands, ";") {
 		argv := strings.Fields(command)
 		out, err := exec.Command(argv[0], append(argv[1:], "-r", `if (!function_exists("token_get_all")) exit(1); echo PHP_MAJOR_VERSION, ".", PHP_MINOR_VERSION;`)...).Output()
 		if err != nil {

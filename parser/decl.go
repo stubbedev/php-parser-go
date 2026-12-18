@@ -43,7 +43,7 @@ func (p *parser) modifiers() []*ast.Modifier {
 	var mods []*ast.Modifier
 	for isModifier(p.peek()) {
 		t := p.next()
-		mods = append(mods, &ast.Modifier{Span: ast.Span{Start: t.Start, End: t.End}, Kind: t.Kind})
+		mods = append(mods, &ast.Modifier{Start: t.Start, End: t.End, Kind: t.Kind})
 	}
 	return mods
 }
@@ -265,7 +265,7 @@ func (p *parser) functionDecl(start uint32, doc ast.Span, attrs []*ast.Attribute
 	}
 	if p.peek() == token.Readonly {
 		t := p.next()
-		fn.Name = &ast.Identifier{Span: ast.Span{Start: t.Start, End: t.End}}
+		fn.Name = &ast.Identifier{Start: t.Start, End: t.End}
 	} else {
 		fn.Name = p.identifier()
 	}
@@ -283,7 +283,7 @@ func (p *parser) classDecl(start uint32, doc ast.Span, attrs []*ast.AttributeGro
 		if k == token.Readonly {
 			p.requires(token.PHP82, t.Start, "readonly classes")
 		}
-		c.Modifiers = append(c.Modifiers, &ast.Modifier{Span: ast.Span{Start: t.Start, End: t.End}, Kind: k})
+		c.Modifiers = append(c.Modifiers, &ast.Modifier{Start: t.Start, End: t.End, Kind: k})
 	}
 	p.checkModifiers(c.Modifiers, onClass)
 	p.expect(token.Class)
@@ -309,7 +309,7 @@ func (p *parser) anonymousClass() *ast.ClassDecl {
 	if p.peek() == token.Readonly {
 		t := p.next()
 		p.requires(token.PHP83, t.Start, "readonly anonymous classes")
-		c.Modifiers = append(c.Modifiers, &ast.Modifier{Span: ast.Span{Start: t.Start, End: t.End}, Kind: token.Readonly})
+		c.Modifiers = append(c.Modifiers, &ast.Modifier{Start: t.Start, End: t.End, Kind: token.Readonly})
 	}
 	p.expect(token.Class)
 	if p.peek() == token.LeftParen {
@@ -556,7 +556,7 @@ func (p *parser) adaptation() *ast.TraitAdaptation {
 	case p.expect(token.As):
 		if k := p.peek(); isModifier(k) && k != token.Var {
 			t := p.next()
-			a.Modifier = &ast.Modifier{Span: ast.Span{Start: t.Start, End: t.End}, Kind: k}
+			a.Modifier = &ast.Modifier{Start: t.Start, End: t.End, Kind: k}
 			p.checkModifiers([]*ast.Modifier{a.Modifier}, onMethod)
 		}
 		if a.Modifier == nil || p.peek().IsSemiReserved() {

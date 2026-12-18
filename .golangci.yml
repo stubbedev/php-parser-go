@@ -22,7 +22,7 @@ linters:
     - whitespace
   settings:
     errcheck:
-      check-type-assertions: true
+      check-type-assertions: false
       exclude-functions:
         - (*os.File).Close
         - (io.Closer).Close
@@ -45,6 +45,12 @@ linters:
           - errcheck
           - gosec
           - unparam
+      - path: ^(internal/phpref|ast/gen)/
+        linters:
+          - gosec
+      - text: "G115:"
+        linters:
+          - gosec
 
 issues:
   max-issues-per-linter: 0

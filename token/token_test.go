@@ -4,7 +4,7 @@ import "testing"
 
 func TestEveryKindHasAPHPName(t *testing.T) {
 	seen := map[string]Kind{}
-	for k := Invalid; k < kindCount; k++ {
+	for k := range kindCount {
 		name := k.String()
 		if name == "" {
 			t.Errorf("kind %d has no PHP name", k)
