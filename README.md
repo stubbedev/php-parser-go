@@ -1,0 +1,75 @@
+# php-parser-go
+
+A lossless PHP lexer and a fault-tolerant PHP parser in Go, with no
+dependencies outside the standard library. It reads PHP without running PHP.
+
+The lexer matches `token_get_all` and the parser matches PHP's own grammar for
+PHP 7.4 and 8.0 to 8.6, version by version, with `short_open_tag` off (`<?` is
+inline HTML). CI checks both against real PHP binaries over the Laravel and
+Symfony sources, and the parser's operator trees against nikic/php-parser.
+
+It was built for the [Tusk PHP language server](https://github.com/Tusk-PHP/lsp)
+and split out of it with its history.
+
+```sh
+go get github.com/stubbedev/php-parser-go
+```
+
+## Packages
+
+| Package | What it holds |
+| --- | --- |
+| `token` | Token kinds, PHP versions (`token.PHP74` to `token.Latest`) and which kinds each version has |
+| `lexer` | `lexer.Lex` turns source into tokens covering every byte; `lexer.LexCode` starts inside `<?php` |
+| `ast` | The syntax tree, byte-offset spans, `ast.Walk`, and cursor and line helpers |
+| `parser` | `parser.Parse` and `parser.ParseCode` build an `*ast.File` from source |
+
+Positions are byte offsets into the source (`ast.Span{Start, End}`), so
+`span.Text(src)` returns the text of any node.
+
+## Example
+
+```go
+src := `<?php function greet(string $name): string { return "Hi $name"; }`
+file := parser.Parse(src, token.PHP84)
+for _, e := range file.Errors {
+	fmt.Println("syntax error:", e.Message, e.Span)
+}
+ast.Walk(file, func(n ast.Node) bool {
+	if fn, ok := n.(*ast.FunctionDecl); ok {
+		fmt.Println("function", fn.Name.Text(src))
+	}
+	return true
+})
+```
+
+## Broken code
+
+The parser never gives up on a file. A syntax error becomes an entry in
+`File.Errors` and a `Bad*` node in the tree, and parsing carries on after it,
+so a file being typed still has a tree. Constructs PHP accepts but warns about
+go to `File.Warnings`. A panic inside the parser is recovered and reported as
+an error in `File.Errors`.
+
+## Development
+
+The tools come from the Nix flake (`nix develop`, or `direnv allow`); `just`
+lists the recipes.
+
+```sh
+just check     # vet, lint, test, build
+just compare   # install the corpus, then test against the PHP on PATH
+```
+
+The comparison tests read the Composer packages pinned in `testdata/corpus`
+and run each PHP named in `PHP_TOKENIZERS`, separated by `;`:
+
+```sh
+PHP_TOKENIZERS='php;docker run --rm -i -v /tmp:/tmp:ro php:7.4-cli php' go test ./lexer ./parser
+```
+
+Without the corpus or a PHP they skip locally and fail in CI.
+
+## License
+
+MIT, as the language server it comes from.

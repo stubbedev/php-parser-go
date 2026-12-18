@@ -1,0 +1,4 @@
+/result
+*.test
+/.direnv
+/testdata/corpus/vendor/

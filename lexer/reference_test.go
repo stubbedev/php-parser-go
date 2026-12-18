@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tusk-PHP/lsp/internal/php/phpref"
-	"github.com/Tusk-PHP/lsp/internal/php/token"
+	"github.com/stubbedev/php-parser-go/internal/phpref"
+	"github.com/stubbedev/php-parser-go/token"
 )
 
 const tokensScript = `    $out = '';

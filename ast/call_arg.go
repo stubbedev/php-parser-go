@@ -4,8 +4,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Tusk-PHP/lsp/internal/php/lexer"
-	"github.com/Tusk-PHP/lsp/internal/php/token"
+	"github.com/stubbedev/php-parser-go/lexer"
+	"github.com/stubbedev/php-parser-go/token"
 )
 
 type ArgValue uint8

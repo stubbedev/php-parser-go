@@ -3,8 +3,8 @@ package parser
 import (
 	"strings"
 
-	"github.com/Tusk-PHP/lsp/internal/php/ast"
-	"github.com/Tusk-PHP/lsp/internal/php/token"
+	"github.com/stubbedev/php-parser-go/ast"
+	"github.com/stubbedev/php-parser-go/token"
 )
 
 type assoc uint8

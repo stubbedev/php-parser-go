@@ -1,0 +1,18 @@
+{
+    "name": "stubbedev/php-parser-go-corpus",
+    "description": "PHP sources the lexer and parser are compared with PHP and nikic/php-parser over.",
+    "type": "project",
+    "license": "MIT",
+    "require": {
+        "php": "^8.3",
+        "laravel/framework": "^13.0",
+        "nikic/php-parser": "^5.6",
+        "symfony/dependency-injection": "^7.2",
+        "symfony/framework-bundle": "^7.2",
+        "symfony/http-foundation": "^7.2",
+        "symfony/routing": "^7.2"
+    },
+    "config": {
+        "sort-packages": true
+    }
+}

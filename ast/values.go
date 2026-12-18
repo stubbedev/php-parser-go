@@ -1,8 +1,8 @@
 package ast
 
 import (
-	"github.com/Tusk-PHP/lsp/internal/php/lexer"
-	"github.com/Tusk-PHP/lsp/internal/php/token"
+	"github.com/stubbedev/php-parser-go/lexer"
+	"github.com/stubbedev/php-parser-go/token"
 )
 
 func (f *File) ReturnedArray() *Array {

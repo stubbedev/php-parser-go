@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/Tusk-PHP/lsp/internal/php/token"
+	"github.com/stubbedev/php-parser-go/token"
 )
 
 func TestSignificantDropsTrivia(t *testing.T) {

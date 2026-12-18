@@ -11,11 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tusk-PHP/lsp/internal/php/ast"
-	"github.com/Tusk-PHP/lsp/internal/php/lexer"
-	"github.com/Tusk-PHP/lsp/internal/php/phpref"
-	"github.com/Tusk-PHP/lsp/internal/php/token"
-	"github.com/Tusk-PHP/lsp/internal/strict"
+	"github.com/stubbedev/php-parser-go/ast"
+	"github.com/stubbedev/php-parser-go/internal/phpref"
+	"github.com/stubbedev/php-parser-go/lexer"
+	"github.com/stubbedev/php-parser-go/token"
 )
 
 var programs = []string{
@@ -1084,18 +1083,6 @@ func TestAPanicKeepsThePartialFileAndReportsIt(t *testing.T) {
 	if len(file.Stmts) != 1 || len(p.errors) != 1 || p.errors[0].Message != "internal parser error: boom" {
 		t.Fatalf("got %v %v", file.Stmts, p.errors)
 	}
-}
-
-func TestAPanicIsRaisedAgainInStrictMode(t *testing.T) {
-	t.Setenv(strict.EnvVar, "1")
-	defer func() {
-		if r := recover(); r != "boom" {
-			t.Fatalf("got %v, want the panic raised again", r)
-		}
-	}()
-	p := &parser{src: "<?php"}
-	p.guard(func() { panic("boom") })
-	t.Fatal("guard swallowed the panic")
 }
 
 func TestTreeProblemReportsAPanic(t *testing.T) {

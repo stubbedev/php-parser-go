@@ -12,15 +12,17 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tusk-PHP/lsp/internal/php/token"
+	"github.com/stubbedev/php-parser-go/token"
 )
+
+const tokenizersEnvVar = "PHP_TOKENIZERS"
 
 type PHP struct {
 	Command []string
 	Version token.Version
 }
 
-// Versions are the PHPs to compare with, from TUSK_PHP_TOKENIZERS. Under the
+// Versions are the PHPs to compare with, from PHP_TOKENIZERS. Under the
 // race detector it skips the test: the comparisons parse the whole corpus
 // once per PHP on one goroutine each, which -race makes several times slower
 // without anything to find, so CI runs them in a step of their own without it.
@@ -29,7 +31,7 @@ func Versions(t testing.TB) []PHP {
 	if raceDetector {
 		t.Skip("compared with PHP in a run without -race")
 	}
-	commands := os.Getenv("TUSK_PHP_TOKENIZERS")
+	commands := os.Getenv(tokenizersEnvVar)
 	if commands == "" {
 		commands = "php"
 	}
@@ -52,7 +54,7 @@ func Versions(t testing.TB) []PHP {
 		refs = append(refs, PHP{argv, version})
 	}
 	if len(refs) == 0 {
-		skipOutsideCI(t, "no PHP "+token.PHP74.String()+" to "+token.Latest.String()+" with the tokenizer extension (set TUSK_PHP_TOKENIZERS to commands separated by ';')")
+		skipOutsideCI(t, "no PHP "+token.PHP74.String()+" to "+token.Latest.String()+" with the tokenizer extension (set "+tokenizersEnvVar+" to commands separated by ';')")
 	}
 	return refs
 }
@@ -65,23 +67,39 @@ func skipOutsideCI(t testing.TB, reason string) {
 	t.Skip(reason)
 }
 
+const corpusMissing = "the corpus isn't installed: run composer install in testdata/corpus"
+
+// VendorDir is the Composer vendor tree of testdata/corpus, the PHP sources
+// the lexer and parser are compared with PHP and nikic/php-parser over.
+func VendorDir() string {
+	_, here, _, _ := runtime.Caller(0)
+	return filepath.Join(filepath.Dir(here), "..", "..", "testdata", "corpus", "vendor")
+}
+
+func Autoload() string {
+	return filepath.Join(VendorDir(), "autoload.php")
+}
+
 func Corpus(t testing.TB) []string {
 	t.Helper()
-	_, here, _, _ := runtime.Caller(0)
-	root := filepath.Join(filepath.Dir(here), "..", "..", "..", "testdata")
 	var files []string
-	for _, dir := range []string{"project", "laravel/vendor", "symfony/vendor"} {
-		_ = filepath.WalkDir(filepath.Join(root, dir), func(path string, d fs.DirEntry, err error) error {
-			if err == nil && !d.IsDir() && strings.HasSuffix(path, ".php") {
-				files = append(files, path)
-			}
-			return nil
-		})
-	}
+	_ = filepath.WalkDir(VendorDir(), func(path string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && strings.HasSuffix(path, ".php") {
+			files = append(files, path)
+		}
+		return nil
+	})
 	if len(files) < 100 {
-		skipOutsideCI(t, "the Laravel and Symfony fixtures' vendor trees aren't installed")
+		skipOutsideCI(t, corpusMissing)
 	}
 	return files
+}
+
+func SkipWithoutCorpus(b *testing.B) {
+	b.Helper()
+	if _, err := os.Stat(Autoload()); err != nil {
+		b.Skip(corpusMissing)
+	}
 }
 
 func (php PHP) Run(t testing.TB, script string, sources map[string]string, args ...string) map[string]string {

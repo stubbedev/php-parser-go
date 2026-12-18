@@ -6,10 +6,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Tusk-PHP/lsp/internal/php/ast"
-	"github.com/Tusk-PHP/lsp/internal/php/lexer"
-	"github.com/Tusk-PHP/lsp/internal/php/token"
-	"github.com/Tusk-PHP/lsp/internal/strict"
+	"github.com/stubbedev/php-parser-go/ast"
+	"github.com/stubbedev/php-parser-go/lexer"
+	"github.com/stubbedev/php-parser-go/token"
 )
 
 const eof = token.Invalid
@@ -116,9 +115,6 @@ func (p *parser) file(file *ast.File) {
 func (p *parser) guard(run func()) {
 	defer func() {
 		if r := recover(); r != nil {
-			if strict.Enabled() {
-				panic(r)
-			}
 			at := p.start()
 			p.errors = append(p.errors, ast.Error{Span: ast.Span{Start: at, End: at}, Message: fmt.Sprintf("%s%v", internalErrorPrefix, r)})
 		}

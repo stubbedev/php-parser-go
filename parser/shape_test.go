@@ -3,16 +3,14 @@ package parser
 import (
 	"encoding/base64"
 	"fmt"
-	"path/filepath"
-	"runtime"
 	"sort"
 	"strconv"
 	"strings"
 	"testing"
 
-	"github.com/Tusk-PHP/lsp/internal/php/ast"
-	"github.com/Tusk-PHP/lsp/internal/php/phpref"
-	"github.com/Tusk-PHP/lsp/internal/php/token"
+	"github.com/stubbedev/php-parser-go/ast"
+	"github.com/stubbedev/php-parser-go/internal/phpref"
+	"github.com/stubbedev/php-parser-go/token"
 )
 
 const shapeScript = `    static $parser;
@@ -130,8 +128,7 @@ func TestOperatorTreesMatchPHPParser(t *testing.T) {
 	if php == nil {
 		t.Skip("needs a local PHP 8.4 or later to run nikic/php-parser")
 	}
-	_, here, _, _ := runtime.Caller(0)
-	autoload := filepath.Join(filepath.Dir(here), "..", "..", "..", "testdata", "laravel", "vendor", "autoload.php")
+	autoload := phpref.Autoload()
 	sources := phpref.ReadAll(t, phpref.Corpus(t))
 	for i, src := range programs {
 		sources["program "+strconv.Itoa(i)] = src
@@ -163,7 +160,7 @@ func compareShapes(t *testing.T, php phpref.PHP, version token.Version, sources 
 		}
 	}
 	if compared < 100 {
-		t.Skip("nikic/php-parser isn't installed in the Laravel fixture")
+		t.Skip("nikic/php-parser isn't installed in the corpus")
 	}
 	if mismatched > 0 {
 		t.Errorf("%d of %d files have operator trees that differ from nikic/php-parser on PHP %s", mismatched, compared, version)

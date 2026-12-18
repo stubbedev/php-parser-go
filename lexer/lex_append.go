@@ -3,7 +3,7 @@ package lexer
 import (
 	"slices"
 
-	"github.com/Tusk-PHP/lsp/internal/php/token"
+	"github.com/stubbedev/php-parser-go/token"
 )
 
 // AppendLex is Lex, appending the tokens to dst: a caller that lexes many
