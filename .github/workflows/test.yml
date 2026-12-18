@@ -1,0 +1,75 @@
+name: "test"
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: "8.4"
+          tools: composer:v2
+          coverage: none
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: Install the corpus
+        run: composer install --working-dir testdata/corpus --no-interaction --no-progress --prefer-dist --no-scripts
+      - name: Build
+        run: go build ./...
+      - name: Check generated code
+        run: |
+          go generate ./ast
+          git diff --exit-code
+      - name: Test, skipping the comparisons with PHP under -race
+        run: go test -race -timeout 600s ./...
+      - name: Pull the reference PHP images
+        run: for v in 7.4 8.0 8.5 8.6; do docker pull --quiet "php:$v-cli"; done
+      - name: Compare with PHP 7.4, 8.0, 8.4, 8.5, 8.6 and nikic/php-parser
+        env:
+          PHP_TOKENIZERS: >-
+            php;docker run --rm -i -v /tmp:/tmp:ro php:7.4-cli php;docker run --rm -i -v /tmp:/tmp:ro php:8.0-cli php;docker run --rm -i -v /tmp:/tmp:ro php:8.5-cli php;docker run --rm -i -v /tmp:/tmp:ro php:8.6-cli php
+        run: go test -timeout 600s ./lexer ./parser
+
+  fuzz:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - { name: FuzzLex, package: ./lexer }
+          - { name: FuzzParse, package: ./parser }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: Fuzz
+        run: go test -run='^$' -fuzz='^${{ matrix.target.name }}$' -fuzztime=60s ${{ matrix.target.package }}
