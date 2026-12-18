@@ -34,10 +34,7 @@ const (
 )
 
 var (
-	// ErrStale reports a cached tree that was written for other source, for
-	// another PHP version or mode, or by another build of this module.
-	ErrStale = errors.New("ast: cached syntax tree is stale")
-	// ErrCorrupt reports bytes that are not a whole cached syntax tree.
+	ErrStale   = errors.New("ast: cached syntax tree is stale")
 	ErrCorrupt = errors.New("ast: cached syntax tree is corrupt")
 )
 
@@ -130,11 +127,6 @@ func moduleBuild() string {
 	return develVersion
 }
 
-// Encode writes the tree in the binary cache format: a fixed header, the
-// diagnostics, then the tree's own memory block as it is, so Decode reads it
-// back with no parsing. The bytes are in this machine's byte order and are
-// tied to src, the PHP version, the mode and this build of the module;
-// Decode refuses them as ErrStale when any of those differ.
 func (f *File) Encode(w io.Writer, src string) error {
 	f.checkOpen()
 	h := header{
@@ -192,9 +184,6 @@ func appendDiagnostics(buf []byte, lists ...[]Error) []byte {
 	return buf
 }
 
-// Decode reads a tree written by Encode for src, parsed for version in
-// mode. It returns ErrStale when the bytes were written for anything else and
-// ErrCorrupt when they are not a whole tree.
 func Decode(r io.Reader, src string, version token.Version, mode Mode) (*File, error) {
 	var h header
 	if err := readFull(r, h.bytes()); err != nil {

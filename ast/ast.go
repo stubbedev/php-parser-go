@@ -190,9 +190,6 @@ func (l Nodes[T]) All() iter.Seq2[int, T] {
 	}
 }
 
-// Mode says where the source of a tree starts: as a .php file, in inline
-// HTML before the first open tag (parser.Parse), or inside <?php
-// (parser.ParseCode).
 type Mode uint8
 
 const (
