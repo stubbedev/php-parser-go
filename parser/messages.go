@@ -64,6 +64,7 @@ const (
 
 	errParsing         = "parsing %d bytes of PHP: %w"
 	errUpdating        = "updating a document to %d bytes of PHP: %w"
+	errReplaceOutside  = "replacing bytes %d to %d of a %d-byte document: the range is outside it"
 	errAllocatingToken = "allocating %d tokens: %w"
 	errFreeingTokens   = "freeing the tokens: %w"
 

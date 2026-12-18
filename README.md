@@ -106,8 +106,10 @@ get memory for the tree.
 needs to parse the source's next version quickly. `Update(src)` relexes from
 the last `;`, `{` or `}` before the change to the first one after it where the
 lexer is back in step, and copies from the previous tree every statement and
-class member the change cannot affect, parsing only the rest. The tree it
-returns is the one `parser.Parse` would build, byte for byte. A document owns
+class member the change cannot affect, parsing only the rest. `Replace(start,
+end, text)` does the same for an edit whose byte range is known, as an
+editor reports it, without comparing the old and new source. The tree
+either returns is the one `parser.Parse` would build, byte for byte. A document owns
 its tree: `Update` closes the previous one, and `Close` frees the last. On the
 class files of the corpus, about 50 KB each, an edit inside one method updates
 in about 90 µs against about 215 µs to parse the file again.

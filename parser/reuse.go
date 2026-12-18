@@ -273,8 +273,19 @@ func NewDocument(src string, version token.Version, mode lexer.Mode) (*Document,
 func (d *Document) File() *ast.File { return d.file }
 
 func (d *Document) Update(src string) (*ast.File, error) {
+	return d.apply(src, lexer.Diff(d.in.src, src))
+}
+
+func (d *Document) Replace(start, end int, text string) (*ast.File, error) {
+	old := d.in.src
+	if start < 0 || start > end || end > len(old) {
+		return nil, fmt.Errorf(errReplaceOutside, start, end, len(old))
+	}
+	return d.apply(old[:start]+text+old[end:], lexer.Edit{Start: start, OldEnd: end, NewEnd: start + len(text)})
+}
+
+func (d *Document) apply(src string, edit lexer.Edit) (*ast.File, error) {
 	in := input{src, d.in.version, d.in.mode}
-	edit := lexer.Diff(d.in.src, src)
 	syntax := d.spareSyntax.Relex(d.syntax, edit, src, in.version, in.mode)
 	inc := &increment{from: &reuse{file: d.file, old: &d.trace, edit: edit}, record: &d.spare}
 	file, err := takeWorkspace().parse(in, syntax.Tokens, d.spare.tokens[:0], inc)

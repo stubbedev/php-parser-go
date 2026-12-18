@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"testing"
 
+	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/internal/edittest"
 	"github.com/stubbedev/php-parser-go/internal/phpref"
 	"github.com/stubbedev/php-parser-go/internal/treetest"
@@ -28,10 +29,16 @@ func newDocument(tb testing.TB, src string, version token.Version, mode lexer.Mo
 func checkUpdate(t *testing.T, name string, d *Document, src string) {
 	t.Helper()
 	got, err := d.Update(src)
+	checkMatchesParse(t, name, d, got, err)
+}
+
+func checkMatchesParse(t *testing.T, name string, d *Document, got *ast.File, err error) {
+	t.Helper()
 	if err != nil {
 		t.Fatalf("%s: %v", name, err)
 	}
-	want, err := run(input{src, d.in.version, d.in.mode})
+	src := d.in.src
+	want, err := run(d.in)
 	if err != nil {
 		t.Fatalf("%s: %v", name, err)
 	}
@@ -62,6 +69,30 @@ func TestUpdateMatchesFreshParse(t *testing.T) {
 			d := newDocument(t, c.before, token.Latest, mode)
 			checkUpdate(t, c.name, d, c.after)
 			checkUpdate(t, c.name+" and back", d, c.before)
+		}
+	}
+}
+
+const replaceMargin = 5
+
+func TestReplaceMatchesFreshParse(t *testing.T) {
+	edittest.Corpus(t, func(path string, versions []string) {
+		d := newDocument(t, versions[0], token.PHP74, lexer.ModeFile)
+		for i, after := range versions[1:] {
+			e := lexer.Diff(versions[i], after)
+			start, tail := max(e.Start-replaceMargin, 0), min(len(after)-e.NewEnd, replaceMargin)
+			got, err := d.Replace(start, e.OldEnd+tail, after[start:e.NewEnd+tail])
+			checkMatchesParse(t, path, d, got, err)
+		}
+	})
+}
+
+func TestReplaceRefusesRangesOutside(t *testing.T) {
+	const src = "<?php $a;"
+	d := newDocument(t, src, token.Latest, lexer.ModeFile)
+	for _, r := range [][2]int{{-1, 0}, {3, 2}, {0, len(src) + 1}} {
+		if _, err := d.Replace(r[0], r[1], ""); err == nil {
+			t.Errorf("replacing %v: got no error", r)
 		}
 	}
 }
