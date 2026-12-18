@@ -221,7 +221,7 @@ func (p *parser) ternary(cond ast.Expr, start uint32) ast.Expr {
 func (p *parser) assignment(target ast.Expr, start uint32) ast.Expr {
 	op := p.next().Kind
 	if op == token.Equals {
-		target = p.b.Destructure(target)
+		target = p.destructure(target)
 	}
 	if op == token.Equals && isAmpersand(p.peek()) {
 		if target.Kind() == ast.KindList {
@@ -316,6 +316,7 @@ func (p *parser) clone() ast.Expr {
 		return p.b.AddClone(ast.CloneData{Args: args, Span: p.span(start)}).Expr()
 	}
 	inner := list.At(0).Value()
+	p.forgetFrom(parenStart)
 	p.b.Parenthesize(inner)
 	operand := p.operators(p.postfix(inner, parenStart), bpClone, parenStart)
 	return p.b.AddClone(ast.CloneData{Operand: operand, Span: p.span(start)}).Expr()
@@ -723,6 +724,13 @@ func (p *parser) args() ast.ArgList {
 }
 
 func (p *parser) arg() ast.Arg {
+	if !p.incremental() {
+		return p.untracedArg()
+	}
+	return traced(p, callArg, (*parser).untracedArg)
+}
+
+func (p *parser) untracedArg() ast.Arg {
 	start := p.start()
 	var d ast.ArgData
 	switch {
@@ -780,7 +788,9 @@ func (p *parser) list() ast.Expr {
 	start := p.start()
 	p.next()
 	p.expect(token.LeftParen)
-	items := p.b.DestructureItems(p.arrayItems(token.RightParen))
+	items := p.arrayItems(token.RightParen)
+	p.forgetFrom(start)
+	items = p.b.DestructureItems(items)
 	p.expect(token.RightParen)
 	return p.b.AddList(ast.ListData{Items: items, Span: p.span(start)}).Expr()
 }
@@ -802,6 +812,13 @@ func (p *parser) arrayItems(end token.Kind) ast.Nodes[ast.ArrayItem] {
 }
 
 func (p *parser) arrayItem() ast.ArrayItem {
+	if !p.incremental() {
+		return p.untracedArrayItem()
+	}
+	return traced(p, callArrayItem, (*parser).untracedArrayItem)
+}
+
+func (p *parser) untracedArrayItem() ast.ArrayItem {
 	start := p.start()
 	var d ast.ArrayItemData
 	switch {

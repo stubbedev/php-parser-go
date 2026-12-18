@@ -433,7 +433,7 @@ func (p *parser) foreachTarget() (ast.Expr, bool) {
 		p.next()
 		return p.exprBP(bpAssign + 1), true
 	}
-	return p.b.Destructure(p.exprBP(bpAssign + 1)), false
+	return p.destructure(p.exprBP(bpAssign + 1)), false
 }
 
 func (p *parser) switchStmt() ast.Stmt {

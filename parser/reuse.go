@@ -15,7 +15,15 @@ type call uint8
 const (
 	callStatement call = iota
 	callMember
+	callArrayItem
+	callArg
 )
+
+const minGraftedTokens = 32
+
+func (c call) worthGrafting(tokens int) bool {
+	return c <= callMember || tokens >= minGraftedTokens
+}
 
 type parsed struct {
 	first   int32
@@ -95,6 +103,28 @@ func (t *trace) adopt(old *trace, m match, moved ast.Relocation, rewrites int) {
 		}
 		e.rewrite = [2]int32{e.rewrite[0] + rewritten, e.rewrite[1] + rewritten}
 		t.parsed = append(t.parsed, e)
+	}
+}
+
+func (p *parser) destructure(e ast.Expr) ast.Expr {
+	p.forgetFrom(e.Span().Start)
+	return p.b.Destructure(e)
+}
+
+func (p *parser) forgetFrom(offset uint32) {
+	if p.trace == nil {
+		return
+	}
+	all := p.trace.parsed
+	for i := len(all) - 1; i >= 0; i-- {
+		e := all[i]
+		if !e.recorded() {
+			continue
+		}
+		if p.toks[e.first].Start < offset {
+			return
+		}
+		all[i] = parsed{next: e.next}
 	}
 }
 
@@ -204,7 +234,7 @@ func traced[T ast.View[T]](p *parser, c call, parse func(*parser) T) T {
 	n := parse(p)
 	p.see(p.pos)
 	e := parsed{next: int32(len(p.trace.parsed))}
-	if p.errorCalls == calls && p.pos > first {
+	if p.errorCalls == calls && p.pos > first && c.worthGrafting(p.pos-first) {
 		e = parsed{
 			call:    c,
 			lead:    lead,
