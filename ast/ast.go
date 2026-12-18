@@ -282,6 +282,11 @@ func (f *File) word(i uint32) uint32 {
 
 func (f *File) Program() Program { return Program{node: node{f, f.root}} }
 
+func (f *File) NumNodes() int {
+	f.checkOpen()
+	return len(f.nodes)
+}
+
 func (f *File) Node(id NodeID) Node {
 	f.checkOpen()
 	if int(id) >= len(f.nodes) {

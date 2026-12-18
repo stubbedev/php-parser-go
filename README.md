@@ -23,6 +23,7 @@ go get github.com/stubbedev/php-parser-go
 | `lexer` | `lexer.Lex` turns source into tokens covering every byte; `lexer.LexCode` starts inside `<?php` |
 | `ast` | The syntax tree: node kinds, typed views, byte-offset spans, `ast.Walk`, and cursor and line helpers |
 | `parser` | `parser.Parse` and `parser.ParseCode` build an `*ast.File` from source |
+| `names` | `names.Resolve` gives the fully qualified name of every class, function and constant name in a tree |
 
 Positions are byte offsets into the source (`ast.Span{Start, End}`), so
 `n.Span().Text(src)` returns the text of any node.
@@ -53,6 +54,19 @@ order of the machine that wrote them.
 
 The kinds are declared once in `ast/gen/schema.go`; `just generate` writes
 the views, the `Kind` constants and the builder the parser uses from it.
+
+## Names
+
+`names.Resolve(file, src)` resolves names the way PHP does, through the
+namespace and the `use` imports in effect where each name is written, and
+returns a table keyed by node ID. It covers references (`new Foo`, `foo()`,
+`FOO`, types, attributes, `extends`, `catch`, trait uses), declarations (the
+name of a class, function or top-level constant) and the imported names in
+`use` statements. An unqualified function or constant inside a namespace
+that no import covers has `Fallback` set: PHP tries the namespaced `Name`
+first and the global `Global()` second. `self`, `parent`, `static`,
+built-in types and `true`, `false` and `null` are left out. The results match
+nikic/php-parser's NameResolver on the corpus.
 
 ## Example
 

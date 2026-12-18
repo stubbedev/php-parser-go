@@ -1,7 +1,6 @@
 package parser
 
 import (
-	"encoding/base64"
 	"fmt"
 	"sort"
 	"strconv"
@@ -13,14 +12,7 @@ import (
 	"github.com/stubbedev/php-parser-go/token"
 )
 
-const shapeScript = `    static $parser;
-    if (!$parser) {
-        if (!@include $argv[1]) { echo $path, "\tskip\n"; continue; }
-        $parser = (new PhpParser\ParserFactory)->createForVersion(PhpParser\PhpVersion::fromString($argv[2]));
-    }
-    try { $stmts = $parser->parse($source); } catch (PhpParser\Error $e) { echo $path, "\tskip\n"; continue; }
-    $lines = [];
-    $span = fn($n) => $n === null ? '_' : $n->getStartFilePos() . '-' . ($n->getEndFilePos() + 1);
+const shapeScript = `    $span = fn($n) => $n === null ? '_' : $n->getStartFilePos() . '-' . ($n->getEndFilePos() + 1);
     $visitor = new class($lines, $span) extends PhpParser\NodeVisitorAbstract {
         public function __construct(private array &$lines, private $span) {}
         public function enterNode(PhpParser\Node $n) {
@@ -47,9 +39,7 @@ const shapeScript = `    static $parser;
         }
     };
     $t = new PhpParser\NodeTraverser($visitor);
-    $t->traverse($stmts);
-    sort($lines);
-    echo $path, "\t", base64_encode(implode("\n", $lines)), "\n";`
+    $t->traverse($stmts);`
 
 var assignOpNames = map[token.Kind]string{
 	token.PlusEqual: "Plus", token.MinusEqual: "Minus", token.MulEqual: "Mul", token.DivEqual: "Div",
@@ -124,16 +114,7 @@ func shapes(file *ast.File) string {
 
 func TestOperatorTreesMatchPHPParser(t *testing.T) {
 	t.Parallel()
-	var php *phpref.PHP
-	for _, ref := range phpref.Versions(t) {
-		if ref.Version >= token.PHP84 && !strings.Contains(ref.Command[0], "docker") {
-			php = &ref
-		}
-	}
-	if php == nil {
-		t.Skip("needs a local PHP 8.4 or later to run nikic/php-parser")
-	}
-	autoload := phpref.Autoload()
+	php := phpref.NikicPHP(t)
 	sources := phpref.ReadAll(t, phpref.Corpus(t))
 	for i, src := range programs {
 		sources["program "+strconv.Itoa(i)] = src
@@ -141,26 +122,25 @@ func TestOperatorTreesMatchPHPParser(t *testing.T) {
 	for version := token.PHP74; version <= token.Latest; version++ {
 		t.Run(version.String(), func(t *testing.T) {
 			t.Parallel()
-			compareShapes(t, *php, version, sources, autoload)
+			compareShapes(t, php, version, sources)
 		})
 	}
 }
 
-func compareShapes(t *testing.T, php phpref.PHP, version token.Version, sources map[string]string, autoload string) {
-	want := php.Run(t, shapeScript, sources, autoload, version.String())
+func compareShapes(t *testing.T, php phpref.PHP, version token.Version, sources map[string]string) {
+	want := php.RunNikic(t, shapeScript, sources, version)
 	compared, mismatched := 0, 0
 	for path, src := range sources {
-		encoded := want[path]
+		expected := want[path]
 		file := mustParse(t, src, version)
-		if encoded == "skip" || len(file.Errors) > 0 || !token.Attribute.In(version) && strings.Contains(src, "#[") {
+		if expected == phpref.Skipped || len(file.Errors) > 0 || phpref.NikicMisreads(src, version) {
 			continue
 		}
 		compared++
-		expected := decodeShape(t, encoded)
 		if got := shapes(file); got != expected {
 			mismatched++
 			if mismatched <= 5 {
-				t.Errorf("%s:\n%s", path, firstLineDiff(src, got, expected))
+				t.Errorf("%s:\n%s", path, phpref.LineDiff(src, got, expected))
 			}
 		}
 	}
@@ -170,48 +150,4 @@ func compareShapes(t *testing.T, php phpref.PHP, version token.Version, sources 
 	if mismatched > 0 {
 		t.Errorf("%d of %d files have operator trees that differ from nikic/php-parser on PHP %s", mismatched, compared, version)
 	}
-}
-
-func decodeShape(t *testing.T, encoded string) string {
-	t.Helper()
-	data, err := base64.StdEncoding.DecodeString(encoded)
-	if err != nil {
-		t.Fatalf("decoding: %v", err)
-	}
-	return string(data)
-}
-
-func firstLineDiff(src, got, want string) string {
-	g, w := strings.Split(got, "\n"), strings.Split(want, "\n")
-	gs, ws := map[string]bool{}, map[string]bool{}
-	for _, l := range g {
-		gs[l] = true
-	}
-	for _, l := range w {
-		ws[l] = true
-	}
-	var out []string
-	for _, l := range w {
-		if !gs[l] && len(out) < 3 {
-			out = append(out, "  nikic only: "+l+"  "+excerpt(src, l))
-		}
-	}
-	for _, l := range g {
-		if !ws[l] && len(out) < 6 {
-			out = append(out, "  ours only:  "+l+"  "+excerpt(src, l))
-		}
-	}
-	return strings.Join(out, "\n")
-}
-
-func excerpt(src, line string) string {
-	var start, end int
-	if _, err := fmt.Sscanf(line, "%d-%d", &start, &end); err != nil || end > len(src) || start > end {
-		return ""
-	}
-	text := src[start:end]
-	if len(text) > 70 {
-		text = text[:70] + "…"
-	}
-	return fmt.Sprintf("%q", text)
 }
