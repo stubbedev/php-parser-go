@@ -69,7 +69,10 @@ name of a class, function or top-level constant) and the imported names in
 that no import covers has `Fallback` set: PHP tries the namespaced `Name`
 first and the global `Global()` second. `self`, `parent`, `static`,
 built-in types and `true`, `false` and `null` are left out. The results match
-nikic/php-parser's NameResolver on the corpus.
+nikic/php-parser's NameResolver on the corpus. After `Document.Update` or `Replace`,
+`names.Update(prev, tree, src, doc.Reused())` carries over the names of
+every subtree the document copied and resolves only the rest; when an
+import or namespace changed it resolves the whole tree again.
 
 ## Example
 

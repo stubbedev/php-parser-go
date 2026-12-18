@@ -41,6 +41,7 @@ func (r Resolved) Global() string { return lexer.LastSegment(r.Name) }
 type Table struct {
 	entries []entry
 	text    string
+	scopes  string
 }
 
 type entry struct {
@@ -99,6 +100,7 @@ const (
 	typeArray    = "array"
 	typeCallable = "callable"
 	bitsPerWord  = 64
+	fieldEnd     = 0
 )
 
 var (
@@ -158,25 +160,33 @@ type resolver struct {
 	interned map[string]uint32
 	scratch  []byte
 	key      []byte
+	shape    []byte
 }
 
 var resolvers = sync.Pool{New: func() any { return &resolver{interned: map[string]uint32{}} }}
 
 func Resolve(tree *ast.File, src string) *Table {
+	return Update(nil, tree, src, nil)
+}
+
+func Update(prev *Table, tree *ast.File, src string, reused []ast.Relocation) *Table {
 	r := resolvers.Get().(*resolver)
 	defer r.release()
 	r.tree, r.src, r.version = tree, src, tree.Version
 	r.readScopes(tree.Program())
-	r.scan()
+	if prev == nil || prev.scopes != string(r.shape) {
+		reused = nil
+	}
+	r.scan(prev, reused)
 	slices.SortFunc(r.entries, func(a, b entry) int { return cmp.Compare(a.id, b.id) })
-	return &Table{entries: slices.Clone(r.entries), text: string(r.text)}
+	return &Table{entries: slices.Clone(r.entries), text: string(r.text), scopes: string(r.shape)}
 }
 
 func (r *resolver) release() {
 	clear(r.scopes)
 	clear(r.interned)
 	r.tree, r.src = nil, ""
-	r.scopes, r.claimed, r.entries, r.text = r.scopes[:0], r.claimed[:0], r.entries[:0], r.text[:0]
+	r.scopes, r.claimed, r.entries, r.text, r.shape = r.scopes[:0], r.claimed[:0], r.entries[:0], r.text[:0], r.shape[:0]
 	resolvers.Put(r)
 }
 
@@ -189,6 +199,7 @@ func (r *resolver) readScopes(program ast.Program) {
 
 func (r *resolver) open(start uint32, namespace string) {
 	r.scopes = append(r.scopes, scope{start: start, namespace: namespace})
+	r.shape = append(append(r.shape, namespace...), fieldEnd)
 }
 
 func (r *resolver) topLevel(s ast.Stmt) {
@@ -237,6 +248,8 @@ func (r *resolver) use(u ast.Use) {
 		}
 		key := string(r.aliasKey(alias, sym))
 		sc.imports[sym][key] = append(sc.imports[sym][key], importAt{target, u.Span().End})
+		r.shape = append(append(append(append(r.shape, byte(sym)), key...), fieldEnd), target...)
+		r.shape = append(r.shape, fieldEnd)
 		r.scratch = append(r.scratch[:0], target...)
 		r.add(name.ID(), sym, Import, false)
 	}
@@ -272,13 +285,33 @@ func as[T ast.View[T], V ast.View[V]](n V) T {
 	return t
 }
 
-func (r *resolver) scan() {
+func (r *resolver) scan(prev *Table, reused []ast.Relocation) {
 	n := r.tree.NumNodes()
 	words := (n + bitsPerWord - 1) / bitsPerWord
 	r.claimed = slices.Grow(r.claimed[:0], words)[:words]
 	clear(r.claimed)
+	next := len(reused) - 1
 	for id := ast.NodeID(n - 1); id > 0; id-- {
+		if next >= 0 && id < reused[next].To().End {
+			r.relocate(prev, reused[next])
+			id = reused[next].To().Start
+			next--
+			continue
+		}
 		r.node(r.tree.Node(id))
+	}
+}
+
+func (r *resolver) relocate(prev *Table, moved ast.Relocation) {
+	from := moved.From()
+	start, _ := slices.BinarySearchFunc(prev.entries, from.Start, byID)
+	end, _ := slices.BinarySearchFunc(prev.entries[start:], from.End, byID)
+	for _, e := range slices.Backward(prev.entries[start : start+end]) {
+		if e.role == Import {
+			continue
+		}
+		r.scratch = append(r.scratch[:0], prev.text[e.at:e.at+e.length]...)
+		r.add(moved.ID(e.id), e.symbol, e.role, e.fallback)
 	}
 }
 

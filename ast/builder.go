@@ -228,6 +228,19 @@ type Subtree struct {
 
 type Relocation struct {
 	from, to Mark
+	count    uint32
+}
+
+type IDRange struct {
+	Start, End NodeID
+}
+
+func (r Relocation) From() IDRange {
+	return IDRange{Start: NodeID(r.from.nodes), End: NodeID(r.from.nodes + r.count)}
+}
+
+func (r Relocation) To() IDRange {
+	return IDRange{Start: NodeID(r.to.nodes), End: NodeID(r.to.nodes + r.count)}
 }
 
 func (r Relocation) Mark(m Mark) Mark {
@@ -246,8 +259,8 @@ func Graft[T View[T]](b *Builder, t Subtree) (T, Relocation) {
 	t.From.checkOpen()
 	defer runtime.KeepAlive(t.From)
 	to := b.Mark()
-	moved := Relocation{from: t.Start, to: to}
-	count := int(t.End.nodes - t.Start.nodes)
+	moved := Relocation{from: t.Start, to: to, count: t.End.nodes - t.Start.nodes}
+	count := int(moved.count)
 	if len(b.nodes)+count > cap(b.nodes) && !b.growNodes(count) {
 		return root, moved
 	}

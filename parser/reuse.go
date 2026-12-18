@@ -126,6 +126,7 @@ type reuse struct {
 	suffixOld int
 	suffixNew int
 	next      int
+	reused    []ast.Relocation
 }
 
 func (r *reuse) against(toks []lexer.Token) *reuse {
@@ -245,6 +246,7 @@ func graft[T ast.View[T]](p *parser, m match) T {
 	p.see(int(e.horizon + m.tokens))
 	p.peak = max(p.peak, p.depth+int(e.depth))
 	p.from.next = int(e.next)
+	p.from.reused = append(p.from.reused, moved)
 	if p.trace != nil {
 		p.trace.adopt(p.from.old, m, moved, rewrites)
 	}
@@ -256,6 +258,7 @@ type Document struct {
 	file                *ast.File
 	syntax, spareSyntax lexer.Syntax
 	trace, spare        trace
+	reused              []ast.Relocation
 }
 
 func NewDocument(src string, version token.Version, mode lexer.Mode) (*Document, error) {
@@ -272,6 +275,8 @@ func NewDocument(src string, version token.Version, mode lexer.Mode) (*Document,
 
 func (d *Document) File() *ast.File { return d.file }
 
+func (d *Document) Reused() []ast.Relocation { return d.reused }
+
 func (d *Document) Update(src string) (*ast.File, error) {
 	return d.apply(src, lexer.Diff(d.in.src, src))
 }
@@ -287,13 +292,13 @@ func (d *Document) Replace(start, end int, text string) (*ast.File, error) {
 func (d *Document) apply(src string, edit lexer.Edit) (*ast.File, error) {
 	in := input{src, d.in.version, d.in.mode}
 	syntax := d.spareSyntax.Relex(d.syntax, edit, src, in.version, in.mode)
-	inc := &increment{from: &reuse{file: d.file, old: &d.trace, edit: edit}, record: &d.spare}
+	inc := &increment{from: &reuse{file: d.file, old: &d.trace, edit: edit, reused: d.reused[:0]}, record: &d.spare}
 	file, err := takeWorkspace().parse(in, syntax.Tokens, d.spare.tokens[:0], inc)
 	if err != nil {
 		return nil, err
 	}
 	previous := d.file
-	d.in, d.file = in, file
+	d.in, d.file, d.reused = in, file, inc.from.reused
 	d.syntax, d.spareSyntax = syntax, d.syntax
 	d.trace, d.spare = d.spare, d.trace
 	if err := previous.Close(); err != nil {
