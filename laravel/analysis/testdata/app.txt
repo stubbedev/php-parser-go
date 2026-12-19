@@ -1,0 +1,57 @@
+auth.php:9 $facade = Auth::user() => App\Models\User|null
+auth.php:10 $helper = auth()->user() => App\Models\User|null
+auth.php:11 $request = $request->user() => App\Models\User|null
+auth.php:12 $admin = auth('admin')->user() => App\Models\Admin|null
+auth.php:13 $adminGuard = Auth::guard('admin') => Illuminate\Contracts\Auth\StatefulGuard<App\Models\Admin>
+auth.php:14 $adminUser = Auth::guard('admin')->user() => App\Models\Admin|null
+auth.php:15 $default = Auth::guard()->user() => App\Models\User|null
+auth.php:16 $token = auth('api') => Illuminate\Contracts\Auth\Guard<App\Models\User>
+auth.php:17 $unknown = auth('nope') => Illuminate\Contracts\Auth\Guard
+auth.php:18 $requested = $req->user('admin') => App\Models\Admin|null
+auth.php:19:19 possibly-invalid-argument argument $user of Illuminate\Contracts\Auth\Factory::login expects Illuminate\Contracts\Auth\Authenticatable, App\Models\Admin|null given
+auth.php:20:5 non-existent-method method Illuminate\Contracts\Auth\Factory::missing() does not exist
+auth.php:21:5 possibly-null-method-call method isAdmin() called on App\Models\User|null, which might be null
+container.php:10 $asserted = $disk->assertExists('a') => Illuminate\Filesystem\FilesystemAdapter
+container.php:11 $missing = $disk->assertGone('a') => 
+container.php:12 $created = $response->assertCreated(1) => Illuminate\Testing\TestResponse
+container.php:13 $wrong = $response->assertCreated('one') => Illuminate\Testing\TestResponse
+container.php:14 $deleted = $response->assertDeleted('x') => 
+container.php:15 $stored = Storage::disk('local')->assertExists('a') => Illuminate\Filesystem\FilesystemAdapter
+container.php:11:16 non-existent-method method Illuminate\Contracts\Filesystem\Filesystem::assertGone() does not exist
+container.php:13:39 invalid-argument argument $id of Illuminate\Testing\TestResponse::assertCreated expects int, 'one' given
+eloquent.php:9 $where = User::where('email', 'x') => Illuminate\Database\Eloquent\Builder<App\Models\User>
+eloquent.php:10 $whereIn = User::whereIn('id', [1]) => Illuminate\Database\Eloquent\Builder<App\Models\User>
+eloquent.php:11 $count = User::count() => int
+eloquent.php:12 $scope = User::active() => Illuminate\Database\Eloquent\Builder<App\Models\User>
+eloquent.php:13 $badScope = User::active('no') => Illuminate\Database\Eloquent\Builder<App\Models\User>
+eloquent.php:14 $dynamic = User::whereEmail('x') => Illuminate\Database\Eloquent\Builder<App\Models\User>
+eloquent.php:15 $first = User::where('email', 'x')->first() => App\Models\User|null
+eloquent.php:16 $posts = $user->posts => Illuminate\Database\Eloquent\Collection<int, App\Models\Post>
+eloquent.php:17 $profile = $user->profile => App\Models\Profile|null
+eloquent.php:18 $author = (new Post())->author => App\Models\User
+eloquent.php:19 $active = $user->active => bool
+eloquent.php:20 $logins = $user->logins => int
+eloquent.php:21 $seen = $user->seen_at => Illuminate\Support\Carbon
+eloquent.php:22 $tags = $user->tags => Illuminate\Support\Collection<array-key, mixed>
+eloquent.php:23 $secret = $user->secret => array
+eloquent.php:24 $status = $user->status => App\Enums\Status
+eloquent.php:25 $balance = $user->balance => float
+eloquent.php:26 $display = $user->display_name => string
+eloquent.php:27 $age = $user->age => int
+eloquent.php:28 $email = $user->email => string
+eloquent.php:29 $other = $user->unknown_column => 
+eloquent.php:30 $builder = Post::query() => App\Builders\PostBuilder
+eloquent.php:31 $published = Post::published() => App\Builders\PostBuilder
+eloquent.php:32 $instance = $user->where('email', 'x') => Illuminate\Database\Eloquent\Builder<App\Models\User>
+eloquent.php:37 $created = \App\Models\Comment::create([]) => App\Models\Comment
+eloquent.php:38 $selected = User::select('a', 'b') => Illuminate\Database\Eloquent\Builder<App\Models\User>
+eloquent.php:39 $relationFirst = $user->posts()->first() => 
+eloquent.php:40 $relationCreate = $user->posts()->create([]) => 
+eloquent.php:13:30 invalid-argument argument $flag of App\Models\User::active expects bool, 'no' given
+factories.php:10 $one = User::factory()->create() => App\Models\User
+factories.php:11 $admin = User::factory()->admin()->create() => App\Models\User
+factories.php:12 $many = User::factory()->count(3)->create() => Illuminate\Database\Eloquent\Collection<int, App\Models\User>
+factories.php:13 $counted = User::factory(2)->create() => Illuminate\Database\Eloquent\Collection<int, App\Models\User>
+factories.php:14 $route = $request->route('user')->id => 
+factories.php:15 $current = $request->route() => Illuminate\Routing\Route|null
+factories.php:16 $table = $responses->table([]) => string

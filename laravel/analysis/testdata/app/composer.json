@@ -1,0 +1,1 @@
+{"autoload": {"psr-4": {"App\\": "app/", "Database\\Factories\\": "database/factories/", "Illuminate\\": "vendor/laravel/framework/src/Illuminate/"}, "files": ["vendor/laravel/framework/src/Illuminate/Foundation/helpers.php"]}}

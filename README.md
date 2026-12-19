@@ -31,7 +31,8 @@ go get github.com/stubbedev/php-parser-go
 | `composer` | `composer.Load` reads a project's effective Composer autoload configuration and finds the file for a class as Composer does |
 | `project` | `project.Index` maps every class, function and constant of a project to the files that declare it |
 | `builtins` | Stubs for the functions, classes and constants each PHP version provides, generated from Reflection, and those of common PECL extensions |
-| `laravel` | `laravel.Discover` reads the facade aliases a Laravel app registers when it boots |
+| `laravel` | `laravel.Discover` reads the facade aliases a Laravel app registers when it boots; `laravel.Open` reads a config file for evaluation, with `env()` defaults |
+| `laravel/analysis` | Analyzer extensions that give Laravel's run-time magic its types, as Larastan does for PHPStan |
 | `types` | PHP types as PHPStan and Psalm write them, in flat arenas: conversion from doc types, unions, subtyping, template binding |
 | `codex` | `codex.Scan` reads a file's classes, functions and constants with their types; `codex.Codebase` follows inheritance, templates and members across a project |
 | `analyzer` | `analyzer.New(codebase, config).File` checks function bodies for type errors as PHPStan and Psalm do, at their levels |
@@ -384,6 +385,50 @@ for _, issue := range a.File(analyzer.Input{Tree: tree, Src: src, Names: resolve
 	fmt.Println(issue.Span, issue.Code, issue.Message())
 }
 ```
+
+### Laravel
+
+`laravel/analysis` adapts the analyzer to a Laravel app. `analysis.Discover(fsys,
+autoload, sources)` reads, once per project and without running PHP, what
+the app configures: the guards and user models of `config/auth.php` (the
+app's or the framework's), the container's core aliases from
+`Application::registerCoreContainerAliases`, and from the given source files
+the `macro()` calls, the `$casts` and `casts()` arrays of models and the
+related model of relation methods that declare no generics.
+`analysis.Extensions(codebase, app)` turns that into the analyzer's
+extensions; build one set per `Analyzer`, as each keeps caches for its own
+goroutine, and build them again when the codebase changes.
+
+```go
+app, err := analysis.Discover(fsys, autoload, sources)
+cfg := analyzer.Configure(analyzer.DefaultLevel)
+cfg.Extensions = analysis.Extensions(cb, app)
+a := analyzer.New(cb, cfg)
+```
+
+With them the analyzer knows:
+
+- the user of `auth()->user()`, `Auth::user()`, `$request->user()` and
+  `Auth::guard('admin')->user()` as the model of the guard's provider, or
+  `null`;
+- `Model::where()`, `Model::find()` and every other builder method called
+  on a model, the model's own builder from `newEloquentBuilder`, local
+  scopes (`scopeActive` as `active()`) and dynamic `where{Column}` calls;
+- relation methods read as properties (`$user->posts` as
+  `Collection<int, Post>`, `$post->author` as `User`), accessors
+  (`getNameAttribute` and `Attribute<TGet, TSet>`) and casts (scalar casts,
+  dates, enums, `AsCollection` and custom `CastsAttributes<TGet, TSet>`);
+- `Model::factory()` as the model's factory, and `create()` and `make()` as
+  one model or, after `count()`, a collection of them;
+- macros registered with `macro()` on a class, a facade or a typed
+  parameter, with the closure's signature;
+- methods of contracts the container binds to a concrete class
+  (`Illuminate\Contracts\Auth\Factory` to `AuthManager`, filesystems to
+  `FilesystemAdapter`) and of `@mixin` classes;
+- `$request->route('param')` as `mixed`.
+
+Column types come only from `@property` tags and casts; the database schema
+is not read.
 
 ## Doc comments
 

@@ -96,6 +96,7 @@ const (
 
 const (
 	TextSelf     = "self"
+	TextThis     = "this"
 	TextParent   = "parent"
 	TextStatic   = "static"
 	TextNull     = "null"
