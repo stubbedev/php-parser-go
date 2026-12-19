@@ -1,0 +1,6 @@
+{"packages": [
+  {"name": "psr/container", "install-path": "../psr/container"},
+  {"name": "yiisoft/di", "install-path": "../yiisoft/di"},
+  {"name": "yiisoft/definitions", "install-path": "../yiisoft/definitions"},
+  {"name": "yiisoft/cache", "install-path": "../yiisoft/cache"}
+]}

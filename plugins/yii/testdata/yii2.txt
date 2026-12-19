@@ -1,0 +1,52 @@
+application.php:9 $payments = Yii::$app->payments => app\components\ConsolePayments|app\components\Payments
+application.php:10 $profiler = Yii::$app->profiler => app\components\Profiler
+application.php:11 $queue = Yii::$app->queue => app\components\Queue
+application.php:12 $mailer = Yii::$app->mailer => app\components\Mailer
+application.php:13 $db = Yii::$app->db => yii\db\Connection
+application.php:14 $unknown = Yii::$app->nothing => 
+application.php:15 $located = Yii::$app->get('payments') => app\components\ConsolePayments|app\components\Payments
+application.php:16 $request = Yii::$app->get('request') => yii\console\Request|yii\web\Request
+application.php:17 $cache = Yii::$app->get('cache') => yii\caching\FileCache
+application.php:18 $dynamic = Yii::$app->get($_GET['id']) => object|null
+application.php:19 $identity = Yii::$app->user->getIdentity() => app\models\User|null
+application.php:20 $charged = Yii::$app->payments->charge('ten') => bool
+application.php:21 $balance = Yii::$app->payments->balance => int
+application.php:22 $limit = Yii::$app->payments->limit => 
+application.php:27 $created = Yii::createObject(Payments::class) => app\components\Payments
+application.php:28 $named = Yii::createObject('app\components\Payments') => app\components\Payments
+application.php:29 $configured = Yii::createObject(['class' => Payments::class, 'currency' => 'EUR']) => app\components\Payments
+application.php:30 $aliased = Yii::createObject('paymentGateway') => app\components\Payments
+application.php:31 $fromContainer = Yii::$container->get('paymentGateway') => app\components\Payments
+application.php:32 $mailer = Yii::$container->get(\yii\mail\MailerInterface::class) => yii\mail\MailerInterface
+application.php:33 $missing = Yii::$container->get('nothing') => object
+application.php:20:44 invalid-argument argument $cents of app\components\ConsolePayments::charge expects int, 'ten' given
+application.php:20:44 invalid-argument argument $cents of app\components\Payments::charge expects int, 'ten' given
+records.php:10 $query = Order::find() => yii\db\ActiveQuery<app\models\Order>
+records.php:11 $filtered = Order::find()->where(['id' => 1]) => yii\db\ActiveQuery<app\models\Order>
+records.php:12 $one = Order::find()->where(['id' => 1])->one() => app\models\Order|null
+records.php:13 $all = Order::find()->all() => array<app\models\Order>
+records.php:14 $rows = Order::find()->asArray()->all() => array<array<string, mixed>>
+records.php:15 $row = Order::find()->asArray()->one() => array<string, mixed>|null
+records.php:16 $users = User::find() => app\models\UserQuery<app\models\User>
+records.php:17 $active = User::find()->active()->one() => app\models\User|null
+records.php:18 $archived = Archive::find()->all() => array<app\models\Archive>
+records.php:19 $relation = $user->hasMany(Order::class, ['user_id' => 'id']) => yii\db\ActiveQuery<app\models\Order>
+records.php:20 $orders = $user->orders => array<app\models\Order>
+records.php:21 $profile = $user->profile => app\models\Profile|null
+records.php:22 $buyer = $order->user => app\models\User|null
+records.php:23 $customer = $order->customer => 
+records.php:24 $ordersQuery = $user->getOrders() => yii\db\ActiveQuery<app\models\Order>
+records.php:25 $viaQuery = $user->getOrders()->one() => app\models\Order|null
+records.php:26 $total = $order->total => float
+records.php:27 $fullName = $user->fullName => string
+records.php:28 $label = $user->label => 
+records.php:29 $column = $user->some_column => 
+records.php:34 $deleted = $user->softDelete() => bool
+records.php:35 $wrong = $user->softDelete('yes') => bool
+records.php:36 $isDeleted = $user->isDeleted => bool
+records.php:37 $attribute = $user->deletedAttribute => string
+records.php:38 $created = $user->createdAtAttribute => string
+records.php:39 $touched = $user->touch('updated_at') => void
+records.php:40 $inherited = $archive->softDelete() => bool
+records.php:41 $order = (new Order())->softDelete() => 
+records.php:35:32 invalid-argument argument $force of app\models\User::softDelete expects bool, 'yes' given

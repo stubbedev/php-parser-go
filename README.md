@@ -43,6 +43,7 @@ go get github.com/stubbedev/php-parser-go
 | `plugins/assert` | Narrowing after webmozart/assert and beberlei/assert checks |
 | `plugins/cakephp` | CakePHP's tables, associations, behaviors, entities and components, as cakephp-phpstan does |
 | `plugins/codeigniter` | CodeIgniter 4's models, services, config and entities, as phpstan-codeigniter does |
+| `plugins/yii` | Yii 2 and Yii 3 components, containers, ActiveRecord queries, relations and behaviors, as phpstan-yii2 does |
 | `hostfs` | Reads absolute host paths, Windows drives and shares included, through an `fs.FS`, and compares them as the host does |
 
 Positions are byte offsets into the source (`ast.Span{Start, End}`), so
@@ -557,6 +558,21 @@ return, `find()`, `findAll()` and `first()` by the model's
 `$returnType`, entity attributes through `$datamap`, `$dates`, `$casts`,
 getters and migrated columns, and the request's `getGet()`, `getPost()`
 and `getServer()`. Neither plugin reads the database.
+
+`plugins/yii` adapts the analyzer to a Yii 2 or Yii 3 app.
+`yii.Discover(fsys, autoload, sources)` reads, once per project and
+without running PHP, the components and container definitions of a Yii
+2 app's configs (following `require`, variables and
+`ArrayHelper::merge`) with each application class's core components, or
+the DI definitions of a Yii 3 app's `config/.merge-plan.php`, and from
+the sources the `behaviors()`, query classes and relation getters.
+`yii.Extensions(codebase, app)` types `Yii::$app->x` and `get('x')` as
+the configured class, `getIdentity()` as the identity class,
+`Yii::createObject()`, `Yii::$container->get()` and PSR containers by
+the class or id asked for, `find()`, relations, `one()` and `all()` with
+the model bound, relation getters and other getters read as properties,
+and attached behaviors' members. Attribute types come from `@property`
+tags only.
 
 ## Doc comments
 

@@ -1,0 +1,1 @@
+{"autoload": {"psr-4": {"app\\": "", "yii\\": "vendor/yiisoft/yii2/"}, "classmap": ["vendor/yiisoft/yii2/Yii.php"]}}

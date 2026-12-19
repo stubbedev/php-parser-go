@@ -1,0 +1,13 @@
+container.php:11 $mailer = $container->get(MailerInterface::class) => App\Mail\MailerInterface
+container.php:12 $sent = $container->get(MailerInterface::class)->send(42) => bool
+container.php:13 $smtp = $container->get('mailer.smtp') => App\Mail\MailerInterface
+container.php:14 $backup = $container->get('mailer.backup') => App\Mail\SmtpMailer
+container.php:15 $cache = $container->get(CacheInterface::class) => Yiisoft\Cache\CacheInterface
+container.php:16 $defaultCache = $di->get('cache.default') => Yiisoft\Cache\Cache
+container.php:17 $clock = $di->get('clock') => App\Clock\SystemClock
+container.php:18 $frozen = $di->get('clock.frozen') => App\Clock\SystemClock
+container.php:19 $lazy = $di->get('clock.lazy') => App\Clock\SystemClock
+container.php:20 $named = $container->get('App\Clock\SystemClock') => App\Clock\SystemClock
+container.php:21 $unknown = $container->get('nothing') => mixed
+container.php:22 $dynamic = $container->get($id) => mixed
+container.php:12:59 invalid-argument argument $to of App\Mail\MailerInterface::send expects string, 42 given
