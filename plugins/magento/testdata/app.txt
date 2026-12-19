@@ -29,7 +29,7 @@ Catalog.php:68 $unset = $thing->unsColor() => Vendor\Shop\Model\Thing
 Catalog.php:69 $wrong = $thing->setColor('a', 'b') => Vendor\Shop\Model\Thing
 Catalog.php:70 $interceptedLabel = $this->intercepted->getLabel() => string
 Catalog.php:71 $productMagic = $this->productFactory->create()->setName('x') => Magento\Catalog\Model\Product
-Catalog.php:72 $getter = $thing->get() => 
+Catalog.php:72 $getter = $thing->get() => mixed
 Catalog.php:73 $plain = (new \Vendor\Shop\Model\Plain())->setColor('x') => 
 Catalog.php:42:32 invalid-argument argument $stockItem of Magento\Catalog\Api\Data\ProductExtension::setStockItem expects Vendor\Shop\Api\Data\StockInterface, 'none' given
 Catalog.php:43:20 non-existent-method method Magento\Catalog\Api\Data\ProductExtension::getColour() does not exist

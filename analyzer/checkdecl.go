@@ -14,9 +14,9 @@ const classOverride = "Override"
 
 var (
 	declarationCodes = codes(ExtendFinalClass, OverrideFinalMethod, UnimplementedAbstractMethod, IncompatibleParameterType,
-		IncompatibleReturnType, InvalidOverrideAttribute, InvalidEnumCaseValue) | signatureCodes | genericCodes
+		IncompatibleReturnType, InvalidOverrideAttribute, InvalidEnumCaseValue, MismatchingDocblockParamType, MismatchingDocblockReturnType,
+		MissingTemplateParameter, NonExistentClass)
 	signatureCodes = codes(MismatchingDocblockParamType, MismatchingDocblockReturnType)
-	genericCodes   = codes(MissingTemplateParameter)
 )
 
 func headOf(decl codex.ClassLike) ast.Span {
@@ -40,6 +40,7 @@ func (a *Analyzer) declarations(k codex.Class, decl symbols.ClassDecl) {
 		switch {
 		case m.Origin() != codex.Declared:
 			a.memberGenerics(k, m, head)
+			a.knownClasses(m, head)
 		case m.Kind() == symbols.Method:
 			look, ok := k.Method(m.Name())
 			if !ok {
@@ -48,8 +49,12 @@ func (a *Analyzer) declarations(k codex.Class, decl symbols.ClassDecl) {
 			a.overrides(k, look, memberHead(m))
 			a.docblockSignature(m, memberHead(m))
 			a.memberGenerics(k, m, memberHead(m))
-		case m.Kind() == symbols.Property && m.Flags()&symbols.Promoted == 0:
-			a.memberGenerics(k, m, memberHead(m))
+			a.knownClasses(m, memberHead(m))
+		case m.Kind() == symbols.Property:
+			if m.Flags()&symbols.Promoted == 0 {
+				a.memberGenerics(k, m, memberHead(m))
+			}
+			a.knownClasses(m, memberHead(m))
 		}
 	}
 	for _, member := range decl.Members.All() {
@@ -57,6 +62,41 @@ func (a *Analyzer) declarations(k codex.Class, decl symbols.ClassDecl) {
 			a.overrideAttribute(k, method)
 		}
 	}
+}
+
+func (a *Analyzer) knownClasses(m codex.Member, at ast.Span) {
+	if !a.enabled.has(NonExistentClass) {
+		return
+	}
+	for p := range m.Params() {
+		where := at
+		if p.Flags()&symbols.Promoted != 0 {
+			where = p.Span()
+		}
+		a.typeClasses(subject{class: m.Name(), name: p.Name()}, where, p.Native(), p.DocType())
+	}
+	a.typeClasses(subject{class: m.Name()}, at, m.Native(), m.DocType())
+}
+
+func (a *Analyzer) typeClasses(where subject, at ast.Span, native, doc types.Type) {
+	mark := len(a.typeBuf)
+	defer func() { a.typeBuf = a.typeBuf[:mark] }()
+	a.unknownFrom = mark
+	native.Walk(a.visitUnknown)
+	doc.Walk(a.visitUnknown)
+	for _, t := range a.typeBuf[mark:] {
+		a.report(Issue{Code: NonExistentClass, Span: at, subject: where, name: t.Class()})
+	}
+}
+
+func (a *Analyzer) collectUnknown(t types.Type) bool {
+	if t.Kind() != types.KindNamed || seenClass(a.typeBuf[a.unknownFrom:], t.Class()) {
+		return true
+	}
+	if _, ok := a.cb.Class(t.Class()); !ok && a.expand(t).Kind() == types.KindNamed {
+		a.typeBuf = append(a.typeBuf, t)
+	}
+	return true
 }
 
 func (a *Analyzer) finalParent(k codex.Class, head ast.Span) {

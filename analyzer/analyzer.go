@@ -32,28 +32,31 @@ type Analyzer struct {
 	own        *types.Arena
 	arena      *types.Arena
 	cases      enumCases
-	severities [numCodes]Severity
+	severities [MaxCodes]Severity
 	enabled    codeSet
 	strict     Strictness
 	hooks      hooks
 
-	tree        *ast.File
-	doc         phpdoc.Doc
-	src         codex.Source
-	file        *codex.File
-	issues      []Issue
-	pragmas     pragmas
-	rec         *inspection
-	strictTypes bool
-	fn          function
-	quiet       int
-	silent      codeSet
-	closureThis types.Type
-	outs        []written
-	learned     []fact
-	declared    []written
-	exits       []exit
-	flow        flow
+	tree         *ast.File
+	doc          phpdoc.Doc
+	src          codex.Source
+	file         *codex.File
+	issues       []Issue
+	pragmas      pragmas
+	rec          *inspection
+	strictTypes  bool
+	fn           function
+	quiet        int
+	silent       codeSet
+	closureThis  types.Type
+	receiverOut  types.Type
+	unknownFrom  int
+	visitUnknown func(types.Type) bool
+	outs         []written
+	learned      []fact
+	declared     []written
+	exits        []exit
+	flow         flow
 
 	spare      []*scope
 	params     []parameter
@@ -92,11 +95,13 @@ const (
 
 func New(cb *codex.Codebase, cfg Config) *Analyzer {
 	own := types.NewArena()
-	return &Analyzer{
+	a := &Analyzer{
 		cb: cb, check: types.NewChecker(cb), own: own, arena: own, cases: enumCases{cb: cb},
 		severities: cfg.Severities, enabled: cfg.enabled(), strict: cfg.Strict, hooks: newHooks(withBuiltins(cfg.Extensions)),
 		expanded: map[types.Type]types.Type{}, asserting: map[ast.NodeID]asserting{}, signatures: map[signatureKey][]parameter{},
 	}
+	a.visitUnknown = a.collectUnknown
+	return a
 }
 
 func (a *Analyzer) File(in Input) Result {
@@ -121,6 +126,7 @@ func (a *Analyzer) run(in Input) {
 	a.tree, a.issues, a.src, a.file, a.fn = in.Tree, a.issues[:0], codex.Source{Text: in.Src, Names: in.Names}, in.Scan, function{}
 	clear(a.expanded)
 	clear(a.asserting)
+	a.hooks.noted = a.hooks.noted[:0]
 	clear(a.signatures)
 	a.signed = a.signed[:0]
 	a.pragmas.parse(in.Tree, in.Src)
@@ -141,7 +147,7 @@ func (a *Analyzer) run(in Input) {
 }
 
 var (
-	silencedByIsset = codes(UndefinedVariable, PossiblyUndefinedVariable, NullPropertyAccess, PossiblyNullPropertyAccess, NonExistentProperty) | offsetCodes
+	silencedByIsset = codes(UndefinedVariable, PossiblyUndefinedVariable, NullPropertyAccess, PossiblyNullPropertyAccess, NonExistentProperty).union(offsetCodes)
 	argumentCodes   = codes(InvalidArgument, PossiblyInvalidArgument)
 	returnCodes     = codes(InvalidReturnStatement, PossiblyInvalidReturnStatement)
 	classCodes      = codes(NonExistentClass)
@@ -177,11 +183,11 @@ func (a *Analyzer) sameLine(x, y ast.Span) bool {
 
 func (a *Analyzer) silence(cs codeSet) codeSet {
 	outer := a.silent
-	a.silent |= cs
+	a.silent = a.silent.union(cs)
 	return outer
 }
 
-func (a *Analyzer) reports(cs codeSet) bool { return a.quiet == 0 && a.enabled&cs != 0 }
+func (a *Analyzer) reports(cs codeSet) bool { return a.quiet == 0 && a.enabled.intersects(cs) }
 
 func variableName(v ast.Variable, src string) string {
 	return strings.TrimPrefix(v.Span().Text(src), variablePrefix)

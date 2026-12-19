@@ -78,8 +78,8 @@ repositories.php:46 $byStatus = $users->findByStatus(\App\Entity\Status::Active)
 repositories.php:47 $countActive = $users->countByActive(true) => int<0, max>
 repositories.php:48 $byCreated = $users->findByCreatedAt(new \DateTimeImmutable()) => list<App\Entity\User>
 repositories.php:49 $byProfile = $users->findOneByProfile(null) => App\Entity\User|null
-repositories.php:50 $byUnknown = $users->findByPassword('x') => 
-repositories.php:51 $byPosts = $users->findByPosts(1) => 
+repositories.php:50 $byUnknown = $users->findByPassword('x') => mixed
+repositories.php:51 $byPosts = $users->findByPosts(1) => mixed
 repositories.php:52 $posts = $em->getRepository(Post::class) => App\Repository\PostRepository
 repositories.php:53 $byAuthor = $posts->findByAuthor(1) => list<App\Entity\Post>
 repositories.php:54 $byTitleSorted = $posts->findByTitle('x', ['views' => 'DESC'], 10, 0) => list<App\Entity\Post>
@@ -89,9 +89,8 @@ repositories.php:57 $byWeight = $tags->findOneByWeight(1.5) => App\Entity\Tag|nu
 repositories.php:58 $articles = $dm->getRepository(Article::class) => App\Repository\ArticleRepository
 repositories.php:59 $byTitle = $articles->findByTitle('x') => list<App\Document\Article>
 repositories.php:60 $byRelated = $articles->findOneByRelated('x') => App\Document\Article|null
-repositories.php:61 $articleCount = $articles->countByTitle('x') => 
+repositories.php:61 $articleCount = $articles->countByTitle('x') => mixed
 repositories.php:62 $profiles = $em->getRepository(Profile::class) => Doctrine\ORM\EntityRepository<App\Entity\Profile>
 repositories.php:63 $byAge = $profiles->findByAge(30) => list<App\Entity\Profile>
-repositories.php:64 $byUnmapped = $profiles->findByUnmapped('x') => 
-repositories.php:22:34 invalid-argument argument $className of Doctrine\ORM\EntityManagerInterface::getRepository expects class-string<object>, 'App\\Entity\\Post' given
+repositories.php:64 $byUnmapped = $profiles->findByUnmapped('x') => mixed
 repositories.php:55:16 too-many-arguments App\Repository\PostRepository::countByTitle expects at most 1 arguments, 2 given

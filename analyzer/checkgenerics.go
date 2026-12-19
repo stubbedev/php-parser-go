@@ -82,6 +82,7 @@ func (a *Analyzer) functionGenerics(fn codex.Member) {
 	if a.enabled.has(MissingTemplateParameter) {
 		a.signatureGenerics(fn, memberHead(fn))
 	}
+	a.knownClasses(fn, memberHead(fn))
 }
 
 func (a *Analyzer) signatureGenerics(m codex.Member, at ast.Span) {
@@ -161,16 +162,17 @@ func (a *Analyzer) bareGenerics(t types.Type, out []types.Type) []types.Type {
 }
 
 func (a *Analyzer) subsumed(union, atom types.Type) bool {
-	if atom.Kind() != types.KindNamed {
-		return false
-	}
 	for i := range union.NumAtoms() {
-		other := union.Atom(i)
-		if other.Kind() == types.KindNamed && !strings.EqualFold(other.Class(), atom.Class()) && a.cb.Extends(atom.Class(), other.Class()) {
+		if a.subclassOf(atom, union.Atom(i)) {
 			return true
 		}
 	}
 	return false
+}
+
+func (a *Analyzer) subclassOf(atom, other types.Type) bool {
+	return atom.Kind() == types.KindNamed && other.Kind() == types.KindNamed && !strings.EqualFold(other.Class(), atom.Class()) &&
+		a.cb.Extends(atom.Class(), other.Class())
 }
 
 func iterableClass(name string) bool {

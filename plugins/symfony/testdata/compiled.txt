@@ -66,7 +66,7 @@ Integration.php:17 $handled = $envelope->last(HandledStamp::class) => Symfony\Co
 Integration.php:18 $stamps = $envelope->all(HandledStamp::class) => list<Symfony\Component\Messenger\Stamp\HandledStamp>
 Integration.php:19 $event = $events->dispatch(new SendEmail('b')) => App\Message\SendEmail
 Integration.php:20 $one = $serializer->deserialize('{}', Post::class, 'json') => App\Entity\Post
-Integration.php:21 $many = $serializer->deserialize('[]', Post::class . '[]', 'json') => mixed
+Integration.php:21 $many = $serializer->deserialize('[]', Post::class . '[]', 'json') => array<App\Entity\Post>
 Integration.php:22 $denormalized = $denormalizer->denormalize([], Post::class) => App\Entity\Post
 Integration.php:23 $cached = $cache->get('key', fn (): int => 42) => int
 Integration.php:24:10 possibly-null-method-call method getResult() called on Symfony\Component\Messenger\Stamp\HandledStamp|null, which might be null

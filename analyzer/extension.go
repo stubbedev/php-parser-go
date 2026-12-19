@@ -1,6 +1,9 @@
 package analyzer
 
 import (
+	"fmt"
+
+	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/codex"
 	"github.com/stubbedev/php-parser-go/token"
 	"github.com/stubbedev/php-parser-go/types"
@@ -24,11 +27,36 @@ type Call struct {
 	Callee   Callee
 	Receiver types.Type
 	Args     []types.Type
+	Names    []string
 	Returns  types.Type
 	Arena    *types.Arena
+	Caller   Callee
+	from     *Analyzer
+	at       ast.Span
+	args     []argument
 }
 
-const Receiver = -1
+const (
+	Receiver  = -1
+	WholeCall = -2
+)
+
+const errUnformatted = "analyzer: %s is not a registered code and cannot be reported by an extension"
+
+func (c Call) Report(code Code, arg int, values ...any) {
+	if codeTable[code].shape != shapeFormatted {
+		panic(fmt.Sprintf(errUnformatted, code))
+	}
+	a := c.from
+	if a.quiet > 0 || !a.enabled.has(code) {
+		return
+	}
+	at := c.at
+	if arg != WholeCall {
+		at = c.args[arg].span
+	}
+	a.report(Issue{Code: code, Span: at, name: fmt.Sprintf(codeTable[code].format, values...)})
+}
 
 type Narrowing struct {
 	Arg     int
@@ -69,12 +97,33 @@ type PropertiesExtension interface {
 	Property(dst *types.Arena, x MemberAccess) (types.Type, bool)
 }
 
+type PropertyTypeExtension interface {
+	PropertyType(dst *types.Arena, x MemberAccess, declared types.Type) (types.Type, bool)
+}
+
+type GlobalsExtension interface {
+	Global(dst *types.Arena, name string) (types.Type, bool)
+}
+
+type ContractExtension interface {
+	Contracted(fn Callee) bool
+}
+
+type SelfOutExtension interface {
+	Targeted
+	SelfOut(c Call) (types.Type, bool)
+}
+
 type Extensions struct {
-	ReturnTypes []ReturnTypeExtension
-	Specifiers  []TypeSpecifyingExtension
-	ClosureThis []ClosureThisExtension
-	Methods     []MethodsExtension
-	Properties  []PropertiesExtension
+	ReturnTypes   []ReturnTypeExtension
+	Specifiers    []TypeSpecifyingExtension
+	ClosureThis   []ClosureThisExtension
+	SelfOuts      []SelfOutExtension
+	Methods       []MethodsExtension
+	Properties    []PropertiesExtension
+	PropertyTypes []PropertyTypeExtension
+	Globals       []GlobalsExtension
+	Contracts     []ContractExtension
 }
 
 type hooked[E any] struct {
@@ -139,25 +188,59 @@ func (t *targets[E]) appendCalled(out []E, kind CallKind, k codex.Class, lower [
 }
 
 type hooks struct {
-	returns    targets[ReturnTypeExtension]
-	specifiers targets[TypeSpecifyingExtension]
-	closures   targets[ClosureThisExtension]
-	methods    []MethodsExtension
-	properties []PropertiesExtension
-	lower      []byte
-	matched    []ReturnTypeExtension
-	specified  []TypeSpecifyingExtension
-	bound      []ClosureThisExtension
+	returns       targets[ReturnTypeExtension]
+	specifiers    targets[TypeSpecifyingExtension]
+	closures      targets[ClosureThisExtension]
+	selfOuts      targets[SelfOutExtension]
+	methods       []MethodsExtension
+	properties    []PropertiesExtension
+	propertyTypes []PropertyTypeExtension
+	globals       []GlobalsExtension
+	contracts     []ContractExtension
+	lower         []byte
+	matched       []ReturnTypeExtension
+	noted         []TypeSpecifyingExtension
+	bound         []ClosureThisExtension
+	outs          []SelfOutExtension
+	names         []string
 }
 
 func newHooks(e Extensions) hooks {
 	return hooks{
-		returns: prepare(e.ReturnTypes), specifiers: prepare(e.Specifiers), closures: prepare(e.ClosureThis),
-		methods: e.Methods, properties: e.Properties,
+		returns: prepare(e.ReturnTypes), specifiers: prepare(e.Specifiers), closures: prepare(e.ClosureThis), selfOuts: prepare(e.SelfOuts),
+		methods: e.Methods, properties: e.Properties, propertyTypes: e.PropertyTypes, globals: e.Globals, contracts: e.Contracts,
 	}
 }
 
 func (h *hooks) lowered(name string) []byte {
 	h.lower = token.AppendLowerASCII(h.lower[:0], name)
 	return h.lower
+}
+
+func (a *Analyzer) hookCall(c Call, args []argument, at ast.Span) Call {
+	h := &a.hooks
+	typed, named := len(a.typeBuf), len(h.names)
+	for _, arg := range args {
+		a.typeBuf = append(a.typeBuf, arg.typ)
+		h.names = append(h.names, arg.name)
+	}
+	c.Args, c.Names = a.typeBuf[typed:len(a.typeBuf):len(a.typeBuf)], h.names[named:len(h.names):len(h.names)]
+	c.Arena, c.Caller, c.from, c.at, c.args = a.arena, a.caller(), a, at, args
+	return c
+}
+
+func (a *Analyzer) dropCall(c Call) {
+	a.typeBuf = a.typeBuf[:len(a.typeBuf)-len(c.Args)]
+	a.hooks.names = a.hooks.names[:len(a.hooks.names)-len(c.Names)]
+}
+
+func (a *Analyzer) caller() Callee {
+	var c Callee
+	if a.fn.inClass {
+		c.Class = a.fn.class.Name()
+	}
+	if a.fn.member != (codex.Member{}) {
+		c.Name = a.fn.member.Name()
+	}
+	return c
 }

@@ -6,6 +6,7 @@ import (
 
 	"github.com/stubbedev/php-parser-go/internal/intern"
 	"github.com/stubbedev/php-parser-go/internal/packed"
+	"github.com/stubbedev/php-parser-go/token"
 )
 
 type ID uint32
@@ -53,7 +54,7 @@ var layouts = [numKinds]fields{
 	KindShape:          typeA | typeB | listCD,
 	KindShapeItem:      typeA | typeB,
 	KindCallable:       typeA | listCD,
-	KindParam:          typeA | textCD,
+	KindParam:          typeA | typeB | textCD,
 }
 
 func (f fields) has(x fields) bool { return f&x != 0 }
@@ -91,10 +92,12 @@ func (a *Arena) Type(id ID) Type { return Type{a, id} }
 
 func (a *Arena) str(at, length uint32) string { return packed.Text(a.text[at : at+length]) }
 
-func (a *Arena) intern(s string) (uint32, uint32) {
+func (a *Arena) intern(s string) (uint32, uint32) { return a.internJoined(s, token.TextNone) }
+
+func (a *Arena) internJoined(x, y string) (uint32, uint32) {
 	var at uint32
-	a.text, at = a.texts.Dedupe(append(a.text, s...), len(a.text))
-	return at, uint32(len(s))
+	a.text, at = a.texts.Dedupe(append(append(a.text, x...), y...), len(a.text))
+	return at, uint32(len(x) + len(y))
 }
 
 func (a *Arena) list(n node) []ID { return a.lists[n.c : n.c+n.d] }

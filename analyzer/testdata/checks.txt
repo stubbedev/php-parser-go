@@ -30,6 +30,15 @@ declarations.php:125:1 missing-template-parameter Checks\Declarations\Bag is gen
 declarations.php:150:1 missing-template-parameter Checks\Declarations\Bag is generic but its type arguments are not given
 declarations.php:150:1 missing-template-parameter Checks\Declarations\Bag is generic but its type arguments are not given
 other.php:7:12 internal-usage Checks\Usage\hidden is internal
+unknown.php:15:5 non-existent-method method Unknown\Payments::charge() does not exist
+unknown.php:22:1 non-existent-class class Unknown\Missing\Gateway does not exist
+unknown.php:22:1 non-existent-class class Unknown\Missing\Receipt does not exist
+unknown.php:24:5 non-existent-class class Unknown\Missing\Gateway does not exist
+unknown.php:35:5 non-existent-class class Unknown\Missing\Cache does not exist
+unknown.php:37:33 non-existent-class class Unknown\Missing\Logger does not exist
+unknown.php:37:33 non-existent-class class Unknown\Missing\Logger does not exist
+unknown.php:32:1 non-existent-class class Unknown\Missing\Connection does not exist
+unknown.php:32:1 non-existent-class class Unknown\Missing\Builder does not exist
 usage.php:38:5 impure-function-call pure Checks\Usage\compute calls impure code
 usage.php:44:5 deprecated-usage Checks\Usage\Old is deprecated
 usage.php:45:5 deprecated-usage Checks\Usage\Old::run is deprecated

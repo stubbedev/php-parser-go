@@ -5,7 +5,7 @@ AlbumController.php:14 $redirect = $this->redirect() => Laminas\Mvc\Controller\P
 AlbumController.php:15 $target = $this->redirect()->toRoute('home') => string
 AlbumController.php:16 $user = $this->currentUser() => string|null
 AlbumController.php:17 $plugin = $this->plugin('redirect') => Laminas\Mvc\Controller\Plugin\Redirect
-AlbumController.php:18 $missing = $this->nothing() => 
+AlbumController.php:18 $missing = $this->nothing() => mixed
 services.php:19 $mailer = $container->get('mailer') => Application\Service\Mailer
 services.php:20 $mail = $container->get('mail') => Application\Service\Mailer
 services.php:21 $byClass = $container->get(Mailer::class) => Application\Service\Mailer
@@ -31,7 +31,7 @@ services.php:52 $escaped = $view->escapeHtml('<b>') => string
 services.php:53 $greeting = $view->greeting() => Application\View\Greeting
 services.php:54 $hello = $view->greeting()->hello() => string
 services.php:55 $plugin = $view->plugin('greeting') => Application\View\Greeting
-services.php:56 $missing = $view->nothing() => 
+services.php:56 $missing = $view->nothing() => mixed
 services.php:61 $statement = $db->query('SELECT 1') => Laminas\Db\Adapter\Driver\StatementInterface
 services.php:62 $prepared = $db->query('SELECT 1', 'prepare') => Laminas\Db\Adapter\Driver\StatementInterface
 services.php:63 $executed = $db->query('SELECT 1', 'execute') => Laminas\Db\Adapter\Driver\ResultInterface|Laminas\Db\ResultSet\ResultSet

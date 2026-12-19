@@ -1,6 +1,28 @@
+app.php:15:26 unused-parameter parameter $class is never read
+app.php:22:18 unused-parameter parameter $class is never read
 app.php:39:5 non-existent-method method Ext\Widget::missing() does not exist
 app.php:40:5 non-existent-method method Ext\Widget::missing() does not exist
 app.php:44:5 possibly-null-method-call method spin() called on Ext\Widget|null, which might be null
 app.php:46:19 invalid-argument argument $value of Ext\Magic::magic expects int, 'one' given
 app.php:47:5 non-existent-method method Ext\Magic::other() does not exist
 app.php:49:10 non-existent-property property Ext\Magic::$absent does not exist
+hooks.php:5:15 unused-parameter parameter $values is never read
+hooks.php:55:28 unused-parameter parameter $name is never read
+hooks.php:55:42 unused-parameter parameter $arguments is never read
+hooks.php:60:41 unused-parameter parameter $name is never read
+hooks.php:60:55 unused-parameter parameter $arguments is never read
+hooks.php:95:26 unused-parameter parameter $value is never read
+hooks.php:121:5 ext-dump dump of Ext\Container, Ext\Container, Ext\Tool in Ext\hooks, names ||
+hooks.php:122:5 ext-dump dump of Ext\Tool&Countable in Ext\hooks, names 
+hooks.php:123:5 ext-dump dump of int, string in Ext\hooks, names |
+hooks.php:125:5 ext-dump dump of Ext\Tool, int, string in Ext\hooks, names ||
+hooks.php:126:5 ext-dump dump of Ext\Tool, Ext\Tool, Ext\Tool in Ext\hooks, names ||
+hooks.php:127:5 non-existent-method method Ext\Decorated::absent() does not exist
+hooks.php:129:5 ext-dump dump of int in Ext\hooks, names 
+hooks.php:131:5 ext-dump dump of string in Ext\hooks, names 
+hooks.php:132:5 ext-dump dump of int, string in Ext\hooks, names |
+hooks.php:133:5 ext-dump dump of 1 in Ext\hooks, names values
+hooks.php:140:5 ext-dump dump of Ext\Tool, mixed in Ext\globals, names |
+hooks.php:147:17 unused-parameter parameter $unused is never read
+hooks.php:155:9 ext-dump dump of 1 in Ext\Handler::hook_form, names 
+27 issues, 0 after the baseline

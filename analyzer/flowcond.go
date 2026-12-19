@@ -253,12 +253,8 @@ func shares(t, value types.Type) bool {
 func (a *Analyzer) dynamic(e ast.Expr) bool {
 	switch e.Kind() {
 	case ast.KindConstFetch:
-		var buf [foldBuffer]byte
-		switch string(token.AppendLowerASCII(buf[:0], e.Span().Text(a.src.Text))) {
-		case token.TextTrue, token.TextFalse, token.TextNull:
-			return false
-		}
-		return true
+		_, keyword := codex.KeywordConstant(a.arena, e.Span().Text(a.src.Text))
+		return !keyword
 	case ast.KindClassConstFetch:
 		ref, ok := codex.ClassOf(ast.Narrow[ast.ClassConstFetch](e).Class(), a.src)
 		return !ok || ref.Late != types.Exact

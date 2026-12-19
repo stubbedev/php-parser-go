@@ -10,7 +10,7 @@ import (
 type asserting struct {
 	declared declared
 	asserts  bool
-	specs    bool
+	specs    [2]uint32
 }
 
 func (a *Analyzer) noteCall(e ast.Expr, d declared) {
@@ -19,23 +19,20 @@ func (a *Analyzer) noteCall(e ast.Expr, d declared) {
 	}
 	a.throwsOf(e.Span(), d.member)
 	asserts := d.member.NumAssertions() > 0
-	specs := a.specifies(d)
-	if !asserts && !specs {
+	specs := a.specifiersOf(d)
+	if !asserts && specs[0] == specs[1] {
 		return
 	}
 	a.asserting[e.ID()] = asserting{declared: d, asserts: asserts, specs: specs}
 }
 
-func (a *Analyzer) specifies(d declared) bool {
-	if !a.hooks.specifiers.hooked(d.kind) {
-		return false
-	}
+func (a *Analyzer) specifiersOf(d declared) [2]uint32 {
 	h := &a.hooks
-	mark := len(h.specified)
-	h.specified = h.specifiers.appendCalled(h.specified, d.kind, d.class, h.lowered(d.name))
-	found := len(h.specified) > mark
-	h.specified = h.specified[:mark]
-	return found
+	from := uint32(len(h.noted))
+	if h.specifiers.hooked(d.kind) {
+		h.noted = h.specifiers.appendCalled(h.noted, d.kind, d.class, h.lowered(d.name))
+	}
+	return [2]uint32{from, uint32(len(h.noted))}
 }
 
 type callSite struct {
@@ -78,7 +75,7 @@ func (a *Analyzer) applyAssertions(e ast.Expr, s *scope, want codex.AssertKind) 
 	if call.asserts {
 		a.assertions(call, site, argTypes, s, want)
 	}
-	if call.specs {
+	if call.specs[0] != call.specs[1] {
 		a.specify(call, site, argTypes, receiver, s, want)
 	}
 	a.typeBuf = a.typeBuf[:mark]
@@ -145,7 +142,18 @@ func opposite(x, y codex.AssertKind) bool {
 
 func (a *Analyzer) specify(call asserting, site callSite, argTypes []types.Type, receiver types.Type, s *scope, want codex.AssertKind) {
 	d := call.declared
-	c := Call{Kind: d.kind, Callee: Callee{Name: d.name}, Receiver: receiver, Args: argTypes, Arena: a.arena}
+	mark := len(a.argBuf)
+	for i, arg := range site.args.Args().All() {
+		at := argument{typ: argTypes[i], unpack: arg.Unpack(), span: arg.Span()}
+		if !arg.Name().IsNil() {
+			at.name = arg.Name().Span().Text(a.src.Text)
+		}
+		a.argBuf = append(a.argBuf, at)
+	}
+	args := a.argBuf[mark:len(a.argBuf):len(a.argBuf)]
+	defer a.dropArguments(args)
+	c := a.hookCall(Call{Kind: d.kind, Callee: d.callee(), Receiver: receiver}, args, d.at)
+	defer a.dropCall(c)
 	apply := func(e TypeSpecifyingExtension) {
 		for _, n := range e.Specify(c, want) {
 			target := site.object
@@ -165,14 +173,7 @@ func (a *Analyzer) specify(call asserting, site callSite, argTypes []types.Type,
 			}
 		}
 	}
-	if d.kind != FunctionCall {
-		c.Callee.Class = d.class.Name()
-	}
-	h := &a.hooks
-	mark := len(h.specified)
-	h.specified = h.specifiers.appendCalled(h.specified, d.kind, d.class, h.lowered(d.name))
-	for _, e := range h.specified[mark:] {
+	for _, e := range a.hooks.noted[call.specs[0]:call.specs[1]] {
 		apply(e)
 	}
-	h.specified = h.specified[:mark]
 }

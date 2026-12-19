@@ -10,11 +10,11 @@ MockeryTest.php:18 $expectation = $mailer->shouldReceive('send')->with('a@exampl
 MockeryTest.php:19 $never = $mailer->shouldNotReceive('send', 'other') => Mockery\Expectation
 MockeryTest.php:20 $named = Mockery::namedMock('FakeMailer', Mailer::class) => Mockery\MockInterface&App\Mailer
 MockeryTest.php:21 $nameOnly = Mockery::namedMock(Mailer::class) => Mockery\MockInterface&App\Mailer
-MockeryTest.php:22 $partial = Mockery::mock(Account::class . '[email]', ['b@example.com']) => Mockery\MockInterface
-MockeryTest.php:23 $email = $partial->email() => 
+MockeryTest.php:22 $partial = Mockery::mock(Account::class . '[email]', ['b@example.com']) => Mockery\MockInterface&App\Account
+MockeryTest.php:23 $email = $partial->email() => string
 MockeryTest.php:24 $literal = Mockery::mock('App\Account[email]', ['b@example.com']) => Mockery\MockInterface&App\Account
 MockeryTest.php:25 $literalEmail = $literal->email() => string
-MockeryTest.php:26 $aliased = Mockery::mock('alias:' . Account::class) => Mockery\MockInterface
+MockeryTest.php:26 $aliased = Mockery::mock('alias:' . Account::class) => Mockery\MockInterface&App\Account
 MockeryTest.php:27 $overloaded = Mockery::mock('overload:App\Account') => Mockery\MockInterface&App\Account
 MockeryTest.php:28 $several = Mockery::mock('App\Mailer, App\Logger') => Mockery\MockInterface&App\Mailer&App\Logger
 MockeryTest.php:29 $sent = $several->send('a', 'b') => bool
@@ -22,8 +22,8 @@ MockeryTest.php:30 $pair = Mockery::mock(Mailer::class, Logger::class) => Mocker
 MockeryTest.php:31 $withArgs = Mockery::mock(Account::class, ['c@example.com']) => Mockery\MockInterface&App\Account
 MockeryTest.php:32 $missing = Mockery::mock('App\Missing') => Mockery\MockInterface
 MockeryTest.php:33 $bare = Mockery::mock() => Mockery\MockInterface
-MockeryTest.php:34 $made = Mockery::mock(Account::class)->makePartial() => Mockery\MockInterface
-MockeryTest.php:35 $ignoring = Mockery::spy(Logger::class)->shouldIgnoreMissing() => Mockery\MockInterface
+MockeryTest.php:34 $made = Mockery::mock(Account::class)->makePartial() => Mockery\MockInterface&App\Account
+MockeryTest.php:35 $ignoring = Mockery::spy(Logger::class)->shouldIgnoreMissing() => Mockery\MockInterface&App\Logger
 MockeryTest.php:36 $allows = $mailer->allows() => Mockery\HigherOrderMessage
 MockeryTest.php:37 $higher = $mailer->allows()->send('a', 'b') => Mockery\Expectation
 MockeryTest.php:38 $expects = $mailer->expects()->send('a', 'b') => Mockery\Expectation
@@ -32,4 +32,3 @@ MockeryTest.php:40 $received = $logger->shouldHaveReceived('log') => mixed
 MockeryTest.php:45 $mocked = mock(Mailer::class) => Mockery\MockInterface&App\Mailer
 MockeryTest.php:46 $spied = spy(Logger::class) => Mockery\MockInterface&App\Logger
 MockeryTest.php:47 $helperNamed = namedMock('Named', Logger::class) => Mockery\MockInterface&App\Logger
-MockeryTest.php:23:18 non-existent-method method Mockery\MockInterface::email() does not exist

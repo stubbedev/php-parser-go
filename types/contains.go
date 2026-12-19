@@ -308,6 +308,11 @@ func filterIn(want, got ClassFilter) bool { return want == AnyClass || want == g
 
 func (c *Checker) inClassString(y, x Type) bool {
 	switch x.Kind() {
+	case KindStringLit:
+		if !c.h.Extends(x.Literal(), x.Literal()) {
+			return false
+		}
+		return c.inClassString(y, c.scratch.ClassStringLit(x.Literal()))
 	case KindClassStringLit:
 		if !filterIn(y.Filter(), c.h.Filter(x.Class())) {
 			return false

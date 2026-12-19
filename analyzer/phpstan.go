@@ -105,7 +105,7 @@ var (
 	invalidDocblock   = []Code{InvalidDocblock}
 )
 
-var phpstanIdentifiers = [...]identifier{
+var phpstanIdentifiers = []identifier{
 	{idVariableUndefined, undefinedVariable},
 	{idClassNotFound, nonExistentClass},
 	{idInterfaceNotFound, nonExistentClass},
@@ -193,10 +193,15 @@ var phpstanIdentifiers = [...]identifier{
 var identifierCodes = func() map[string]codeSet {
 	m := make(map[string]codeSet, len(phpstanIdentifiers))
 	for _, id := range phpstanIdentifiers {
-		m[id.name] = codes(id.codes...)
+		m[id.name] = m[id.name].union(codes(id.codes...))
 	}
 	return m
 }()
+
+func addIdentifier(id identifier) {
+	phpstanIdentifiers = append(phpstanIdentifiers, id)
+	identifierCodes[id.name] = identifierCodes[id.name].union(codes(id.codes...))
+}
 
 func PHPStanIdentifiers() iter.Seq2[string, []Code] {
 	return func(yield func(string, []Code) bool) {

@@ -541,7 +541,7 @@ func (a *Analyzer) propertyExists(object, member ast.Expr, s *scope) {
 		return
 	}
 	a.quiet++
-	t := a.onObjects(a.expr(object, s), false, object.Span(), access{kind: propertyAccess, name: name, at: object.Span()})
+	t := a.onObjects(a.expr(object, s), false, object.Span(), access{kind: propertyAccess, name: name, at: object.Span()}, s)
 	a.quiet--
 	s.narrowPath(key, a.orMixed(t))
 }

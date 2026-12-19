@@ -103,5 +103,5 @@ func (a *Analyzer) silencedArguments(name string) codeSet {
 	if guards[name] == classGuard {
 		return classCodes
 	}
-	return 0
+	return codeSet{}
 }

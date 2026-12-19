@@ -15,6 +15,7 @@ import (
 	"github.com/stubbedev/php-parser-go/codex"
 	"github.com/stubbedev/php-parser-go/internal/casefile"
 	"github.com/stubbedev/php-parser-go/internal/codextest"
+	"github.com/stubbedev/php-parser-go/token"
 	"github.com/stubbedev/php-parser-go/types"
 )
 
@@ -259,14 +260,146 @@ func (magic) Property(dst *types.Arena, x analyzer.MemberAccess) (types.Type, bo
 	return dst.String(0), true
 }
 
+const (
+	extDump        = `Ext\dump`
+	extDumpCode    = "ext-dump"
+	extDumpID      = "ext.dump"
+	extDumpFormat  = "dump of %s in %s, names %s"
+	extApp         = `Ext\App`
+	extTool        = `Ext\Tool`
+	extBox         = `Ext\Box`
+	extDynamic     = `Ext\Dynamic`
+	extSpecial     = "special"
+	extOffsetGet   = "offsetGet"
+	extBuilder     = `Ext\Builder`
+	extReset       = "reset"
+	extFlags       = `Ext\Flags`
+	extPick        = "pick"
+	extFlag        = "flag"
+	extGlobal      = "tool"
+	extHookPrefix  = "hook_"
+	extSeparator   = `\`
+	extMember      = "::"
+	extListJoin    = "|"
+	extNoCaller    = "main"
+	extTotalIssues = "%d issues, %d after the baseline"
+)
+
+var dumpCode = analyzer.RegisterCode(analyzer.CodeSpec{Name: extDumpCode, Format: extDumpFormat, PHPStan: extDumpID})
+
+type dumper struct{}
+
+func (dumper) Callees() []analyzer.Callee { return []analyzer.Callee{{Name: extDump}} }
+
+func (dumper) ReturnType(c analyzer.Call) (types.Type, bool) {
+	parts := make([]string, len(c.Args))
+	for i, arg := range c.Args {
+		parts[i] = arg.String()
+	}
+	caller := c.Caller.Name
+	switch {
+	case c.Caller.Class != token.TextNone && caller != token.TextNone:
+		caller = c.Caller.Class + extMember + caller
+	case caller == token.TextNone:
+		caller = extNoCaller
+	}
+	c.Report(dumpCode, analyzer.WholeCall, strings.Join(parts, listSeparator), caller, strings.Join(c.Names, extListJoin))
+	return types.Type{}, false
+}
+
+type refiner struct{}
+
+func (refiner) PropertyType(dst *types.Arena, x analyzer.MemberAccess, _ types.Type) (types.Type, bool) {
+	if x.Class.Name() != extApp {
+		return types.Type{}, false
+	}
+	if x.Name == extGlobal {
+		return dst.Named(extTool, types.Exact), true
+	}
+	return dst.Named(extContainer, types.Exact), true
+}
+
+func (refiner) Global(dst *types.Arena, name string) (types.Type, bool) {
+	if name != extGlobal {
+		return types.Type{}, false
+	}
+	return dst.Named(extTool, types.Exact), true
+}
+
+func (refiner) Contracted(fn analyzer.Callee) bool {
+	name := fn.Name[strings.LastIndex(fn.Name, extSeparator)+1:]
+	return strings.HasPrefix(name, extHookPrefix)
+}
+
+type specials struct{}
+
+func (specials) Callees() []analyzer.Callee {
+	return []analyzer.Callee{{Class: extDynamic, Name: extSpecial}, {Class: extBox, Name: extOffsetGet}}
+}
+
+func (specials) ReturnType(c analyzer.Call) (types.Type, bool) {
+	if c.Callee.Name == extOffsetGet && (c.Args[0].Kind() != types.KindStringLit || c.Args[0].Literal() != extSpecial) {
+		return types.Type{}, false
+	}
+	return c.Arena.String(0), true
+}
+
+type resetter struct{}
+
+func (resetter) Callees() []analyzer.Callee {
+	return []analyzer.Callee{{Class: extBuilder, Name: extReset}}
+}
+
+func (resetter) SelfOut(c analyzer.Call) (types.Type, bool) {
+	return c.Arena.Named(extBuilder, types.Exact, c.Arena.String(0)), true
+}
+
+type flags struct{}
+
+func (flags) Method(dst *types.Arena, x analyzer.MemberAccess) (types.Type, bool) {
+	if x.Class.Name() != extFlags || x.Name != extPick {
+		return types.Type{}, false
+	}
+	param := dst.Param(types.ParamSpec{Type: dst.Bool(), Default: dst.True(), Name: extFlag, Optional: true})
+	returns := dst.Conditional(types.ConditionalSpec{Subject: dst.ParamRef(extFlag), Target: dst.True(), Then: dst.Int(), Else: dst.String(0)})
+	return dst.Callable(types.CallableSpec{Form: types.Closure, Signature: true, Params: []types.Type{param}, Return: returns}), true
+}
+
 func TestExtensions(t *testing.T) {
 	cb, files := codextest.Load(t, filepath.Join(testdata, extProject))
 	cfg := analyzer.Configure(analyzer.DefaultLevel)
+	cfg.Severities[analyzer.UnusedParameter] = analyzer.Error
 	cfg.Extensions = analyzer.Extensions{
-		ReturnTypes: []analyzer.ReturnTypeExtension{resolver{}},
-		Specifiers:  []analyzer.TypeSpecifyingExtension{nonNull{}},
-		Methods:     []analyzer.MethodsExtension{magic{}},
-		Properties:  []analyzer.PropertiesExtension{magic{}},
+		ReturnTypes:   []analyzer.ReturnTypeExtension{resolver{}, dumper{}, specials{}},
+		Specifiers:    []analyzer.TypeSpecifyingExtension{nonNull{}},
+		SelfOuts:      []analyzer.SelfOutExtension{resetter{}},
+		Methods:       []analyzer.MethodsExtension{magic{}, flags{}},
+		Properties:    []analyzer.PropertiesExtension{magic{}},
+		PropertyTypes: []analyzer.PropertyTypeExtension{refiner{}},
+		Globals:       []analyzer.GlobalsExtension{refiner{}},
+		Contracts:     []analyzer.ContractExtension{refiner{}},
 	}
-	golden(t, extProject+goldenExt, strings.Join(issueLines(analyzer.New(cb, cfg), files), newline))
+	a := analyzer.New(cb, cfg)
+	lines := issueLines(a, files)
+	var b analyzer.Baseline
+	total := 0
+	for _, f := range files {
+		issues := a.File(input(f)).Issues()
+		total += len(issues)
+		b.Add(filepath.Base(f.Path), issues)
+	}
+	var out bytes.Buffer
+	if _, err := b.WriteTo(&out); err != nil {
+		t.Fatal(err)
+	}
+	read, err := analyzer.ReadBaseline(&out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	left := 0
+	for _, f := range files {
+		left += len(read.Filter(filepath.Base(f.Path), a.File(input(f)).Issues()))
+	}
+	lines = append(lines, fmt.Sprintf(extTotalIssues, total, left))
+	golden(t, extProject+goldenExt, strings.Join(lines, newline))
 }

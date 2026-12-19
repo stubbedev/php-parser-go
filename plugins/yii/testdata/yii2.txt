@@ -19,7 +19,6 @@ application.php:30 $aliased = Yii::createObject('paymentGateway') => app\compone
 application.php:31 $fromContainer = Yii::$container->get('paymentGateway') => app\components\Payments
 application.php:32 $mailer = Yii::$container->get(\yii\mail\MailerInterface::class) => yii\mail\MailerInterface
 application.php:33 $missing = Yii::$container->get('nothing') => object
-application.php:20:44 invalid-argument argument $cents of app\components\ConsolePayments::charge expects int, 'ten' given
 application.php:20:44 invalid-argument argument $cents of app\components\Payments::charge expects int, 'ten' given
 records.php:10 $query = Order::find() => yii\db\ActiveQuery<app\models\Order>
 records.php:11 $filtered = Order::find()->where(['id' => 1]) => yii\db\ActiveQuery<app\models\Order>

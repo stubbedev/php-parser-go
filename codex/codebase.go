@@ -2,6 +2,7 @@ package codex
 
 import (
 	"cmp"
+	"fmt"
 	"iter"
 	"slices"
 	"sort"
@@ -12,6 +13,8 @@ import (
 	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/builtins"
 	"github.com/stubbedev/php-parser-go/hostfs"
+	"github.com/stubbedev/php-parser-go/names"
+	"github.com/stubbedev/php-parser-go/parser"
 	"github.com/stubbedev/php-parser-go/project"
 	"github.com/stubbedev/php-parser-go/symbols"
 	"github.com/stubbedev/php-parser-go/token"
@@ -19,11 +22,13 @@ import (
 )
 
 const (
-	ownClass        = -1
-	keyBuffer       = 128
-	classSeparator  = string(rune(token.CharBackslash))
-	ClassUnitEnum   = "UnitEnum"
-	ClassBackedEnum = "BackedEnum"
+	errSupplied          = "codex: parsing the supplied source of %s at %s: %v"
+	errSuppliedElsewhere = "codex: the source supplied at %s does not declare %s"
+	ownClass             = -1
+	keyBuffer            = 128
+	classSeparator       = string(rune(token.CharBackslash))
+	ClassUnitEnum        = "UnitEnum"
+	ClassBackedEnum      = "BackedEnum"
 )
 
 type classMap = map[string]*class
@@ -33,9 +38,14 @@ type source struct {
 	aliases []string
 }
 
+type ClassSource func(name string) (path, src string, ok bool)
+
 type Codebase struct {
 	index    *project.Index
 	builtins *File
+	version  token.Version
+	supply   ClassSource
+	supplies []string
 	files    map[string]source
 	read     atomic.Pointer[classMap]
 	mu       sync.Mutex
@@ -50,7 +60,7 @@ type Codebase struct {
 }
 
 func New(index *project.Index, version token.Version) *Codebase {
-	c := &Codebase{index: index, builtins: Builtins(version), files: map[string]source{}, users: map[string][]*class{}}
+	c := &Codebase{index: index, builtins: Builtins(version), version: version, files: map[string]source{}, users: map[string][]*class{}}
 	c.checkers.New = func() any { return types.NewChecker(c) }
 	c.read.Store(&classMap{})
 	return c
@@ -63,7 +73,22 @@ func (c *Codebase) Set(path string, f *File) []string {
 	old := c.files[key]
 	now := source{file: f, aliases: c.aliasKeys(path)}
 	c.files[key] = now
-	return c.invalidateAll(old, now)
+	return c.retrySupply(c.invalidateAll(old, now))
+}
+
+func (c *Codebase) SupplyClasses(s ClassSource) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.supply = s
+	c.retrySupply(nil)
+}
+
+func (c *Codebase) retrySupply(changed []string) []string {
+	for _, key := range c.supplies {
+		changed = c.invalidate(key, changed)
+	}
+	c.supplies = c.supplies[:0]
+	return changed
 }
 
 func (c *Codebase) Remove(path string) []string {
@@ -75,7 +100,7 @@ func (c *Codebase) Remove(path string) []string {
 		return nil
 	}
 	delete(c.files, key)
-	return c.invalidateAll(old, source{aliases: c.aliasKeys(path)})
+	return c.retrySupply(c.invalidateAll(old, source{aliases: c.aliasKeys(path)}))
 }
 
 func (c *Codebase) aliasKeys(path string) []string {
@@ -187,7 +212,7 @@ func constantSpan(r *constantRecord) ast.Span { return r.span }
 func (c *Codebase) decl(name string) (ClassLike, bool) {
 	d, ok := c.index.Class(name)
 	if !ok {
-		return ClassLike{}, false
+		return c.supplied(name)
 	}
 	f, ok := c.file(d.Path)
 	if !ok {
@@ -195,6 +220,34 @@ func (c *Codebase) decl(name string) (ClassLike, bool) {
 	}
 	i, ok := at(f.classes, classSpan, d.Symbol.Span())
 	return ClassLike{f, uint32(i)}, ok
+}
+
+func (c *Codebase) supplied(name string) (ClassLike, bool) {
+	if c.supply == nil {
+		return ClassLike{}, false
+	}
+	c.supplies = append(c.supplies, string(token.AppendLowerASCII(nil, name)))
+	path, src, ok := c.supply(name)
+	if !ok {
+		return ClassLike{}, false
+	}
+	f, err := scanSupplied(src, c.version)
+	if err != nil {
+		panic(fmt.Sprintf(errSupplied, name, path, err))
+	}
+	c.files[hostfs.Key(path)] = source{file: f}
+	for k := range f.Classes() {
+		if strings.EqualFold(k.Name(), name) {
+			return k, true
+		}
+	}
+	panic(fmt.Sprintf(errSuppliedElsewhere, path, name))
+}
+
+func scanSupplied(src string, version token.Version) (*File, error) {
+	var f *File
+	err := parser.Inspect(src, version, func(t *ast.File) { f = Scan(t, src, names.Resolve(t, src)) })
+	return f, err
 }
 
 func (c *Codebase) Function(name string) (Member, bool) {
@@ -488,6 +541,19 @@ func (s *memberSet) add(r resolved) { s.out = append(s.out, r) }
 func declaredOnly(r *memberRecord) bool { return r.origin == Declared }
 func pseudoOnly(r *memberRecord) bool   { return r.origin != Declared }
 
+func hiddenProperty(r *memberRecord) bool {
+	return r.kind == symbols.Property && r.visibility == symbols.Private && r.origin == Declared
+}
+
+func visibleDeclared(r *memberRecord) bool { return declaredOnly(r) && !hiddenProperty(r) }
+func pseudoOrHidden(r *memberRecord) bool  { return pseudoOnly(r) || hiddenProperty(r) }
+
+type memberPass struct {
+	own, parent func(*memberRecord) bool
+}
+
+var memberPasses = [...]memberPass{{declaredOnly, visibleDeclared}, {pseudoOnly, pseudoOrHidden}}
+
 type directParents struct {
 	all      []*class
 	traitsAt int
@@ -503,21 +569,21 @@ func (d directParents) inherited() [2][]*class {
 func (c *Codebase) members(cl *class, direct directParents) {
 	set := memberSet{cl: cl, out: c.scratch[:0], owners: c.owners[:0]}
 	f, own := cl.decl.f, cl.decl.r().members
-	for _, keep := range [...]func(*memberRecord) bool{declaredOnly, pseudoOnly} {
+	for _, pass := range memberPasses {
 		for i := own.first; i < own.first+own.count; i++ {
-			if r := &f.members[i]; keep(r) {
+			if r := &f.members[i]; pass.own(r) {
 				set.add(resolved{name: f.str(r.name), member: i, docs: i, owner: ownClass, docsOwner: ownClass, kind: r.kind, visibility: r.visibility})
 			}
 		}
 		for _, t := range direct.traitClasses() {
 			if t != nil {
-				set.addTrait(t, keep)
+				set.addTrait(t, pass.own)
 			}
 		}
 		for _, parents := range direct.inherited() {
 			for _, p := range parents {
 				if p != nil {
-					set.addInherited(p, keep)
+					set.addInherited(p, pass.parent)
 				}
 			}
 		}
@@ -753,6 +819,10 @@ func (l Lookup) decided(dst *types.Arena, native, doc types.Type) types.Type {
 		return doc
 	}
 	return own
+}
+
+func (l Lookup) SelfOut(dst *types.Arena) types.Type {
+	return l.inClass(dst, l.c.docsOf(&l.r).SelfOut(), l.r.docsOwner)
 }
 
 func (l Lookup) Params() iter.Seq[Param] { return l.Member().Params() }

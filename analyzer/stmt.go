@@ -70,7 +70,8 @@ func (a *Analyzer) dispatch(st ast.Stmt, s *scope) {
 	case ast.KindGlobal:
 		for _, v := range ast.Narrow[ast.Global](st).Vars().All() {
 			if variable, ok := ast.As[ast.Variable](v); ok {
-				s.set(variableName(variable, a.src.Text), a.arena.Mixed(types.MixedAny))
+				name := variableName(variable, a.src.Text)
+				s.set(name, a.global(name))
 			}
 		}
 	case ast.KindStatic:

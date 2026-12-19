@@ -35,6 +35,7 @@ type ShapeSpec struct {
 
 type ParamSpec struct {
 	Type     Type
+	Default  Type
 	Name     string
 	ByRef    bool
 	Variadic bool
@@ -229,7 +230,7 @@ func (a *Arena) ObjectShape(items []Type, unsealed bool) Type {
 }
 
 func (a *Arena) Param(p ParamSpec) Type {
-	n := node{kind: KindParam, a: uint32(a.own(p.Type))}
+	n := node{kind: KindParam, a: uint32(a.own(p.Type)), b: uint32(a.own(p.Default))}
 	n.c, n.d = a.intern(p.Name)
 	for _, f := range [...]struct {
 		set bool

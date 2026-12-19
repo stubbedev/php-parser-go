@@ -1,6 +1,8 @@
 package analyzer
 
 import (
+	"math"
+
 	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/codex"
 	"github.com/stubbedev/php-parser-go/token"
@@ -64,7 +66,7 @@ func (a *Analyzer) exprType(e ast.Expr, s *scope) types.Type {
 		return a.array(ast.Narrow[ast.Array](e), s)
 	case ast.KindBinary:
 		b := ast.Narrow[ast.Binary](e)
-		return a.binary(b.Op(), b.Left(), b.Right(), s)
+		return a.binary(binaryOp(b.Op()), b.Left(), b.Right(), s)
 	case ast.KindUnary:
 		return a.unary(ast.Narrow[ast.Unary](e), s)
 	case ast.KindPostfix:
@@ -155,6 +157,15 @@ func (a *Analyzer) written(result types.Type, s *scope) types.Type {
 	return result
 }
 
+func (a *Analyzer) global(name string) types.Type {
+	for _, e := range a.hooks.globals {
+		if t, ok := e.Global(a.arena, name); ok {
+			return t
+		}
+	}
+	return a.arena.Mixed(types.MixedAny)
+}
+
 func (a *Analyzer) variable(v ast.Variable, s *scope) types.Type {
 	name := variableName(v, a.src.Text)
 	got, ok := s.get(name)
@@ -209,8 +220,13 @@ func (a *Analyzer) assign(target ast.Expr, value types.Type, s *scope) {
 		v, ok := ast.As[ast.Variable](d.Array())
 		if !ok {
 			outer := a.silence(offsetCodes)
-			a.expr(target, s)
+			container := a.expr(d.Array(), s)
+			key := a.expr(d.Dim(), s)
 			a.silent = outer
+			a.offsetWrite(d, container, key, value)
+			if a.rec != nil {
+				a.rec.expr(target, value)
+			}
 			if r, ok := root(target); ok {
 				s.forget(variableName(r, a.src.Text))
 			}
@@ -219,10 +235,13 @@ func (a *Analyzer) assign(target ast.Expr, value types.Type, s *scope) {
 		name := variableName(v, a.src.Text)
 		current, _ := s.get(name)
 		if d.Dim().IsNil() {
+			a.offsetWrite(d, current.typ, types.Type{}, value)
 			s.set(name, a.appended(current.typ, value))
 			return
 		}
-		s.set(name, a.withElement(current.typ, a.arena.CastKey(a.expr(d.Dim(), s)), value))
+		key := a.expr(d.Dim(), s)
+		a.offsetWrite(d, current.typ, key, value)
+		s.set(name, a.withElement(current.typ, a.arena.CastKey(key), value))
 	default:
 		a.expr(target, s)
 	}
@@ -420,15 +439,14 @@ func (a *Analyzer) binary(op token.Kind, left, right ast.Expr, s *scope) types.T
 	a.operands(op, l, r, ast.Span{Start: left.Span().Start, End: right.Span().End})
 	switch op {
 	case token.Dot:
-		if types.Truthiness(l) == types.AlwaysTruthy || types.Truthiness(r) == types.AlwaysTruthy {
-			return ar.String(types.NonEmpty)
-		}
-		return ar.String(0)
+		return ar.Concat(l, r)
 	case token.Plus, token.Minus, token.Asterisk, token.Pow:
 		return a.arithmetic(op, l, r)
 	case token.Slash:
 		return ar.Union(ar.Int(), ar.Float())
-	case token.Percent, token.Ampersand, token.BitwiseOr, token.BitwiseXor, token.ShiftLeft, token.ShiftRight:
+	case token.Ampersand, token.BitwiseOr, token.BitwiseXor:
+		return a.bitwise(op, l, r)
+	case token.Percent, token.ShiftLeft, token.ShiftRight:
 		return ar.Int()
 	case token.Spaceship:
 		return ar.IntRange(types.Range{Min: -1, Max: 1, HasMin: true, HasMax: true})
@@ -437,6 +455,60 @@ func (a *Analyzer) binary(op token.Kind, left, right ast.Expr, s *scope) types.T
 		return ar.Bool()
 	}
 	return types.Type{}
+}
+
+func binaryOp(op token.Kind) token.Kind {
+	switch op {
+	case token.AmpersandFollowedByVarOrVararg, token.AmpersandNotFollowedByVarOrVararg:
+		return token.Ampersand
+	}
+	return op
+}
+
+const maxFolded = 64
+
+var bitwiseOps = [token.NumKinds]func(x, y int64) int64{
+	token.Ampersand:  func(x, y int64) int64 { return x & y },
+	token.BitwiseOr:  func(x, y int64) int64 { return x | y },
+	token.BitwiseXor: func(x, y int64) int64 { return x ^ y },
+}
+
+func (a *Analyzer) bitwise(op token.Kind, l, r types.Type) types.Type {
+	switch {
+	case a.allOf(l, isString) && a.allOf(r, isString):
+		return a.arena.String(0)
+	case isUnknown(l) || isUnknown(r) || a.anyOf(l, isString) || a.anyOf(r, isString):
+		return types.Type{}
+	case !a.allOf(l, isIntLit) || !a.allOf(r, isIntLit) || l.NumAtoms()*r.NumAtoms() > maxFolded:
+		if mask, ok := maskOf(l, r); ok && op == token.Ampersand {
+			return a.arena.IntRange(types.Range{Min: 0, Max: mask, HasMin: true, HasMax: true})
+		}
+		return a.arena.Int()
+	}
+	apply := bitwiseOps[op]
+	mark := len(a.typeBuf)
+	defer func() { a.typeBuf = a.typeBuf[:mark] }()
+	for i := range l.NumAtoms() {
+		for j := range r.NumAtoms() {
+			a.typeBuf = append(a.typeBuf, a.arena.IntLit(apply(l.Atom(i).IntValue(), r.Atom(j).IntValue())))
+		}
+	}
+	return a.arena.Union(a.typeBuf[mark:]...)
+}
+
+func isIntLit(t types.Type) bool { return t.Kind() == types.KindIntLit }
+
+func isString(t types.Type) bool {
+	return t.Kind() == types.KindString || t.Kind() == types.KindStringLit
+}
+
+func maskOf(l, r types.Type) (int64, bool) {
+	for _, t := range [...]types.Type{l, r} {
+		if t.Kind() == types.KindIntLit && t.IntValue() >= 0 {
+			return t.IntValue(), true
+		}
+	}
+	return 0, false
 }
 
 func (a *Analyzer) shortCircuit(left, right ast.Expr, continueWhen bool, s *scope) {
@@ -460,11 +532,60 @@ func (a *Analyzer) arithmetic(op token.Kind, l, r types.Type) types.Type {
 	}
 	switch {
 	case a.allOf(l, isInt) && a.allOf(r, isInt):
+		if op == token.Plus || op == token.Minus {
+			return a.rangeSum(op, l, r)
+		}
 		return ar.Int()
 	case a.allOf(l, isNumber) && a.allOf(r, isNumber) && (a.anyOf(l, isFloat) || a.anyOf(r, isFloat)):
 		return ar.Float()
 	}
 	return ar.Union(ar.Int(), ar.Float())
+}
+
+func (a *Analyzer) rangeSum(op token.Kind, l, r types.Type) types.Type {
+	if !bounded(l) && !bounded(r) {
+		return a.arena.Int()
+	}
+	x, y := bounds(l), bounds(r)
+	if op == token.Minus {
+		y = types.Range{Min: -y.Max, HasMin: y.HasMax && y.Max != math.MinInt64, Max: -y.Min, HasMax: y.HasMin && y.Min != math.MinInt64}
+	}
+	sum := types.Range{HasMin: x.HasMin && y.HasMin, HasMax: x.HasMax && y.HasMax}
+	if sum.HasMin {
+		sum.Min, sum.HasMin = addChecked(x.Min, y.Min)
+	}
+	if sum.HasMax {
+		sum.Max, sum.HasMax = addChecked(x.Max, y.Max)
+	}
+	return a.arena.IntRange(sum)
+}
+
+func bounded(t types.Type) bool {
+	for i := range t.NumAtoms() {
+		if r := t.Atom(i).Range(); t.Atom(i).Kind() == types.KindInt && (r.HasMin || r.HasMax) {
+			return true
+		}
+	}
+	return false
+}
+
+func bounds(t types.Type) types.Range {
+	var hull types.Range
+	for i := range t.NumAtoms() {
+		r := t.Atom(i).Range()
+		if i == 0 {
+			hull = r
+			continue
+		}
+		hull.Min, hull.HasMin = min(hull.Min, r.Min), hull.HasMin && r.HasMin
+		hull.Max, hull.HasMax = max(hull.Max, r.Max), hull.HasMax && r.HasMax
+	}
+	return hull
+}
+
+func addChecked(x, y int64) (int64, bool) {
+	sum := x + y
+	return sum, (x >= 0) != (y >= 0) || (sum >= 0) == (x >= 0)
 }
 
 func (a *Analyzer) unary(u ast.Unary, s *scope) types.Type {
@@ -490,6 +611,9 @@ func (a *Analyzer) unary(u ast.Unary, s *scope) types.Type {
 	case token.Plus:
 		return a.arithmetic(token.Plus, operand, ar.IntLit(0))
 	case token.Tilde:
+		if operand.Kind() == types.KindIntLit {
+			return ar.IntLit(^operand.IntValue())
+		}
 		return ar.Int()
 	}
 	return operand
@@ -568,11 +692,55 @@ func (a *Analyzer) dimFetch(d ast.ArrayDimFetch, s *scope) types.Type {
 			a.typeBuf = append(a.typeBuf, v)
 		case types.KindString, types.KindStringLit:
 			a.typeBuf = append(a.typeBuf, a.arena.String(0))
+		case types.KindNamed:
+			t, ok := a.offsetCall(atom, methodOffsetGet, d, key, types.Type{})
+			if !ok {
+				return types.Type{}
+			}
+			a.typeBuf = append(a.typeBuf, t)
 		default:
 			return types.Type{}
 		}
 	}
 	return a.arena.Union(a.typeBuf[mark:]...)
+}
+
+var offsetCallCodes = codes(InvalidArgument, PossiblyInvalidArgument, TooFewArguments, TooManyArguments)
+
+func (a *Analyzer) offsetCall(object types.Type, method string, d ast.ArrayDimFetch, key, value types.Type) (types.Type, bool) {
+	k, ok := a.cb.Class(object.Class())
+	if !ok || !k.Extends(classArrayAccess) {
+		return types.Type{}, false
+	}
+	look, ok := k.Method(method)
+	if !ok {
+		return types.Type{}, false
+	}
+	if key.IsNil() {
+		key = a.arena.Null()
+	}
+	keySpan := d.Span()
+	if !d.Dim().IsNil() {
+		keySpan = d.Dim().Span()
+	}
+	mark := len(a.argBuf)
+	a.argBuf = append(a.argBuf, argument{typ: key, span: keySpan})
+	if !value.IsNil() {
+		a.argBuf = append(a.argBuf, argument{typ: value, span: d.Span()})
+	}
+	args := a.argBuf[mark:len(a.argBuf):len(a.argBuf)]
+	defer a.dropArguments(args)
+	outer := a.silence(offsetCallCodes)
+	defer func() { a.silent = outer }()
+	return a.callLookup(MethodCall, k, look, object, args, d.Span()), true
+}
+
+func (a *Analyzer) offsetWrite(d ast.ArrayDimFetch, container, key, value types.Type) {
+	for i := range container.NumAtoms() {
+		if atom := container.Atom(i); atom.Kind() == types.KindNamed {
+			a.offsetCall(atom, methodOffsetSet, d, key, value)
+		}
+	}
 }
 
 func shapeItem(shape, key types.Type) (types.Type, bool) {

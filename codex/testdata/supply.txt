@@ -1,0 +1,15 @@
+at the start:
+missing Zoo\DogFactory
+after set animal.php:
+missing Zoo\DogFactory
+after set person.php:
+missing Zoo\DogFactory
+after set pet.php:
+missing Zoo\DogFactory
+after set barks.php:
+missing Zoo\DogFactory
+after set dog.php:
+class Zoo\DogFactory
+  method create public declared-in=Zoo\DogFactory type=Zoo\Dog params=()
+after remove dog.php:
+missing Zoo\DogFactory

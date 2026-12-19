@@ -19,14 +19,14 @@ const (
 )
 
 type Config struct {
-	Severities [numCodes]Severity
+	Severities [MaxCodes]Severity
 	Strict     Strictness
 	Extensions Extensions
 }
 
 func Configure(level Level) Config {
 	var c Config
-	for code := range numCodes {
+	for code := range registeredCodes() {
 		if codeTable[code].level <= level {
 			c.Severities[code] = Error
 		}
@@ -40,14 +40,38 @@ func Configure(level Level) Config {
 	return c
 }
 
-type codeSet uint64
+const setWords = MaxCodes / wordBits
 
-func (s codeSet) has(c Code) bool { return s&(1<<c) != 0 }
+const wordBits = 64
+
+type codeSet [setWords]uint64
+
+func (s codeSet) has(c Code) bool { return s[c/wordBits]&(1<<(c%wordBits)) != 0 }
+
+func (s *codeSet) add(c Code) { s[c/wordBits] |= 1 << (c % wordBits) }
+
+func (s codeSet) union(o codeSet) codeSet {
+	for i := range s {
+		s[i] |= o[i]
+	}
+	return s
+}
+
+func (s codeSet) intersects(o codeSet) bool {
+	for i := range s {
+		if s[i]&o[i] != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func (s codeSet) empty() bool { return s == codeSet{} }
 
 func codes(cs ...Code) codeSet {
 	var s codeSet
 	for _, c := range cs {
-		s |= 1 << c
+		s.add(c)
 	}
 	return s
 }
@@ -56,7 +80,7 @@ func (c *Config) enabled() codeSet {
 	var s codeSet
 	for code, severity := range c.Severities {
 		if severity != Off {
-			s |= 1 << code
+			s.add(Code(code))
 		}
 	}
 	return s

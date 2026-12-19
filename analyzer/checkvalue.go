@@ -12,6 +12,8 @@ import (
 
 const (
 	classArrayAccess        = "ArrayAccess"
+	methodOffsetGet         = "offsetGet"
+	methodOffsetSet         = "offsetSet"
 	conversionInterpolation = "interpolation"
 	conversionCast          = "(string)"
 	numericStart            = "0123456789+-."

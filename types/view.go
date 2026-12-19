@@ -154,6 +154,13 @@ func (t Type) ParamType() Type {
 	return t.child(t.n().a)
 }
 
+func (t Type) ParamDefault() Type {
+	if t.Kind() != KindParam {
+		return Type{}
+	}
+	return t.child(t.n().b)
+}
+
 func (t Type) NonEmpty() bool {
 	switch t.Kind() {
 	case KindShape:
@@ -236,6 +243,35 @@ func (t Type) Atoms() iter.Seq[Type] {
 			yield(t)
 		}
 	}
+}
+
+func (t Type) Walk(visit func(Type) bool) {
+	if t.IsNil() || !visit(t) {
+		return
+	}
+	n := t.n()
+	f := layouts[n.kind]
+	for _, field := range [...]struct {
+		has fields
+		id  uint32
+	}{{typeA, n.a}, {typeB, n.b}, {typeE, n.e}} {
+		if f.has(field.has) {
+			t.child(field.id).Walk(visit)
+		}
+	}
+	for _, id := range t.ids() {
+		Type{t.a, id}.Walk(visit)
+	}
+}
+
+func (t Type) StringValue() (string, bool) {
+	switch t.Kind() {
+	case KindStringLit:
+		return t.Literal(), true
+	case KindClassStringLit:
+		return t.Class(), true
+	}
+	return token.TextNone, false
 }
 
 func (t Type) part(i int) Type {

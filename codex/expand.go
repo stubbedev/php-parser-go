@@ -3,6 +3,7 @@ package codex
 import (
 	"strings"
 
+	"github.com/stubbedev/php-parser-go/lexer"
 	"github.com/stubbedev/php-parser-go/symbols"
 	"github.com/stubbedev/php-parser-go/token"
 	"github.com/stubbedev/php-parser-go/types"
@@ -38,8 +39,46 @@ func (c *Codebase) expandAtom(dst *types.Arena, atom types.Type, depth int) (typ
 		return c.classConst(dst, atom.Class(), atom.Name())
 	case types.KindOperator:
 		return c.operator(dst, atom, depth)
+	case types.KindNamed:
+		return c.namedConstant(atom)
 	}
 	return types.Type{}, false
+}
+
+func (c *Codebase) namedConstant(atom types.Type) (types.Type, bool) {
+	name := atom.Class()
+	if atom.Len() > 0 || atom.Late() != types.Exact || !constantShaped(name) {
+		return types.Type{}, false
+	}
+	if _, ok := c.index.Class(name); ok {
+		return types.Type{}, false
+	}
+	k, ok := c.namespacedConstant(name)
+	if !ok || k.Type().IsNil() {
+		return types.Type{}, false
+	}
+	return k.Type(), true
+}
+
+func (c *Codebase) namespacedConstant(name string) (Constant, bool) {
+	if k, ok := c.Constant(name); ok {
+		return k, true
+	}
+	return c.Constant(lexer.LastSegment(name))
+}
+
+func constantShaped(name string) bool {
+	last := lexer.LastSegment(name)
+	upper := false
+	for i := range len(last) {
+		switch c := last[i]; {
+		case token.CharUpperA <= c && c <= token.CharUpperZ:
+			upper = true
+		case token.CharLowerA <= c && c <= token.CharLowerZ:
+			return false
+		}
+	}
+	return upper
 }
 
 func (c *Codebase) alias(class, name string) (types.Type, bool) {
@@ -65,7 +104,7 @@ func matches(pattern, name string) bool {
 
 func (c *Codebase) classConst(dst *types.Arena, class, pattern string) (types.Type, bool) {
 	if class == token.TextNone {
-		k, ok := c.Constant(pattern)
+		k, ok := c.namespacedConstant(pattern)
 		if !ok || k.Type().IsNil() {
 			return types.Type{}, false
 		}

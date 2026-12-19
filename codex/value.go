@@ -81,21 +81,28 @@ func LiteralType(a *types.Arena, lit ast.Literal, src string) types.Type {
 	return types.Type{}
 }
 
-func (s *scanner) constFetch(fetch ast.ConstFetch) types.Type {
-	a := s.arena
-	text := fetch.Name().Span().Text(s.src)
+func KeywordConstant(a *types.Arena, name string) (types.Type, bool) {
+	name = strings.TrimPrefix(name, classSeparator)
 	switch {
-	case strings.EqualFold(text, token.TextTrue):
-		return a.True()
-	case strings.EqualFold(text, token.TextFalse):
-		return a.False()
-	case strings.EqualFold(text, token.TextNull):
-		return a.Null()
+	case strings.EqualFold(name, token.TextTrue):
+		return a.True(), true
+	case strings.EqualFold(name, token.TextFalse):
+		return a.False(), true
+	case strings.EqualFold(name, token.TextNull):
+		return a.Null(), true
+	}
+	return types.Type{}, false
+}
+
+func (s *scanner) constFetch(fetch ast.ConstFetch) types.Type {
+	text := fetch.Name().Span().Text(s.src)
+	if t, ok := KeywordConstant(s.arena, text); ok {
+		return t
 	}
 	if r, ok := s.names.Lookup(fetch.Name().ID()); ok {
-		return a.ClassConst(token.TextNone, r.Effective())
+		return s.arena.ClassConst(token.TextNone, r.Name)
 	}
-	return a.ClassConst(token.TextNone, text)
+	return s.arena.ClassConst(token.TextNone, text)
 }
 
 func (s *scanner) source() Source {
@@ -176,14 +183,7 @@ func (s *scanner) binary(b ast.Binary) types.Type {
 	if b.Op() != token.Dot {
 		return types.Type{}
 	}
-	left, right := s.valueType(b.Left()), s.valueType(b.Right())
-	if left.Kind() == types.KindStringLit && right.Kind() == types.KindStringLit {
-		return s.arena.StringLit(left.Literal() + right.Literal())
-	}
-	if types.Truthiness(left) == types.AlwaysTruthy || types.Truthiness(right) == types.AlwaysTruthy {
-		return s.arena.String(types.NonEmpty)
-	}
-	return s.arena.String(0)
+	return s.arena.Concat(s.valueType(b.Left()), s.valueType(b.Right()))
 }
 
 func (s *scanner) array(arr ast.Array) types.Type {

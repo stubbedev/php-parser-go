@@ -46,20 +46,26 @@ var directives = [...]directive{
 	{pragmaMagoIgnore, reachStatement, magoCodes},
 }
 
-const allCodes = codeSet(1<<numCodes-1) &^ (1 << UnusedPragma)
-
-func everyCode(string) codeSet { return allCodes }
+func everyCode(string) codeSet {
+	var all codeSet
+	for c := range registeredCodes() {
+		if c != UnusedPragma {
+			all.add(c)
+		}
+	}
+	return all
+}
 
 func phpstanCodes(list string) codeSet {
 	if cut := strings.IndexByte(list, token.CharLeftParen); cut >= 0 {
 		list = list[:cut]
 	}
 	if strings.TrimSpace(list) == token.TextNone {
-		return allCodes
+		return everyCode(list)
 	}
 	var set codeSet
 	for id := range strings.FieldsFuncSeq(list, separator) {
-		set |= identifierCodes[id]
+		set = set.union(identifierCodes[id])
 	}
 	return set
 }
@@ -67,7 +73,7 @@ func phpstanCodes(list string) codeSet {
 func psalmCodes(list string) codeSet {
 	var set codeSet
 	for name := range strings.FieldsFuncSeq(list, separator) {
-		set |= psalmNames[name]
+		set = set.union(psalmNames[name])
 	}
 	return set
 }
@@ -81,7 +87,7 @@ func magoCodes(list string) codeSet {
 		}
 		for name := range strings.FieldsFuncSeq(names, separator) {
 			if c, ok := ParseCode(name); ok {
-				set |= 1 << c
+				set.add(c)
 			}
 		}
 	}
@@ -93,7 +99,9 @@ func separator(r rune) bool { return strings.ContainsRune(pragmaSeparators, r) }
 var psalmNames = func() map[string]codeSet {
 	m := make(map[string]codeSet, numCodes)
 	for c := range numCodes {
-		m[codeTable[c].psalm] |= 1 << c
+		set := m[codeTable[c].psalm]
+		set.add(c)
+		m[codeTable[c].psalm] = set
 	}
 	return m
 }()
@@ -220,7 +228,7 @@ func (p *pragmas) suppress(c Code, at ast.Span) bool {
 func (p *pragmas) unused() []pragma {
 	var out []pragma
 	for _, q := range p.list {
-		if !q.used && q.codes != 0 {
+		if !q.used && !q.codes.empty() {
 			out = append(out, q)
 		}
 	}

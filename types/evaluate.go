@@ -25,6 +25,20 @@ func (a *Arena) generalized(atom Type) (Type, bool) {
 	return Type{}, false
 }
 
+func (a *Arena) Concat(l, r Type) Type {
+	if x, ok := l.StringValue(); ok {
+		if y, ok := r.StringValue(); ok {
+			n := node{kind: KindStringLit}
+			n.a, n.b = a.internJoined(x, y)
+			return a.add(n)
+		}
+	}
+	if Truthiness(l) == AlwaysTruthy || Truthiness(r) == AlwaysTruthy {
+		return a.String(NonEmpty)
+	}
+	return a.String(0)
+}
+
 func (a *Arena) Evaluate(t Type) Type { return a.Map(t, a.evaluated) }
 
 func (a *Arena) evaluated(atom Type) (Type, bool) {

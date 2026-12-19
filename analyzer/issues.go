@@ -2,6 +2,8 @@ package analyzer
 
 import (
 	"fmt"
+	"iter"
+	"sync"
 
 	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/token"
@@ -263,6 +265,7 @@ const (
 	shapeArgument
 	shapeReturn
 	shapeNameType
+	shapeFormatted
 )
 
 type codeInfo struct {
@@ -273,7 +276,7 @@ type codeInfo struct {
 	format string
 }
 
-var codeTable = [numCodes]codeInfo{
+var codeTable = [MaxCodes]codeInfo{
 	InvalidDocblock:                        {codeInvalidDocblock, psalmInvalidDocblock, 2, shapeName, msgDocblock},
 	UndefinedVariable:                      {codeUndefinedVariable, psalmUndefinedVariable, 0, shapeName, msgUndefinedVariable},
 	PossiblyUndefinedVariable:              {codePossiblyUndefinedVariable, psalmPossiblyUndefinedVariable, 1, shapeName, msgPossiblyUndefinedVariable},
@@ -336,10 +339,56 @@ var codeTable = [numCodes]codeInfo{
 	MissingTemplateParameter:               {codeMissingTemplateParameter, psalmMissingTemplateParameter, 6, shapeName, msgMissingTemplateParameter},
 }
 
+const (
+	MaxCodes          = 1 << 8
+	errCodeRegistered = "analyzer: code %q is already registered"
+	errCodesExhausted = "analyzer: registering %q: all %d codes are taken"
+)
+
+type CodeSpec struct {
+	Name    string
+	Level   Level
+	Format  string
+	PHPStan string
+}
+
+var registry = struct {
+	sync.Mutex
+	next int
+}{next: int(numCodes)}
+
+func RegisterCode(spec CodeSpec) Code {
+	registry.Lock()
+	defer registry.Unlock()
+	if _, taken := ParseCode(spec.Name); taken {
+		panic(fmt.Sprintf(errCodeRegistered, spec.Name))
+	}
+	if registry.next == MaxCodes {
+		panic(fmt.Sprintf(errCodesExhausted, spec.Name, MaxCodes))
+	}
+	c := Code(registry.next)
+	registry.next++
+	codeTable[c] = codeInfo{name: spec.Name, level: spec.Level, shape: shapeFormatted, format: spec.Format}
+	if spec.PHPStan != token.TextNone {
+		addIdentifier(identifier{spec.PHPStan, []Code{c}})
+	}
+	return c
+}
+
+func registeredCodes() iter.Seq[Code] {
+	return func(yield func(Code) bool) {
+		for c := range registry.next {
+			if !yield(Code(c)) {
+				return
+			}
+		}
+	}
+}
+
 func (c Code) String() string { return codeTable[c].name }
 
 func ParseCode(name string) (Code, bool) {
-	for c := range numCodes {
+	for c := range registeredCodes() {
 		if codeTable[c].name == name {
 			return c, true
 		}
@@ -395,6 +444,8 @@ func (i Issue) Message() string {
 		return fmt.Sprintf(info.format, i.subject, i.types[0], i.types[1])
 	case shapeNameType:
 		return fmt.Sprintf(info.format, i.name, i.types[0])
+	case shapeFormatted:
+		return i.name
 	}
 	return fmt.Sprintf(info.format, i.name)
 }

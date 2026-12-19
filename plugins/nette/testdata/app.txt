@@ -34,7 +34,7 @@ services.php:80 $column = $row->title => mixed
 services.php:81 $field = $active->title => mixed
 HomePresenter.php:22 $poll = $this->getComponent('poll') => App\Presentation\Home\PollControl
 HomePresenter.php:23 $maybe = $this->getComponent('poll', false) => App\Presentation\Home\PollControl|null
-HomePresenter.php:24 $form = $this['signInForm'] => 
+HomePresenter.php:24 $form = $this['signInForm'] => Nette\Forms\Form
 HomePresenter.php:25 $byOffset = $this->offsetGet('signInForm') => Nette\Forms\Form
 HomePresenter.php:26 $vote = $this->getComponent('poll-vote') => Nette\Forms\Form
 HomePresenter.php:27 $field = $this->getComponent('signInForm-email') => Nette\Forms\Controls\BaseControl

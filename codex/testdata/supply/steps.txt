@@ -1,0 +1,6 @@
+set animal.php
+set person.php
+set pet.php
+set barks.php
+set dog.php
+remove dog.php

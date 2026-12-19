@@ -132,7 +132,7 @@ func (a *Analyzer) unused(body ast.Block) {
 		switch {
 		case v.read || strings.HasPrefix(v.name, ignoredPrefix):
 		case i < params:
-			if v.param && !u.args && a.enabled.has(UnusedParameter) && !a.overridesAncestor() {
+			if v.param && !u.args && a.enabled.has(UnusedParameter) && !a.overridesAncestor() && !a.contracted() {
 				a.report(named(UnusedParameter, v.written, v.name))
 			}
 		case v.write && v.name != thisVariable && !superglobals[v.name]:
@@ -143,6 +143,15 @@ func (a *Analyzer) unused(body ast.Block) {
 
 func (a *Analyzer) inClosure() bool {
 	return a.fn.subject.class == token.TextNone && a.fn.subject.name == token.TextFunction
+}
+
+func (a *Analyzer) contracted() bool {
+	for _, e := range a.hooks.contracts {
+		if e.Contracted(a.caller()) {
+			return true
+		}
+	}
+	return false
 }
 
 func (a *Analyzer) overridesAncestor() bool {
