@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/stubbedev/php-parser-go/ast"
-	"github.com/stubbedev/php-parser-go/token"
+	"github.com/stubbedev/php-parser-go/names"
 	"github.com/stubbedev/php-parser-go/types"
 )
 
@@ -15,7 +15,7 @@ func (s *scanner) native(t ast.Type) types.ID {
 	if t.IsNil() {
 		return 0
 	}
-	out, ok := s.nativeType(t)
+	out, ok := NativeType(s.arena, t, s.source())
 	if !ok {
 		s.issue(t.Span(), fmt.Sprintf(errNativeType, t.Span().Text(s.src)))
 		return 0
@@ -23,28 +23,33 @@ func (s *scanner) native(t ast.Type) types.ID {
 	return out.ID()
 }
 
-func (s *scanner) nativeType(t ast.Type) (types.Type, bool) {
-	a := s.arena
+type Source struct {
+	Text  string
+	Names *names.Table
+	In    Enclosing
+}
+
+func NativeType(a *types.Arena, t ast.Type, src Source) (types.Type, bool) {
 	switch t.Kind() {
 	case ast.KindNamedType:
-		return s.namedType(ast.Narrow[ast.NamedType](t).Name())
+		return namedType(a, ast.Narrow[ast.NamedType](t).Name(), src)
 	case ast.KindNullableType:
-		inner, ok := s.nativeType(ast.Narrow[ast.NullableType](t).Inner())
+		inner, ok := NativeType(a, ast.Narrow[ast.NullableType](t).Inner(), src)
 		return a.Union(inner, a.Null()), ok
 	case ast.KindUnionType:
-		parts, ok := s.nativeTypes(ast.Narrow[ast.UnionType](t).Types())
+		parts, ok := nativeTypes(a, ast.Narrow[ast.UnionType](t).Types(), src)
 		return a.Union(parts...), ok
 	case ast.KindIntersectionType:
-		parts, ok := s.nativeTypes(ast.Narrow[ast.IntersectionType](t).Types())
+		parts, ok := nativeTypes(a, ast.Narrow[ast.IntersectionType](t).Types(), src)
 		return a.Intersection(parts...), ok
 	}
 	return types.Type{}, false
 }
 
-func (s *scanner) nativeTypes(ts ast.Nodes[ast.Type]) ([]types.Type, bool) {
+func nativeTypes(a *types.Arena, ts ast.Nodes[ast.Type], src Source) ([]types.Type, bool) {
 	parts := make([]types.Type, 0, ts.Len())
 	for _, part := range ts.All() {
-		t, ok := s.nativeType(part)
+		t, ok := NativeType(a, part, src)
 		if !ok {
 			return nil, false
 		}
@@ -53,18 +58,12 @@ func (s *scanner) nativeTypes(ts ast.Nodes[ast.Type]) ([]types.Type, bool) {
 	return parts, true
 }
 
-func (s *scanner) namedType(name ast.Name) (types.Type, bool) {
-	if r, ok := s.names.Lookup(name.ID()); ok {
-		return s.arena.Class(r.Name), true
+func namedType(a *types.Arena, name ast.Name, src Source) (types.Type, bool) {
+	if r, ok := src.Names.Lookup(name.ID()); ok {
+		return a.Class(r.Name), true
 	}
-	lower := strings.ToLower(name.Span().Text(s.src))
-	switch lower {
-	case token.TextSelf:
-		return s.arena.Named(s.scope.self, types.Exact), s.scope.self != token.TextNone
-	case token.TextStatic:
-		return s.arena.Named(s.scope.self, types.Static), s.scope.self != token.TextNone
-	case token.TextParent:
-		return s.arena.Named(s.scope.parent, types.Exact), s.scope.parent != token.TextNone
+	if ref, ok := classNamed(name, src); ok {
+		return a.Named(ref.Name, ref.Late), true
 	}
-	return s.arena.Keyword(lower)
+	return a.Keyword(strings.ToLower(name.Span().Text(src.Text)))
 }
