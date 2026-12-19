@@ -31,7 +31,8 @@ go get github.com/stubbedev/php-parser-go
 | `composer` | `composer.Load` reads a project's effective Composer autoload configuration and finds the file for a class as Composer does |
 | `project` | `project.Index` maps every class, function and constant of a project to the files that declare it |
 | `builtins` | Stubs for the functions, classes and constants each PHP version provides, generated from Reflection |
-| `hostfs` | Reads absolute host paths, Windows drives and shares included, through an `fs.FS` |
+| `laravel` | `laravel.Discover` reads the facade aliases a Laravel app registers when it boots |
+| `hostfs` | Reads absolute host paths, Windows drives and shares included, through an `fs.FS`, and compares them as the host does |
 
 Positions are byte offsets into the source (`ast.Span{Start, End}`), so
 `n.Span().Text(src)` returns the text of any node. `ast.NewLines(src)` maps offsets to
@@ -95,7 +96,9 @@ names: classes, interfaces, traits and enums with their parents, interfaces,
 traits and members; methods, properties (promoted constructor parameters
 included), class constants and enum cases with visibility, `private(set)`,
 modifiers, types and parameters; functions; and constants from `const` and
-`define('NAME', ...)`; class names made by `class_alias()`; and each
+`define('NAME', ...)`; class names made by `class_alias()`, also when
+`class_alias()` or `define()` runs in a `foreach` over a constant array;
+and each
 `require` and `include` with its path when the path is a constant
 expression: relative to the including file (`__DIR__ . '/x.php'`,
 `dirname(__FILE__) . '/x.php'`, or `$root . '/x.php'` after
@@ -126,7 +129,8 @@ class. `ConstantValue` gives the string a constant holds once the files
 it depends on are known. `Includes` and `IncludedBy` follow `require` and
 `include` between files the way PHP resolves them: constants from other
 files are filled in, `./` and `../` start from the working directory,
-which is the dir of the entry scripts that reach the file, and other
+which is the dir of the entry scripts that reach the file or else the
+project root, where CLI scripts such as `bin/console` are run, and other
 relative paths try Composer's include paths, the working directory and
 then the including file's dir. `Set` and `Remove` keep the index current
 as files change.
@@ -134,6 +138,8 @@ as files change.
 Paths are absolute native paths (`/srv/app` or `C:\app`), and files are
 read through an `fs.FS` that names them as `hostfs.Name` does;
 `hostfs.OS()` is the host's own, on Linux, macOS and Windows alike.
+On Windows and macOS, whose file systems ignore case, paths that differ
+only in case name the same file, as `hostfs.Same` and `hostfs.Key` say.
 `composer.Load(host, dir)` finds the manifest and vendor dir as Composer
 does: `COMPOSER` and `COMPOSER_VENDOR_DIR`, then the project's `config`,
 then the global `config.json` in Composer's home (`COMPOSER_HOME`, else
@@ -174,10 +180,29 @@ if decl, ok := index.Class(`Illuminate\Support\Str`); ok {
 vendor dirs and files the autoload maps name, wherever they are; a
 project without Composer leaves `Autoload` nil and gets every `.php`
 file. The 6202 files of the corpus index in about 110 ms on 8 cores.
-Names that only exist once code has run, such as Laravel's facade
-aliases that `class_alias()` makes in a loop over a config array, are
-not in any declaration; index a stub file that declares them, such as
-the `_ide_helper.php` that barryvdh/laravel-ide-helper writes.
+Laravel's facade aliases (`Route`, `DB`, ...) are registered at run time
+by `AliasLoader`, so no file declares them. `laravel.Discover(fsys,
+autoload)` reads them as Laravel would: the `aliases` of the app's
+`config/app.php`, else of the framework's own, including
+`Facade::defaultAliases()->merge([...])->toArray()`, followed by the
+aliases packages declare for discovery in `vendor/composer/installed.json`,
+less those `dont-discover` names. `Aliases.Source()` declares them in
+PHP, to index under `laravel.Path`:
+
+```go
+aliases, err := laravel.Discover(fsys, autoload)
+if err != nil {
+	return err
+}
+table, err := symbols.Parse(aliases.Source(), token.PHP84)
+if err != nil {
+	return err
+}
+index.Set(laravel.Path, table)
+```
+
+Other names that only exist once code has run are not in any
+declaration; index a stub file that declares them.
 
 `builtins.Table(version)` holds the functions, classes, interfaces, enums
 and constants of one PHP version, from stubs that `go generate
