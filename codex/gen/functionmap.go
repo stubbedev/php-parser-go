@@ -7,6 +7,7 @@ import (
 
 	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/consteval"
+	"github.com/stubbedev/php-parser-go/internal/genfile"
 	"github.com/stubbedev/php-parser-go/names"
 	"github.com/stubbedev/php-parser-go/parser"
 	"github.com/stubbedev/php-parser-go/token"
@@ -23,7 +24,6 @@ const (
 	readWritePrefix     = "rw_"
 	readOnlyPrefix      = "r_"
 	optionalSuffix      = "="
-	errMissingFile      = "%s %s has no %s"
 	errMapValue         = "%s does not return a constant array"
 	errMapEntry         = "%s: entry %q is not a signature"
 	errMapSignature     = "%s: entry %q: %w"
@@ -49,7 +49,7 @@ type mapEntry struct {
 
 type functionMap map[string]mapEntry
 
-func readFunctionMap(files archive) (functionMap, error) {
+func readFunctionMap(files genfile.Files) (functionMap, error) {
 	base, err := evalFile(files, functionMapBase)
 	if err != nil {
 		return nil, err
@@ -87,10 +87,10 @@ func readFunctionMap(files archive) (functionMap, error) {
 	return m, nil
 }
 
-func evalFile(files archive, name string) (consteval.Value, error) {
+func evalFile(files genfile.Files, name string) (consteval.Value, error) {
 	src, ok := files[name]
 	if !ok {
-		return consteval.Value{}, fmt.Errorf(errMissingFile, phpstan.repo, phpstan.version, name)
+		return consteval.Value{}, phpstan.Missing(name)
 	}
 	var value consteval.Value
 	var found bool

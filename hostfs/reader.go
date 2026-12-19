@@ -16,6 +16,8 @@ type Reader struct {
 
 func NewReader(fsys fs.FS) *Reader { return &Reader{fsys: fsys} }
 
+func (r *Reader) Clone() *Reader { return NewReader(r.fsys) }
+
 func (r *Reader) Read(abs string) ([]byte, error) {
 	if _, ok := r.fsys.(host); ok {
 		return r.readHost(abs)

@@ -10,6 +10,7 @@ import (
 	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/builtins"
 	"github.com/stubbedev/php-parser-go/consteval"
+	"github.com/stubbedev/php-parser-go/internal/genfile"
 	"github.com/stubbedev/php-parser-go/names"
 	"github.com/stubbedev/php-parser-go/parser"
 	"github.com/stubbedev/php-parser-go/symbols"
@@ -42,10 +43,10 @@ const (
 )
 
 func keepPHPStan(rel string) bool {
-	return rel == licenseFile || strings.HasPrefix(rel, functionMapPrefix) || strings.HasPrefix(rel, phpstanStubsDir)
+	return rel == genfile.LicenseFile || strings.HasPrefix(rel, functionMapPrefix) || strings.HasPrefix(rel, phpstanStubsDir)
 }
 
-func keepStorm(rel string) bool { return rel == licenseFile || path.Ext(rel) == phpExtension }
+func keepStorm(rel string) bool { return rel == genfile.LicenseFile || path.Ext(rel) == phpExtension }
 
 func groupName(dir string) string { return strings.ToLower(strings.ReplaceAll(dir, space, groupSpace)) }
 
@@ -63,7 +64,7 @@ func lookupGroup(m map[string]string, key string) string {
 	return otherGroup
 }
 
-func readGroups(files archive) (groups, error) {
+func readGroups(files genfile.Files) (groups, error) {
 	src := string(files[stormMapFile])
 	maps := map[string]map[string]string{stormClasses: {}, stormFunctions: {}}
 	var bad error
@@ -99,7 +100,7 @@ func readGroups(files archive) (groups, error) {
 	}
 	for name, m := range maps {
 		if len(m) == 0 {
-			return groups{}, fmt.Errorf(errStormMap, storm.repo, storm.version, stormMapFile, name)
+			return groups{}, fmt.Errorf(errStormMap, storm.Repo, storm.Version, stormMapFile, name)
 		}
 	}
 	return groups{classes: maps[stormClasses], functions: maps[stormFunctions]}, nil
@@ -143,13 +144,13 @@ func builtinPresence() (presence, error) {
 	return p, nil
 }
 
-func readPHPStanStubs(files archive) ([]*decl, error) {
+func readPHPStanStubs(files genfile.Files) ([]*decl, error) {
 	var out []*decl
 	for name := range strings.SplitSeq(phpstanStubs, listSeparator) {
 		file := phpstanStubsDir + name + stubExtension
 		src, ok := files[file]
 		if !ok {
-			return nil, fmt.Errorf(errMissingFile, phpstan.repo, phpstan.version, file)
+			return nil, phpstan.Missing(file)
 		}
 		decls, err := readStubs(file, string(src))
 		if err != nil {
@@ -160,7 +161,7 @@ func readPHPStanStubs(files archive) ([]*decl, error) {
 	return out, nil
 }
 
-func readExtensions(files archive) ([]*decl, error) {
+func readExtensions(files genfile.Files) ([]*decl, error) {
 	present, err := builtinPresence()
 	if err != nil {
 		return nil, err
