@@ -2,7 +2,6 @@ package types
 
 import (
 	"bytes"
-	"hash/maphash"
 	"slices"
 
 	"github.com/stubbedev/php-parser-go/internal/intern"
@@ -64,26 +63,27 @@ type Arena struct {
 	lists   []ID
 	text    []byte
 	texts   intern.Set
-	seed    maphash.Seed
 	seen    map[uint64]ID
+	chain   []ID
 	scratch []ID
 	norm    *Checker
 	parts   []Type
 }
 
 func NewArena() *Arena {
-	return &Arena{nodes: []node{{}}, texts: intern.New(), seed: maphash.MakeSeed(), seen: map[uint64]ID{}}
+	return &Arena{nodes: []node{{}}, texts: intern.New(), seen: map[uint64]ID{}, chain: []ID{0}}
 }
 
 func (a *Arena) Reset() {
 	a.nodes, a.lists, a.text = a.nodes[:1], a.lists[:0], a.text[:0]
 	a.texts.Reset()
 	clear(a.seen)
+	a.chain = a.chain[:1]
 }
 
 func (a *Arena) Freeze() {
 	a.nodes, a.lists, a.text = slices.Clip(a.nodes), slices.Clip(a.lists), slices.Clip(a.text)
-	a.texts, a.seen, a.scratch, a.norm, a.parts = intern.Set{}, nil, nil, nil, nil
+	a.texts, a.seen, a.chain, a.scratch, a.norm, a.parts = intern.Set{}, nil, nil, nil, nil, nil
 }
 
 func (a *Arena) Len() int { return len(a.nodes) - 1 }
@@ -100,16 +100,33 @@ func (a *Arena) intern(s string) (uint32, uint32) {
 
 func (a *Arena) list(n node) []ID { return a.lists[n.c : n.c+n.d] }
 
+const (
+	hashMultiplier = 0x9E3779B97F4A7C15
+	hashShift      = 29
+	halfWord       = 32
+	auxShift       = 8
+	flagsShift     = 16
+)
+
+func mix(h, v uint64) uint64 {
+	h = (h ^ v) * hashMultiplier
+	return h ^ h>>hashShift
+}
+
 func (a *Arena) hash(n node) uint64 {
-	var h maphash.Hash
-	h.SetSeed(a.seed)
-	key := n
-	if layouts[n.kind].has(listCD) {
-		key.c = 0
-		_, _ = h.Write(packed.Bytes(a.list(n)))
+	c, listed := n.c, layouts[n.kind].has(listCD)
+	if listed {
+		c = 0
 	}
-	_, _ = h.Write(packed.Of(&key))
-	return h.Sum64()
+	h := mix(0, uint64(n.kind)|uint64(n.aux)<<auxShift|uint64(n.flags)<<flagsShift|uint64(n.a)<<halfWord)
+	h = mix(h, uint64(n.b)|uint64(c)<<halfWord)
+	h = mix(h, uint64(n.d)|uint64(n.e)<<halfWord)
+	if listed {
+		for _, id := range a.list(n) {
+			h = mix(h, uint64(id))
+		}
+	}
+	return h
 }
 
 func (a *Arena) same(x, y node) bool {
@@ -121,9 +138,38 @@ func (a *Arena) same(x, y node) bool {
 	return x == y && bytes.Equal(packed.Bytes(a.lists[xc:xc+x.d]), packed.Bytes(a.lists[yc:yc+y.d]))
 }
 
+func (a *Arena) templated(n node) bool {
+	if n.kind == KindTemplate {
+		return true
+	}
+	f := layouts[n.kind]
+	switch {
+	case f.has(typeA) && a.nodes[n.a].flags&flagTemplate != 0,
+		f.has(typeB) && a.nodes[n.b].flags&flagTemplate != 0,
+		f.has(typeE) && a.nodes[n.e].flags&flagTemplate != 0:
+		return true
+	case !f.has(listCD):
+		return false
+	}
+	for _, id := range a.list(n) {
+		if a.nodes[id].flags&flagTemplate != 0 {
+			return true
+		}
+	}
+	return false
+}
+
 func (a *Arena) add(n node) Type {
+	n.flags &^= flagTemplate
+	if a.templated(n) {
+		n.flags |= flagTemplate
+	}
 	h := a.hash(n)
-	if id, ok := a.seen[h]; ok && a.same(a.nodes[id], n) {
+	head := a.seen[h]
+	for id := head; id != 0; id = a.chain[id] {
+		if !a.same(a.nodes[id], n) {
+			continue
+		}
 		if layouts[n.kind].has(listCD) && n.c+n.d == uint32(len(a.lists)) {
 			a.lists = a.lists[:n.c]
 		}
@@ -131,9 +177,8 @@ func (a *Arena) add(n node) Type {
 	}
 	id := ID(len(a.nodes))
 	a.nodes = append(a.nodes, n)
-	if _, ok := a.seen[h]; !ok {
-		a.seen[h] = id
-	}
+	a.chain = append(a.chain, head)
+	a.seen[h] = id
 	return a.Type(id)
 }
 

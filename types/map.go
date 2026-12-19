@@ -13,14 +13,18 @@ func (a *Arena) Map(t Type, replace Mapping) Type {
 	}
 	if t.IsUnion() {
 		mark := len(a.parts)
-		for at := range t.NumAtoms() {
-			atom := t.Atom(at)
+		defer a.drop(mark)
+		changed := t.a != a
+		for at := range t.Len() {
+			atom := t.At(at)
 			sub := a.Map(atom, replace)
+			changed = changed || sub.a != atom.a || sub.id != atom.id
 			a.parts = append(a.parts, sub)
 		}
-		out := a.Union(a.parts[mark:]...)
-		a.parts = a.parts[:mark]
-		return out
+		if !changed {
+			return t
+		}
+		return a.Union(a.parts[mark:]...)
 	}
 	src := *t.n()
 	n := src
@@ -51,7 +55,7 @@ func (a *Arena) Map(t Type, replace Mapping) Type {
 		changed = changed || sub.a != child.a || sub.id != child.id
 		a.parts = append(a.parts, sub)
 	}
-	defer func() { a.parts = a.parts[:mark] }()
+	defer a.drop(mark)
 	if !changed {
 		return t
 	}
@@ -63,6 +67,8 @@ func (a *Arena) Map(t Type, replace Mapping) Type {
 	}
 	return a.withList(n, a.parts[mark:])
 }
+
+func (a *Arena) drop(mark int) { a.parts = a.parts[:mark] }
 
 func (a *Arena) rebuilt(from Type, n node) Type {
 	f := layouts[n.kind]

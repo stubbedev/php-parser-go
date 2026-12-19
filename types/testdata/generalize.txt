@@ -1,0 +1,15 @@
+# A type, then the type with its literals widened to their base types.
+1 int
+1.5 float
+'a' string
+true bool
+1|'a'|true int|string|bool
+"array{a: 1, b: 'x'}" "non-empty-array<string, int|string>"
+"list{1, 2}" non-empty-list<int>
+"array{a?: 1}" "array<string, int>"
+array{} list<never>
+list<1|2> list<int>
+Box<1> Box<int>
+"array{a: array{b: 1}}" "non-empty-array<string, non-empty-array<string, int>>"
+int int
+Foo::class Foo::class

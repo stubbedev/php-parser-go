@@ -29,8 +29,24 @@ func (a *Arena) normalizer() *Checker {
 }
 
 func (a *Arena) Union(ts ...Type) Type {
+	for len(ts) > 0 && ts[0].IsNil() {
+		ts = ts[1:]
+	}
+	if len(ts) == 0 {
+		return Type{}
+	}
+	first := a.Import(ts[0])
+	if !slices.ContainsFunc(ts[1:], func(t Type) bool { return !t.IsNil() && (t.a != a || t.id != first.id) }) {
+		return first
+	}
 	mark := len(a.scratch)
-	for _, t := range ts {
+	defer a.truncate(mark)
+	if first.IsUnion() {
+		a.scratch = append(a.scratch, first.ids()...)
+	} else {
+		a.scratch = append(a.scratch, first.id)
+	}
+	for _, t := range ts[1:] {
 		for at := range t.NumAtoms() {
 			atom := t.Atom(at)
 			a.insert(mark, a.Import(atom))
@@ -38,28 +54,134 @@ func (a *Arena) Union(ts ...Type) Type {
 	}
 	a.capLiterals(mark)
 	atoms := a.scratch[mark:]
-	defer func() { a.scratch = a.scratch[:mark] }()
-	switch len(atoms) {
-	case 0:
-		return Type{}
-	case 1:
+	if len(atoms) == 1 {
 		return a.Type(atoms[0])
 	}
 	slices.SortFunc(atoms, func(x, y ID) int { return Compare(a.Type(x), a.Type(y)) })
 	return a.withIDs(node{kind: KindUnion}, atoms)
 }
 
+func (a *Arena) truncate(mark int) { a.scratch = a.scratch[:mark] }
+
+var (
+	openKinds   = kinds(KindMixed, KindIntersection, KindConditional)
+	opaqueKinds = unresolved | kinds(KindNever)
+	equalOnly   = kinds(KindIntLit, KindFloatLit, KindStringLit, KindTrue, KindFalse, KindNull, KindVoid)
+	holds       = [numKinds]kindSet{
+		KindBool:        boolKinds,
+		KindInt:         intKinds,
+		KindFloat:       floatKinds,
+		KindString:      stringKinds,
+		KindStringLit:   kinds(KindClassStringLit),
+		KindClassString: kinds(KindClassStringLit),
+		KindScalar:      scalarKinds,
+		KindNumeric:     numericKinds | kinds(KindString, KindStringLit),
+		KindArrayKey:    arrayKeyKinds,
+		KindObject:      objectKinds | kinds(KindCallable),
+		KindObjectShape: kinds(KindNamed),
+		KindNamed:       kinds(KindEnumCase, KindCallable),
+		KindArray:       arrayKinds,
+		KindList:        kinds(KindShape),
+		KindShape:       kinds(KindArray, KindList),
+		KindIterable:    arrayKinds | kinds(KindNamed),
+		KindCallable:    kinds(KindNamed, KindString),
+	}
+	splits = [numKinds]kindSet{
+		KindBool:     kinds(KindTrue, KindFalse),
+		KindArrayKey: kinds(KindInt, KindString),
+		KindScalar:   boolKinds | kinds(KindInt, KindFloat, KindString),
+		KindNumeric:  kinds(KindInt, KindFloat, KindString),
+	}
+	merges = [numKinds]kindSet{
+		KindTrue:        kinds(KindFalse),
+		KindFalse:       kinds(KindTrue),
+		KindInt:         intKinds,
+		KindIntLit:      kinds(KindInt),
+		KindMixed:       kinds(KindNull),
+		KindNull:        kinds(KindMixed),
+		KindArray:       arrayKinds,
+		KindList:        arrayKinds,
+		KindShape:       arrayKinds,
+		KindNamed:       kinds(KindNamed),
+		KindClassString: kinds(KindClassString),
+		KindIterable:    kinds(KindIterable),
+	}
+)
+
+func mayContain(y, x Kind) bool {
+	switch {
+	case openKinds.has(y), opaqueKinds.has(x):
+		return true
+	case y == x:
+		return !equalOnly.has(x)
+	}
+	return holds[y]&(1<<x|splits[x]) != 0
+}
+
+func canonical() kindSet {
+	var s kindSet
+	for k := range numKinds {
+		if layouts[k]&(typeA|typeB|typeE|listCD) == 0 && k != KindFloatLit {
+			s |= 1 << k
+		}
+	}
+	return s
+}
+
+var canonicalKinds = canonical()
+
+type relation struct{ within, over kindSet }
+
+var relations = relate()
+
+func relate() [numKinds]relation {
+	var r [numKinds]relation
+	for x := range numKinds {
+		for y := range numKinds {
+			if mayContain(y, x) {
+				r[x].within |= 1 << y
+			}
+			if mayContain(x, y) {
+				r[x].over |= 1 << y
+			}
+		}
+	}
+	return r
+}
+
+func (a *Arena) contains(y, x ID) bool {
+	return a.normalizer().Contains(a.Type(y), a.Type(x))
+}
+
 func (a *Arena) insert(mark int, x Type) {
-	norm := a.normalizer()
+	nodes := a.nodes
+	xk := nodes[x.id].kind
 	generic := HasTemplate(x)
+	var rel relation
+	if !generic {
+		rel = relations[xk]
+	}
+	var same kindSet
+	if !canonicalKinds.has(xk) {
+		same = 1 << xk
+	}
 	for _, id := range a.scratch[mark:] {
-		if y := a.Type(id); Equal(y, x) || !generic && !HasTemplate(y) && norm.Contains(y, x) {
+		if id == x.id {
+			return
+		}
+		ny := &nodes[id]
+		k := ny.kind
+		if (rel.within|same)&(1<<k) == 0 {
+			continue
+		}
+		if k == xk && same != 0 && Compare(a.Type(id), x) == 0 || rel.within.has(k) && ny.flags&flagTemplate == 0 && a.contains(id, x.id) {
 			return
 		}
 	}
 	kept := a.scratch[:mark]
 	for _, id := range a.scratch[mark:] {
-		if y := a.Type(id); generic || HasTemplate(y) || !norm.Contains(x, y) {
+		ny := &nodes[id]
+		if !rel.over.has(ny.kind) || ny.flags&flagTemplate != 0 || !a.contains(x.id, id) {
 			kept = append(kept, id)
 		}
 	}
@@ -69,7 +191,8 @@ func (a *Arena) insert(mark int, x Type) {
 		return
 	}
 	for i := mark; i < len(a.scratch); i++ {
-		if HasTemplate(a.Type(a.scratch[i])) {
+		ny := &a.nodes[a.scratch[i]]
+		if !merges[ny.kind].has(xk) || ny.flags&flagTemplate != 0 {
 			continue
 		}
 		merged, ok := a.merge(a.Type(a.scratch[i]), x)
@@ -83,30 +206,7 @@ func (a *Arena) insert(mark int, x Type) {
 	a.scratch = append(a.scratch, x.id)
 }
 
-func HasTemplate(t Type) bool {
-	if t.IsNil() {
-		return false
-	}
-	n := t.n()
-	if n.kind == KindTemplate {
-		return true
-	}
-	f := layouts[n.kind]
-	for _, field := range [...]struct {
-		has fields
-		id  uint32
-	}{{typeA, n.a}, {typeB, n.b}} {
-		if f.has(field.has) && HasTemplate(t.child(field.id)) {
-			return true
-		}
-	}
-	for i := range t.Len() {
-		if HasTemplate(t.At(i)) {
-			return true
-		}
-	}
-	return false
-}
+func HasTemplate(t Type) bool { return t.has(flagTemplate) }
 
 func (a *Arena) merge(y, x Type) (Type, bool) {
 	ky, kx := y.Kind(), x.Kind()
@@ -151,11 +251,12 @@ func (a *Arena) mergeNamed(y, x Type) (Type, bool) {
 	if !strings.EqualFold(y.Class(), x.Class()) || y.Late() != x.Late() || y.Len() != x.Len() || y.Len() == 0 {
 		return Type{}, false
 	}
-	args := make([]Type, y.Len())
-	for i := range args {
-		args[i] = a.Union(y.At(i), x.At(i))
+	mark := len(a.parts)
+	defer a.drop(mark)
+	for i := range y.Len() {
+		a.parts = append(a.parts, a.Union(y.At(i), x.At(i)))
 	}
-	return a.Named(y.Class(), y.Late(), args...), true
+	return a.Named(y.Class(), y.Late(), a.parts[mark:]...), true
 }
 
 func size(nonEmpty bool) Size {
@@ -217,30 +318,11 @@ func (a *Arena) mergeArrays(y, x Type) Type {
 }
 
 func (a *Arena) mergeShapes(y, x Type) Type {
-	items := make([]Type, 0, y.Len()+x.Len())
-	add := func(from, other Type) {
-		for at := range from.Len() {
-			item := from.At(at)
-			if slices.ContainsFunc(items, func(t Type) bool { return Equal(t.Key(), item.Key()) }) {
-				continue
-			}
-			match, ok := findItem(other, item.Key())
-			value, optional := item.Value(), item.Optional()
-			switch {
-			case ok:
-				value, optional = a.Union(value, match.Value()), optional || match.Optional()
-			case other.Unsealed():
-				_, rest := a.restParams(other)
-				value, optional = a.Union(value, rest), true
-			default:
-				optional = true
-			}
-			items = append(items, a.ShapeItem(item.Key(), value, optional))
-		}
-	}
-	add(y, x)
-	add(x, y)
-	spec := ShapeSpec{Items: items, List: y.IsList() && x.IsList(), Unsealed: y.Unsealed() || x.Unsealed()}
+	mark := len(a.parts)
+	defer a.drop(mark)
+	a.mergeItems(mark, y, x)
+	a.mergeItems(mark, x, y)
+	spec := ShapeSpec{Items: a.parts[mark:], List: y.IsList() && x.IsList(), Unsealed: y.Unsealed() || x.Unsealed()}
 	if spec.Unsealed && !restless(y) && !restless(x) {
 		_, vy := a.restParams(y)
 		_, vx := a.restParams(x)
@@ -252,6 +334,27 @@ func (a *Arena) mergeShapes(y, x Type) Type {
 		}
 	}
 	return a.Shape(spec)
+}
+
+func (a *Arena) mergeItems(mark int, from, other Type) {
+	for at := range from.Len() {
+		item := from.At(at)
+		if slices.ContainsFunc(a.parts[mark:], func(t Type) bool { return Equal(t.Key(), item.Key()) }) {
+			continue
+		}
+		match, ok := findItem(other, item.Key())
+		value, optional := item.Value(), item.Optional()
+		switch {
+		case ok:
+			value, optional = a.Union(value, match.Value()), optional || match.Optional()
+		case other.Unsealed():
+			_, rest := a.restParams(other)
+			value, optional = a.Union(value, rest), true
+		default:
+			optional = true
+		}
+		a.parts = append(a.parts, a.ShapeItem(item.Key(), value, optional))
+	}
 }
 
 func restless(shape Type) bool { return shape.Unsealed() && shape.Value().IsNil() }

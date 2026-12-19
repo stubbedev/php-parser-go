@@ -1,0 +1,4 @@
+# An enum, then one of its cases.
+Suit Hearts
+Suit Spades
+Suit Clubs

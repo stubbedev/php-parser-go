@@ -1,0 +1,20 @@
+# A type, then the type with its operators over known types worked out.
+"key-of<array{a: int, b: string}>" 'a'|'b'
+"value-of<array{a: int, b: string}>" int|string
+key-of<list<string>> "int<0, max>"
+"value-of<array<string, Foo>>" Foo
+key-of<array{}> never
+key-of<T> key-of<T>
+value-of<Suit> value-of<Suit>
+"int-mask<1, 2, 4>" 0|1|2|3|4|5|6|7
+"int-mask<1, 4>" 0|1|4|5
+int-mask-of<1|2> 0|1|2|3
+int-mask<Foo::BAR> int-mask<Foo::BAR>
+"int-mask<1, 2, 4, 8, 16, 32, 64>" "int<0, 127>"
+"list<key-of<array{a: int}>>" list<'a'>
+"array{a: int, b: string}['a']" int
+list<string>[0] string
+"array<string, Foo>['x']" Foo
+"array{a: int}['b']" "array{a: int}['b']"
+"array{a: int, ...<string, bool>}['b']" bool
+"key-of<value-of<array{x: array{a: int}}>>" 'a'

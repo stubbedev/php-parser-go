@@ -44,7 +44,6 @@ var errNoType = errors.New(errEmptyType)
 type docReader struct {
 	a     *Arena
 	scope Scope
-	lower []byte
 }
 
 func (a *Arena) FromDoc(t phpdoc.Type, scope Scope) (Type, error) {
@@ -57,11 +56,17 @@ func (a *Arena) FromDoc(t phpdoc.Type, scope Scope) (Type, error) {
 }
 
 func (r *docReader) word(text string) string {
-	r.lower = r.lower[:0]
 	for i := range len(text) {
-		r.lower = append(r.lower, token.LowerASCII(text[i]))
+		if token.LowerASCII(text[i]) == text[i] {
+			continue
+		}
+		lower := []byte(text)
+		for j := i; j < len(lower); j++ {
+			lower[j] = token.LowerASCII(lower[j])
+		}
+		return string(lower)
 	}
-	return string(r.lower)
+	return text
 }
 
 func (r *docReader) read(t phpdoc.Type) (Type, error) {
@@ -87,13 +92,15 @@ func (r *docReader) read(t phpdoc.Type) (Type, error) {
 		}
 		return a.Union(inner, a.Null()), nil
 	case phpdoc.KindUnion:
-		parts, err := r.all(t.Elems())
+		defer a.drop(len(a.parts))
+		parts, err := r.all(t)
 		if err != nil {
 			return Type{}, err
 		}
 		return a.Union(parts...), nil
 	case phpdoc.KindIntersection:
-		parts, err := r.all(t.Elems())
+		defer a.drop(len(a.parts))
+		parts, err := r.all(t)
 		if err != nil {
 			return Type{}, err
 		}
@@ -105,11 +112,15 @@ func (r *docReader) read(t phpdoc.Type) (Type, error) {
 		}
 		return a.Array(a.ArrayKey(), inner, MaybeEmpty), nil
 	case phpdoc.KindOffset:
-		parts, err := r.all(func(yield func(phpdoc.Type) bool) { _ = yield(t.Inner()) && yield(t.Key()) })
+		inner, err := r.read(t.Inner())
 		if err != nil {
 			return Type{}, err
 		}
-		return a.Operator(OffsetOf, parts...), nil
+		key, err := r.read(t.Key())
+		if err != nil {
+			return Type{}, err
+		}
+		return a.Operator(OffsetOf, inner, key), nil
 	case phpdoc.KindGeneric:
 		return r.generic(t)
 	case phpdoc.KindShape:
@@ -128,16 +139,17 @@ func (r *docReader) read(t phpdoc.Type) (Type, error) {
 	return Type{}, fmt.Errorf(errUnknownKeyword, t.Text())
 }
 
-func (r *docReader) all(elems func(func(phpdoc.Type) bool)) ([]Type, error) {
-	var out []Type
-	for e := range elems {
+func (r *docReader) all(t phpdoc.Type) ([]Type, error) {
+	a := r.a
+	mark := len(a.parts)
+	for e := range t.Elems() {
 		t, err := r.read(e)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, t)
+		a.parts = append(a.parts, t)
 	}
-	return out, nil
+	return a.parts[mark:], nil
 }
 
 func (r *docReader) self(text string, late Late) (Type, error) {
@@ -212,8 +224,9 @@ type generic struct {
 
 func (r *docReader) generic(t phpdoc.Type) (Type, error) {
 	base := t.Base()
+	defer r.a.drop(len(r.a.parts))
 	if base.Kind() == phpdoc.KindName {
-		args, err := r.all(t.Elems())
+		args, err := r.all(t)
 		if err != nil {
 			return Type{}, err
 		}
@@ -234,7 +247,7 @@ func (r *docReader) generic(t phpdoc.Type) (Type, error) {
 	if !ok {
 		return Type{}, fmt.Errorf(errGenericBase, base.Text())
 	}
-	args, err := r.all(t.Elems())
+	args, err := r.all(t)
 	if err != nil {
 		return Type{}, err
 	}
@@ -249,7 +262,8 @@ func (r *docReader) genericClass(t, base phpdoc.Type) (Type, error) {
 	if err != nil {
 		return Type{}, err
 	}
-	args, err := r.all(t.Elems())
+	defer r.a.drop(len(r.a.parts))
+	args, err := r.all(t)
 	if err != nil {
 		return Type{}, err
 	}
@@ -303,6 +317,8 @@ func (r *docReader) shape(t phpdoc.Type) (Type, error) {
 	default:
 		return Type{}, fmt.Errorf(errShapeBase, t.Base().Text())
 	}
+	mark := len(r.a.parts)
+	defer r.a.drop(mark)
 	next := int64(0)
 	for e := range t.Elems() {
 		if e.Kind() == phpdoc.KindShapeRest {
@@ -322,8 +338,9 @@ func (r *docReader) shape(t phpdoc.Type) (Type, error) {
 		if err != nil {
 			return Type{}, err
 		}
-		spec.Items = append(spec.Items, r.a.ShapeItem(key, value, e.Optional()))
+		r.a.parts = append(r.a.parts, r.a.ShapeItem(key, value, e.Optional()))
 	}
+	spec.Items = r.a.parts[mark:]
 	if word == token.TextObject {
 		return r.a.ObjectShape(spec.Items, spec.Unsealed), nil
 	}
@@ -350,7 +367,8 @@ func (r *docReader) shapeKey(key phpdoc.Type, next int64) (Type, error) {
 }
 
 func (r *docReader) rest(e phpdoc.Type, spec *ShapeSpec) error {
-	args, err := r.all(e.Elems())
+	defer r.a.drop(len(r.a.parts))
+	args, err := r.all(e)
 	if err != nil {
 		return err
 	}
@@ -378,13 +396,16 @@ func (r *docReader) callable(t phpdoc.Type) (Type, error) {
 		return Type{}, fmt.Errorf(errCallableBase, base)
 	}
 	spec.Signature = true
+	mark := len(r.a.parts)
+	defer r.a.drop(mark)
 	for p := range t.Elems() {
 		param, err := r.param(p)
 		if err != nil {
 			return Type{}, err
 		}
-		spec.Params = append(spec.Params, param)
+		r.a.parts = append(r.a.parts, param)
 	}
+	spec.Params = r.a.parts[mark:]
 	if ret := t.Return(); !ret.IsNil() {
 		out, err := r.read(ret)
 		if err != nil {
@@ -413,28 +434,29 @@ func (r *docReader) param(p phpdoc.Type) (Type, error) {
 }
 
 func (r *docReader) conditional(t phpdoc.Type) (Type, error) {
-	spec := ConditionalSpec{Negated: t.Negated()}
+	var out [conditionParts]Type
 	subject := t.Subject()
 	if subject.Kind() == phpdoc.KindVariable {
-		spec.Subject = r.a.ParamRef(strings.TrimPrefix(subject.Text(), string(rune(token.CharDollar))))
+		out[conditionSubject] = r.a.ParamRef(strings.TrimPrefix(subject.Text(), string(rune(token.CharDollar))))
 	} else {
 		s, err := r.read(subject)
 		if err != nil {
 			return Type{}, err
 		}
-		spec.Subject = s
+		out[conditionSubject] = s
 	}
-	for _, part := range [...]struct {
-		from phpdoc.Type
-		to   *Type
-	}{{t.Target(), &spec.Target}, {t.Then(), &spec.Then}, {t.Else(), &spec.Else}} {
-		out, err := r.read(part.from)
+	from := [conditionParts]phpdoc.Type{conditionTarget: t.Target(), conditionThen: t.Then(), conditionElse: t.Else()}
+	for i := conditionTarget; i < conditionParts; i++ {
+		part, err := r.read(from[i])
 		if err != nil {
 			return Type{}, err
 		}
-		*part.to = out
+		out[i] = part
 	}
-	return r.a.Conditional(spec), nil
+	return r.a.Conditional(ConditionalSpec{
+		Subject: out[conditionSubject], Target: out[conditionTarget], Then: out[conditionThen], Else: out[conditionElse],
+		Negated: t.Negated(),
+	}), nil
 }
 
 func (r *docReader) constFetch(t phpdoc.Type) (Type, error) {

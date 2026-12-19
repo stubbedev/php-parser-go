@@ -2,21 +2,35 @@ package types
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/stubbedev/php-parser-go/phpdoc"
 	"github.com/stubbedev/php-parser-go/token"
 )
 
 const (
-	unbounded    = 1<<31 - 1
-	templateArgs = 3
+	decimalDigits = "0123456789"
+	unbounded     = 1<<31 - 1
+	templateArgs  = 3
 )
 
 func (a *Arena) ArrayKeyLit(key string) Type {
-	if v, err := strconv.ParseInt(key, decimal, intBits); err == nil && strconv.FormatInt(v, decimal) == key {
+	if v, ok := canonicalInt(key); ok {
 		return a.IntLit(v)
 	}
 	return a.StringLit(key)
+}
+
+func canonicalInt(key string) (int64, bool) {
+	digits := strings.TrimPrefix(key, string(rune(token.CharMinus)))
+	if len(digits) == 0 || strings.TrimLeft(digits, decimalDigits) != token.TextNone {
+		return 0, false
+	}
+	if digits[0] == token.CharDigitZero && (len(digits) > 1 || len(digits) != len(key)) {
+		return 0, false
+	}
+	v, err := strconv.ParseInt(key, decimal, intBits)
+	return v, err == nil
 }
 
 func (a *Arena) Keyword(lower string) (Type, bool) {

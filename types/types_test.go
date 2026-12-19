@@ -18,6 +18,12 @@ const (
 	errorCases      = "errors.txt"
 	containsCases   = "contains.txt"
 	hierarchyFile   = "hierarchy.txt"
+	interfacesFile  = "interfaces.txt"
+	enumCasesFile   = "cases.txt"
+	intersectCases  = "intersect.txt"
+	subtractCases   = "subtract.txt"
+	generalizeCases = "generalize.txt"
+	evaluateCases   = "evaluate.txt"
 	returnStart     = "/** @return "
 	returnEnd       = " */"
 	selfClass       = `App\Model`
@@ -42,6 +48,8 @@ const (
 	errWantAnswer  = "%s: want %q, not yes or no"
 	errContains    = "%s contains %s: got %v, want %v"
 	errSubstituted = "%s with T as %s: got %s, want %s"
+	errIntersect   = "%s and %s: got %s, want %s"
+	errSubtract    = "%s without %s: got %s, want %s"
 	backslash      = string(rune(token.CharBackslash))
 )
 
@@ -127,13 +135,34 @@ func TestImport(t *testing.T) {
 	}
 }
 
-type hierarchy map[string][]string
+type hierarchy struct {
+	parents    map[string][]string
+	interfaces map[string]bool
+	cases      map[string][]string
+}
+
+func loadHierarchy(tb testing.TB) hierarchy {
+	tb.Helper()
+	h := hierarchy{parents: map[string][]string{}, interfaces: map[string]bool{}, cases: map[string][]string{}}
+	for _, c := range casefile.Fixed(tb, hierarchyFile, 2) {
+		key := strings.ToLower(c[0])
+		h.parents[key] = append(h.parents[key], c[1])
+	}
+	for _, name := range casefile.Strings(tb, interfacesFile) {
+		h.interfaces[strings.ToLower(name)] = true
+	}
+	for _, c := range casefile.Fixed(tb, enumCasesFile, 2) {
+		key := strings.ToLower(c[0])
+		h.cases[key] = append(h.cases[key], c[1])
+	}
+	return h
+}
 
 func (h hierarchy) Extends(class, ancestor string) bool {
 	if strings.EqualFold(class, ancestor) {
 		return true
 	}
-	for _, parent := range h[strings.ToLower(class)] {
+	for _, parent := range h.parents[strings.ToLower(class)] {
 		if strings.EqualFold(parent, ancestor) {
 			return true
 		}
@@ -141,7 +170,13 @@ func (h hierarchy) Extends(class, ancestor string) bool {
 	return false
 }
 
-func (hierarchy) Filter(string) types.ClassFilter     { return types.ClassOnly }
+func (h hierarchy) Filter(class string) types.ClassFilter {
+	if h.interfaces[strings.ToLower(class)] {
+		return types.InterfaceOnly
+	}
+	return types.ClassOnly
+}
+
 func (hierarchy) Final(string) bool                   { return false }
 func (hierarchy) Invokable(string) bool               { return false }
 func (hierarchy) Variance(string, int) types.Variance { return types.Invariant }
@@ -161,12 +196,33 @@ func (h hierarchy) Lift(dst *types.Arena, named types.Type, ancestor string) (ty
 	return dst.Named(ancestor, types.Exact, args...), true
 }
 
-func TestContains(t *testing.T) {
-	h := hierarchy{}
-	for _, c := range casefile.Fixed(t, hierarchyFile, 2) {
-		key := strings.ToLower(c[0])
-		h[key] = append(h[key], c[1])
+func (h hierarchy) Cases(dst *types.Arena, enum string) (types.Type, bool) {
+	names, ok := h.cases[strings.ToLower(enum)]
+	if !ok {
+		return types.Type{}, false
 	}
+	cases := make([]types.Type, len(names))
+	for i, name := range names {
+		cases[i] = dst.EnumCase(enum, name)
+	}
+	return dst.Union(cases...), true
+}
+
+func (h hierarchy) convert(tb testing.TB, a *types.Arena, src string) types.Type {
+	tb.Helper()
+	return a.Map(mustConvert(tb, a, src), func(atom types.Type) (types.Type, bool) {
+		if atom.Kind() != types.KindClassConst {
+			return types.Type{}, false
+		}
+		if _, ok := h.cases[strings.ToLower(atom.Class())]; !ok {
+			return types.Type{}, false
+		}
+		return a.EnumCase(atom.Class(), atom.Name()), true
+	})
+}
+
+func TestContains(t *testing.T) {
+	h := loadHierarchy(t)
 	a := types.NewArena()
 	checker := types.NewChecker(h)
 	for _, c := range casefile.Fixed(t, containsCases, 3) {
@@ -177,6 +233,51 @@ func TestContains(t *testing.T) {
 		}
 		if got := checker.Contains(container, input); got != want {
 			t.Errorf(errContains, container, input, got, want)
+		}
+	}
+}
+
+func TestIntersect(t *testing.T) {
+	h := loadHierarchy(t)
+	a, dst := types.NewArena(), types.NewArena()
+	checker := types.NewChecker(h)
+	for _, c := range casefile.Fixed(t, intersectCases, 3) {
+		x, y, want := h.convert(t, a, c[0]), h.convert(t, a, c[1]), h.convert(t, a, c[2])
+		if got := checker.Intersect(dst, x, y); !types.Equal(got, want) {
+			t.Errorf(errIntersect, x, y, got, want)
+		}
+		if got := checker.Intersect(dst, y, x); !checker.Contains(got, want) || !checker.Contains(want, got) {
+			t.Errorf(errIntersect, y, x, got, want)
+		}
+	}
+}
+
+func TestSubtract(t *testing.T) {
+	h := loadHierarchy(t)
+	a, dst := types.NewArena(), types.NewArena()
+	checker := types.NewChecker(h)
+	for _, c := range casefile.Fixed(t, subtractCases, 3) {
+		from, remove, want := h.convert(t, a, c[0]), h.convert(t, a, c[1]), h.convert(t, a, c[2])
+		if got := checker.Subtract(dst, from, remove, h); !types.Equal(got, want) {
+			t.Errorf(errSubtract, from, remove, got, want)
+		}
+	}
+}
+
+func TestGeneralize(t *testing.T) {
+	a := types.NewArena()
+	for _, c := range casefile.Fixed(t, generalizeCases, 2) {
+		if got, want := a.Generalize(mustConvert(t, a, c[0])), mustConvert(t, a, c[1]); !types.Equal(got, want) {
+			t.Errorf(errGot, c[0], got, want)
+		}
+	}
+}
+
+func TestEvaluate(t *testing.T) {
+	a := types.NewArena()
+	for _, c := range casefile.Fixed(t, evaluateCases, 2) {
+		if got, want := a.Evaluate(mustConvert(t, a, c[0])), mustConvert(t, a, c[1]); !types.Equal(got, want) {
+			t.Errorf(errGot, c[0], got, want)
 		}
 	}
 }

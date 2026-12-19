@@ -1,0 +1,30 @@
+# A type, the values to remove from it, then what is left.
+"int<0, 10>" 5 "int<0, 4>|int<6, 10>"
+"int<0, 10>" "int<0, 5>" "int<6, 10>"
+"int<0, 10>" "int<0, 10>" never
+"int<0, 10>" 20 "int<0, 10>"
+"int<0, 10>" 0|10 "int<1, 9>"
+int 0 "int<min, -1>|int<1, max>"
+positive-int 1 "int<2, max>"
+bool false true
+bool true|false never
+?int null int
+int|string|null null int|string
+string '' non-empty-string
+non-empty-string '0' non-falsy-string
+string 'a' string
+'a'|'b' 'a' 'b'
+array-key int string
+array-key "int<0, max>" "int<min, -1>|string"
+scalar bool int|float|string
+array array{} non-empty-array
+list<int> array{} non-empty-list<int>
+Suit Suit::Hearts Suit::Spades|Suit::Clubs
+Suit Suit::Hearts|Suit::Spades Suit::Clubs
+Suit|null Suit::Hearts|null Suit::Spades|Suit::Clubs
+Base Child Base
+Child Base never
+Foo|Bar Foo Bar
+T int T
+scalar null scalar
+array-key 'a' array-key

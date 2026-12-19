@@ -2,6 +2,8 @@ package types
 
 import (
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/stubbedev/php-parser-go/lexer"
 	"github.com/stubbedev/php-parser-go/token"
@@ -20,18 +22,43 @@ type Hierarchy interface {
 type Checker struct {
 	h       Hierarchy
 	scratch *Arena
+	known   wellKnown
 	depth   int
 }
 
-func NewChecker(h Hierarchy) *Checker { return &Checker{h: h, scratch: NewArena()} }
+const scratchLimit = 1 << 12
+
+type wellKnown struct {
+	mixed, nonNull, null, yes, no, boolean, integer, float, str, numericStr, arrayKey, object, listKey, properties, falsy Type
+}
+
+func knownIn(s *Arena) wellKnown {
+	k := wellKnown{
+		mixed: s.Mixed(MixedAny), nonNull: s.Mixed(MixedNonNull), null: s.Null(), yes: s.True(), no: s.False(), boolean: s.Bool(),
+		integer: s.Int(), float: s.Float(), str: s.String(0), numericStr: s.String(Numeric), arrayKey: s.ArrayKey(),
+		object: s.Object(), listKey: s.listKey(),
+	}
+	k.properties = s.Array(k.str, k.mixed, MaybeEmpty)
+	k.falsy = s.Union(k.null, k.no, s.IntLit(0), s.FloatLit(0), s.StringLit(token.TextNone), s.StringLit(falsyDigit), s.Shape(ShapeSpec{}))
+	return k
+}
+
+func NewChecker(h Hierarchy) *Checker {
+	s := NewArena()
+	return &Checker{h: h, scratch: s, known: knownIn(s)}
+}
 
 func (c *Checker) Contains(container, input Type) bool {
 	c.depth++
-	ok := c.contains(container, input)
-	if c.depth--; c.depth == 0 {
+	defer c.leave()
+	return c.contains(container, input)
+}
+
+func (c *Checker) leave() {
+	if c.depth--; c.depth == 0 && c.scratch.Len() > scratchLimit {
 		c.scratch.Reset()
+		c.known = knownIn(c.scratch)
 	}
-	return ok
 }
 
 func (c *Checker) contains(container, input Type) bool {
@@ -39,7 +66,7 @@ func (c *Checker) contains(container, input Type) bool {
 		return true
 	}
 	if input.IsNil() {
-		return c.contains(container, c.scratch.Mixed(MixedAny))
+		return c.contains(container, c.known.mixed)
 	}
 	for at := range input.NumAtoms() {
 		x := input.Atom(at)
@@ -87,39 +114,39 @@ func (c *Checker) atomIn(container, x Type) bool {
 }
 
 func (c *Checker) split(x Type) ([maxSplit]Type, int) {
-	s := c.scratch
+	k := &c.known
 	switch x.Kind() {
 	case KindBool:
-		return [maxSplit]Type{s.True(), s.False()}, 2
+		return [maxSplit]Type{k.yes, k.no}, 2
 	case KindArrayKey:
-		return [maxSplit]Type{s.Int(), s.String(0)}, 2
+		return [maxSplit]Type{k.integer, k.str}, 2
 	case KindScalar:
 		if x.Truthy() {
 			return [maxSplit]Type{}, 0
 		}
-		return [maxSplit]Type{s.Bool(), s.Int(), s.Float(), s.String(0)}, 4
+		return [maxSplit]Type{k.boolean, k.integer, k.float, k.str}, 4
 	case KindNumeric:
-		return [maxSplit]Type{s.Int(), s.Float(), s.String(Numeric)}, 3
+		return [maxSplit]Type{k.integer, k.float, k.numericStr}, 3
 	}
 	return [maxSplit]Type{}, 0
 }
 
 func (c *Checker) upperBound(x Type) Type {
-	s := c.scratch
+	k := &c.known
 	if x.Kind() != KindOperator {
-		return s.Mixed(MixedAny)
+		return k.mixed
 	}
 	switch x.Operator() {
 	case KeyOf:
-		return s.ArrayKey()
+		return k.arrayKey
 	case IntMask, IntMaskOf:
-		return s.Int()
+		return k.integer
 	case PropertiesOf:
-		return s.Array(s.String(0), s.Mixed(MixedAny), MaybeEmpty)
+		return k.properties
 	case New:
-		return s.Object()
+		return k.object
 	}
-	return s.Mixed(MixedAny)
+	return k.mixed
 }
 
 func (c *Checker) atom(y, x Type) bool {
@@ -194,7 +221,7 @@ func (c *Checker) inMixed(k MixedKind, x Type) bool {
 		case KindMixed:
 			return x.Mixed() == MixedNonNull || x.Mixed() == MixedTruthy
 		case KindTemplate:
-			return c.atomIn(c.scratch.Mixed(MixedNonNull), x.Bound())
+			return c.atomIn(c.known.nonNull, x.Bound())
 		}
 		return true
 	case MixedTruthy:
@@ -240,13 +267,24 @@ func literalFlags(v string) StringFlags {
 	if lexer.IsNumeric(v) {
 		f |= Numeric
 	}
-	if strings.ToLower(v) == v {
+	if caseStable(v, unicode.ToLower) {
 		f |= Lowercase
 	}
-	if strings.ToUpper(v) == v {
+	if caseStable(v, unicode.ToUpper) {
 		f |= Uppercase
 	}
 	return f
+}
+
+func caseStable(v string, to func(rune) rune) bool {
+	for len(v) > 0 {
+		r, size := utf8.DecodeRuneInString(v)
+		if r == utf8.RuneError && size == 1 || to(r) != r {
+			return false
+		}
+		v = v[size:]
+	}
+	return true
 }
 
 func isNumericString(x Type) bool {
@@ -397,14 +435,13 @@ func (c *Checker) inIterable(y, x Type) bool {
 const traversableArgs = 2
 
 func (c *Checker) arrayParams(x Type) (Type, Type) {
-	s := c.scratch
 	switch x.Kind() {
 	case KindArray:
 		return x.Key(), x.Value()
 	case KindList:
-		return s.IntRange(Range{HasMin: true}), x.Value()
+		return c.known.listKey, x.Value()
 	}
-	return s.shapeParams(x)
+	return c.scratch.shapeParams(x)
 }
 
 func (c *Checker) inShape(y, x Type) bool {
@@ -432,16 +469,15 @@ func (c *Checker) inShape(y, x Type) bool {
 }
 
 func (c *Checker) restParams(shape Type) (Type, Type) {
-	s := c.scratch
 	key, value := shape.Key(), shape.Value()
 	if key.IsNil() {
-		key = s.ArrayKey()
+		key = c.known.arrayKey
 		if shape.IsList() {
-			key = s.IntRange(Range{HasMin: true})
+			key = c.known.listKey
 		}
 	}
 	if value.IsNil() {
-		value = s.Mixed(MixedAny)
+		value = c.known.mixed
 	}
 	return key, value
 }

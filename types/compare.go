@@ -28,7 +28,7 @@ func Compare(x, y Type) int {
 	if c := cmp.Compare(nx.aux, ny.aux); c != 0 {
 		return c
 	}
-	if c := cmp.Compare(nx.flags, ny.flags); c != 0 {
+	if c := cmp.Compare(nx.flags&^flagTemplate, ny.flags&^flagTemplate); c != 0 {
 		return c
 	}
 	f := layouts[nx.kind]

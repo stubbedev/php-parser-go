@@ -1,0 +1,55 @@
+# Two types, then the type of the values both hold.
+int "int<0, 10>" "int<0, 10>"
+"int<0, 10>" "int<5, 20>" "int<5, 10>"
+"int<0, 10>" "int<11, 20>" never
+"int<0, 10>" 5 5
+"int<0, 10>" 11 never
+1|2|3 2|3|4 2|3
+Base Child Child
+Base Other never
+Base Countable Base&Countable
+Countable Stringable Countable&Stringable
+Base|null Child Child
+string non-empty-string non-empty-string
+non-empty-string numeric-string numeric-string
+lowercase-string non-empty-string non-empty-lowercase-string
+'a' non-empty-string 'a'
+'' non-empty-string never
+'a' 'b' never
+string int never
+int|string int int
+?Foo null null
+array-key int int
+array-key string|bool string
+scalar int int
+numeric string numeric-string
+bool false|null false
+mixed int int
+non-empty-mixed int "int<min, -1>|int<1, max>"
+non-empty-mixed string non-falsy-string
+non-empty-mixed bool true
+non-empty-mixed ?Foo Foo
+non-empty-mixed array non-empty-array
+non-empty-mixed list<int> non-empty-list<int>
+empty int 0
+empty string ''|'0'
+empty ?bool false|null
+list<int> array<int> list<int>
+"array<string, int>" list<int> array{}
+"array<int|string, int>" "array<string, int|bool>" "array<string, int>"
+"list<int|string>" "list<int|bool>" list<int>
+non-empty-list<int> list<int|string> non-empty-list<int>
+"array{a: int|string, b?: string}" "array{a: int, c?: int}" "array{a: int}"
+"array{a: int}" "array{a: string}" never
+"array{a: int, ...}" "array{b: string, ...}" "array{a: int, b: string, ...}"
+"array{a: int|string}" "array<string, int>" "array{a: int}"
+"array{a: int, b?: string}" "array<string, int>" "array{a: int}"
+"array{a: int}" "array<int, int>" never
+class-string<Base> class-string<Child> class-string<Child>
+callable string callable-string
+"iterable<int, string>" "array<int|string, string|int>" "array<int, string>"
+Box<int|string> Box<int|bool> Box<int>
+Suit Suit::Hearts Suit::Hearts
+Suit::Hearts Suit::Spades never
+T int T&int
+"array{a: int}|null" "array{a: string}|null" null

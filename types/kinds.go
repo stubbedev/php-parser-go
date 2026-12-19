@@ -76,6 +76,7 @@ var (
 	scalarKinds   = intKinds | floatKinds | stringKinds | boolKinds | kinds(KindScalar, KindNumeric, KindArrayKey)
 	numericKinds  = intKinds | floatKinds | kinds(KindNumeric)
 	arrayKeyKinds = intKinds | stringKinds | kinds(KindArrayKey)
+	unresolved    = kinds(KindTemplate, KindConditional, KindIntersection, KindOperator, KindClassConst, KindAlias)
 )
 
 type MixedKind uint8
@@ -170,4 +171,5 @@ const (
 	flagHasMax
 	flagHasSignature
 	flagTruthy
+	flagTemplate
 )
