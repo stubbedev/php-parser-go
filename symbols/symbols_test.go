@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/stubbedev/php-parser-go/ast"
+	"github.com/stubbedev/php-parser-go/consteval"
 	"github.com/stubbedev/php-parser-go/internal/phpref"
 	"github.com/stubbedev/php-parser-go/internal/treetest"
 	"github.com/stubbedev/php-parser-go/lexer"
@@ -38,6 +39,14 @@ func flags(f symbols.Flags) string {
 
 func text(src string, s ast.Span) string { return s.Text(src) }
 
+func partsText(parts []consteval.Part) string {
+	out := make([]string, len(parts))
+	for i, p := range parts {
+		out[i] = fmt.Sprintf("%s:%s", p.Kind, p.Text)
+	}
+	return "[" + strings.Join(out, " ") + "]"
+}
+
 func describe(t *symbols.Table, src string) []string {
 	var lines []string
 	params := func(ps func(func(symbols.ParamSymbol) bool)) string {
@@ -60,10 +69,10 @@ func describe(t *symbols.Table, src string) []string {
 		lines = append(lines, fmt.Sprintf("function %s [%s] %q (%s)", f.Name(), flags(f.Flags()), f.ReturnType(), params(f.Params())))
 	}
 	for c := range t.Constants() {
-		lines = append(lines, fmt.Sprintf("const %s = %s at %q", c.Name(), text(src, c.Value()), text(src, c.NameSpan())))
+		lines = append(lines, fmt.Sprintf("const %s = %s at %q %s", c.Name(), text(src, c.Value()), text(src, c.NameSpan()), partsText(c.Parts())))
 	}
 	for i := range t.Includes() {
-		lines = append(lines, fmt.Sprintf("%s %s %q at %q", i.Kind().Text(), i.Base(), i.Path(), text(src, i.Span())))
+		lines = append(lines, fmt.Sprintf("%s %s %q at %q %s", i.Kind().Text(), i.Base(), i.Path(), text(src, i.Span()), partsText(i.Parts())))
 	}
 	for a := range t.Aliases() {
 		lines = append(lines, fmt.Sprintf("alias %s of %s at %q", a.Name(), a.Original(), text(src, a.Span())))
@@ -111,6 +120,8 @@ include_once './local.php';
 require '/etc/php/shared.php';
 require $dynamic;
 function load() { require $root . '/x.php'; require dirname(__FILE__) . '/y.php'; }
+define('ABSPATH', __DIR__ . '/');
+require_once ABSPATH . WPINC . '/load.php';
 class_alias(User::class, 'LegacyUser');
 \class_alias('\Base\Model', 'App\Model', false);
 `
@@ -134,19 +145,21 @@ func TestBuild(t *testing.T) {
 		`  constant DEFAULT public/public [] "" () = self::Active`,
 		`function App\helper [] "void" (array $a [byref] = )`,
 		`function App\load [] "" ()`,
-		`const App\VERSION = '1.0' at "VERSION"`,
-		`const App\DEBUG = false at "DEBUG"`,
-		`const LEGACY = 1 at "'LEGACY'"`,
-		`const App\Other = 2 at "'App\\Other'"`,
-		`const App\FROM_NS = 3 at "__NAMESPACE__ . '\\FROM_NS'"`,
-		`require_once from file "bootstrap.php" at "require_once __DIR__ . '/bootstrap.php'"`,
-		`include from file "../config/app.php" at "include $root . '/config/app.php'"`,
-		`require from include path "lib/legacy.php" at "require 'lib/legacy.php'"`,
-		`include_once from working dir "local.php" at "include_once './local.php'"`,
-		`require absolute "/etc/php/shared.php" at "require '/etc/php/shared.php'"`,
-		`require dynamic "" at "require $dynamic"`,
-		`require dynamic "" at "require $root . '/x.php'"`,
-		`require from file "y.php" at "require dirname(__FILE__) . '/y.php'"`,
+		`const App\VERSION = '1.0' at "VERSION" [text:1.0]`,
+		`const App\DEBUG = false at "DEBUG" [text:]`,
+		`const LEGACY = 1 at "'LEGACY'" [text:1]`,
+		`const App\Other = 2 at "'App\\Other'" [text:2]`,
+		`const App\FROM_NS = 3 at "__NAMESPACE__ . '\\FROM_NS'" [text:3]`,
+		`const ABSPATH = __DIR__ . '/' at "'ABSPATH'" [dir:./]`,
+		`require_once from file "bootstrap.php" at "require_once __DIR__ . '/bootstrap.php'" [dir:bootstrap.php]`,
+		`include from file "../config/app.php" at "include $root . '/config/app.php'" [dir:../config/app.php]`,
+		`require from include path "lib/legacy.php" at "require 'lib/legacy.php'" [text:lib/legacy.php]`,
+		`include_once from working dir "local.php" at "include_once './local.php'" [text:./local.php]`,
+		`require absolute "/etc/php/shared.php" at "require '/etc/php/shared.php'" [text:/etc/php/shared.php]`,
+		`require dynamic "" at "require $dynamic" []`,
+		`require dynamic "" at "require $root . '/x.php'" []`,
+		`require from file "y.php" at "require dirname(__FILE__) . '/y.php'" [dir:y.php]`,
+		`require_once composite "" at "require_once ABSPATH . WPINC . '/load.php'" [constant or global:App\ABSPATH constant or global:App\WPINC text:/load.php]`,
 		`alias LegacyUser of App\User at "class_alias(User::class, 'LegacyUser')"`,
 		`alias App\Model of Base\Model at "\\class_alias('\\Base\\Model', 'App\\Model', false)"`,
 	}

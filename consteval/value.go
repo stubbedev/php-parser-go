@@ -14,11 +14,12 @@ const (
 	String
 	Path
 	ThisFile
+	Composite
 	Array
 	numKinds
 )
 
-var kindNames = [numKinds]string{Null: "null", Bool: "bool", Int: "int", String: "string", Path: "path", ThisFile: "this file", Array: "array"}
+var kindNames = [numKinds]string{Null: "null", Bool: "bool", Int: "int", String: "string", Path: "path", ThisFile: "this file", Composite: "composite", Array: "array"}
 
 func (k Kind) String() string { return kindNames[k] }
 
@@ -27,6 +28,7 @@ type Value struct {
 	text  string
 	num   int64
 	items []Item
+	parts []Part
 }
 
 type Item struct {

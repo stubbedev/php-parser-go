@@ -29,6 +29,13 @@ func show(v consteval.Value) string {
 	case consteval.Bool:
 		b, _ := v.Bool()
 		return strconv.FormatBool(b)
+	case consteval.Composite:
+		parts, _ := v.Parts()
+		out := make([]string, len(parts))
+		for i, p := range parts {
+			out[i] = fmt.Sprintf("%s %q", p.Kind, p.Text)
+		}
+		return "parts " + strings.Join(out, ", ")
 	case consteval.Array:
 		parts := make([]string, 0, len(v.Items()))
 		for _, item := range v.Items() {
@@ -64,10 +71,16 @@ func TestReturned(t *testing.T) {
 		{`return __DIR__ . '/' . 'a.php';`, "path a.php"},
 		{`return dirname(__DIR__) . '/sub/' . 'a.php';`, "path ../sub/a.php"},
 		{`return dirname(__DIR__ . '/a/');`, "path ."},
-		{`return __DIR__ . 'a';`, unknown},
-		{`return dirname(__DIR__) . 'a';`, unknown},
-		{`return 'x' . __DIR__;`, unknown},
-		{`return __FILE__ . '.bak';`, unknown},
+		{`return __DIR__ . 'a';`, `parts dir ".", text "a"`},
+		{`return dirname(__DIR__) . 'a';`, `parts dir "..", text "a"`},
+		{`return 'x' . __DIR__;`, `parts text "x", dir "."`},
+		{`return __FILE__ . '.bak';`, `parts file "", text ".bak"`},
+		{`return ABSPATH . WPINC . '/load.php';`, `parts constant "ABSPATH", constant "WPINC", text "/load.php"`},
+		{`return __DIR__ . '/' . ROOT . 1;`, `parts dir "./", constant "ROOT", text "1"`},
+		{`namespace N; return X . '/a';`, `parts constant or global "N\\X", text "/a"`},
+		{`namespace N; return \Y\X;`, `parts constant "Y\\X"`},
+		{`return dirname(ABSPATH);`, unknown},
+		{`return [ABSPATH => 1];`, unknown},
 		{`return dirname(__DIR__, 0);`, unknown},
 		{`return dirname(path: __DIR__);`, unknown},
 		{`return dirname('/a/b/');`, `"/a"`},
@@ -89,7 +102,7 @@ func TestReturned(t *testing.T) {
 		{`return \FALSE;`, "false"},
 		{`return null;`, "null"},
 		{`return 'a' . 1 . true . false . null;`, `"a11"`},
-		{`return PHP_EOL;`, unknown},
+		{`return PHP_EOL;`, `parts constant "PHP_EOL"`},
 		{`return f();`, unknown},
 		{
 			`return ['a' => 1, 'b', 5 => 'c', 'd', '7' => 'e', 'a' => 2, '07' => 'f', true => 'g', null => 'h'];`,

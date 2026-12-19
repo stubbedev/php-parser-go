@@ -186,7 +186,14 @@ func (e *Evaluator) constant(fetch ast.ConstFetch) (Value, bool) {
 	case name == directorySeparator:
 		return stringValue(separator), true
 	}
-	return Value{}, false
+	ref := Part{PartConstant, name}
+	if r, ok := e.names.Lookup(fetch.Name().ID()); ok {
+		ref.Text = r.Name
+		if r.Fallback {
+			ref.Kind = PartConstantOrGlobal
+		}
+	}
+	return Value{kind: Composite, parts: []Part{ref}}, true
 }
 
 func (e *Evaluator) className(fetch ast.ClassConstFetch) (Value, bool) {
@@ -218,15 +225,16 @@ func (e *Evaluator) binary(b ast.Binary) (Value, bool) {
 }
 
 func concat(left, right Value) (Value, bool) {
-	r, ok := right.concatText()
-	if !ok {
-		return Value{}, false
+	r, rightText := right.concatText()
+	if left.kind == Path && rightText {
+		if v, ok := appendToPath(left.text, r); ok {
+			return v, true
+		}
 	}
-	if left.kind == Path {
-		return appendToPath(left.text, r)
+	if l, ok := left.concatText(); ok && rightText {
+		return stringValue(l + r), true
 	}
-	l, ok := left.concatText()
-	return stringValue(l + r), ok
+	return composite(left, right)
 }
 
 func (e *Evaluator) call(c ast.Call) (Value, bool) {

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/stubbedev/php-parser-go/ast"
+	"github.com/stubbedev/php-parser-go/consteval"
 	"github.com/stubbedev/php-parser-go/lexer"
 	"github.com/stubbedev/php-parser-go/token"
 )
@@ -58,11 +59,12 @@ const (
 	FromWorkingDir
 	FromIncludePath
 	Absolute
+	Composite
 	numPathBases
 )
 
 var pathBaseNames = [numPathBases]string{
-	Dynamic: "dynamic", FromFile: "from file", FromWorkingDir: "from working dir", FromIncludePath: "from include path", Absolute: "absolute",
+	Dynamic: "dynamic", FromFile: "from file", FromWorkingDir: "from working dir", FromIncludePath: "from include path", Absolute: "absolute", Composite: "composite",
 }
 
 func (b PathBase) String() string { return pathBaseNames[b] }
@@ -142,7 +144,14 @@ type functionRecord struct {
 	_        uint16
 }
 
+type partRecord struct {
+	text text
+	kind consteval.PartKind
+	_    [3]uint8
+}
+
 type constantRecord struct {
+	parts    list
 	name     text
 	span     ast.Span
 	nameSpan ast.Span
@@ -151,11 +160,12 @@ type constantRecord struct {
 }
 
 type includeRecord struct {
-	path text
-	span ast.Span
-	kind token.Kind
-	base PathBase
-	_    uint8
+	parts list
+	path  text
+	span  ast.Span
+	kind  token.Kind
+	base  PathBase
+	_     uint8
 }
 
 type aliasRecord struct {
@@ -174,6 +184,7 @@ type Table struct {
 	constants []constantRecord
 	includes  []includeRecord
 	aliases   []aliasRecord
+	parts     []partRecord
 	names     []text
 	text      string
 }
@@ -188,6 +199,17 @@ func (t *Table) strs(l list) iter.Seq[string] {
 			}
 		}
 	}
+}
+
+func (t *Table) partsOf(l list) []consteval.Part {
+	if l.count == 0 {
+		return nil
+	}
+	out := make([]consteval.Part, l.count)
+	for i, p := range t.parts[l.first : l.first+l.count] {
+		out[i] = consteval.Part{Kind: p.kind, Text: t.str(p.text)}
+	}
+	return out
 }
 
 func each[V any](n int, view func(i uint32) V) iter.Seq[V] {
@@ -328,6 +350,8 @@ func (c ConstantSymbol) NameSpan() ast.Span { return c.r().nameSpan }
 func (c ConstantSymbol) Doc() ast.Span      { return c.r().doc }
 func (c ConstantSymbol) Value() ast.Span    { return c.r().value }
 
+func (c ConstantSymbol) Parts() []consteval.Part { return c.t.partsOf(c.r().parts) }
+
 type IncludeSymbol struct {
 	t *Table
 	i uint32
@@ -339,6 +363,8 @@ func (s IncludeSymbol) Kind() token.Kind { return s.r().kind }
 func (s IncludeSymbol) Base() PathBase   { return s.r().base }
 func (s IncludeSymbol) Path() string     { return s.t.str(s.r().path) }
 func (s IncludeSymbol) Span() ast.Span   { return s.r().span }
+
+func (s IncludeSymbol) Parts() []consteval.Part { return s.t.partsOf(s.r().parts) }
 
 type AliasSymbol struct {
 	t *Table

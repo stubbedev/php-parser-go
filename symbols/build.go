@@ -97,6 +97,7 @@ func Build(tree *ast.File, src string, table *names.Table) *Table {
 		constants: slices.Clone(b.t.constants),
 		includes:  slices.Clone(b.t.includes),
 		aliases:   slices.Clone(b.t.aliases),
+		parts:     slices.Clone(b.t.parts),
 		names:     slices.Clone(b.t.names),
 		text:      string(b.text),
 	}
@@ -108,7 +109,7 @@ func (b *builder) release() {
 	b.top, b.local = consteval.Evaluator{}, consteval.Evaluator{}
 	b.t = Table{
 		classes: b.t.classes[:0], members: b.t.members[:0], params: b.t.params[:0], functions: b.t.functions[:0],
-		constants: b.t.constants[:0], includes: b.t.includes[:0], aliases: b.t.aliases[:0], names: b.t.names[:0],
+		constants: b.t.constants[:0], includes: b.t.includes[:0], aliases: b.t.aliases[:0], parts: b.t.parts[:0], names: b.t.names[:0],
 	}
 	b.text, b.scratch = b.text[:0], b.scratch[:0]
 	builders.Put(b)
@@ -373,7 +374,9 @@ func (b *builder) constants(c ast.Const) {
 		if item.IsNil() || item.Name().IsNil() {
 			continue
 		}
-		b.t.constants = append(b.t.constants, constantRecord{name: b.declared(item.Name()), span: c.Span(), nameSpan: item.Name().Span(), doc: c.Doc(), value: spanOf(item.Value())})
+		b.t.constants = append(b.t.constants, constantRecord{
+			name: b.declared(item.Name()), span: c.Span(), nameSpan: item.Name().Span(), doc: c.Doc(), value: spanOf(item.Value()), parts: b.valueParts(item.Value()),
+		})
 	}
 }
 
@@ -392,7 +395,7 @@ func (b *builder) call(c ast.Call) {
 }
 
 func (b *builder) nameArg(c ast.Call, i int) (string, bool) {
-	v, ok := b.local.Eval(c.Args().Args().At(i).Value())
+	v, ok := b.scope.Eval(c.Args().Args().At(i).Value())
 	if !ok {
 		return "", false
 	}
@@ -408,6 +411,7 @@ func (b *builder) define(c ast.Call) {
 	args := c.Args().Args()
 	b.t.constants = append(b.t.constants, constantRecord{
 		name: b.internString(name), span: c.Span(), nameSpan: args.At(0).Value().Span(), value: spanOf(args.At(1).Value()),
+		parts: b.valueParts(args.At(1).Value()),
 	})
 }
 
@@ -429,11 +433,35 @@ func (b *builder) include(inc ast.Include) {
 		var p string
 		r.base, p = includePath(v)
 		r.path = b.internString(p)
+		r.parts = b.parts(v)
 	}
 	b.t.includes = append(b.t.includes, r)
 }
 
+func (b *builder) valueParts(e ast.Expr) list {
+	v, ok := b.scope.Eval(e)
+	if !ok {
+		return list{}
+	}
+	return b.parts(v)
+}
+
+func (b *builder) parts(v consteval.Value) list {
+	parts, ok := v.Parts()
+	if !ok {
+		return list{}
+	}
+	first := len(b.t.parts)
+	for _, p := range parts {
+		b.t.parts = append(b.t.parts, partRecord{text: b.internString(p.Text), kind: p.Kind})
+	}
+	return b.since(first, len(b.t.parts))
+}
+
 func includePath(v consteval.Value) (PathBase, string) {
+	if v.Kind() == consteval.Composite {
+		return Composite, ""
+	}
 	if p, ok := v.Path(); ok {
 		return FromFile, p
 	}
