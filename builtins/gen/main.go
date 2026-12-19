@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"compress/gzip"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +13,7 @@ import (
 	"sync"
 	"text/template"
 
+	"github.com/stubbedev/php-parser-go/internal/genfile"
 	"github.com/stubbedev/php-parser-go/token"
 )
 
@@ -29,7 +29,6 @@ const (
 	stubExtension      = ".php.gz"
 	metaPath           = "releases_generated.go"
 	dirMode            = 0o750
-	tempPattern        = ".*.tmp"
 	dockerBuild        = "build"
 	dockerRun          = "run"
 	quietFlag          = "--quiet"
@@ -78,8 +77,6 @@ var releases = [...]release{
 	errRelease       = "reading the PHP %s release: %w"
 	errExtensionName = "PHP %s extension %q contains the separator %q"
 	errCommand       = "running %s %v: %w: %s"
-	errTemp          = "creating a temporary file for %s: %w"
-	errRename        = "renaming %s to %s: %w"
 )
 
 var (
@@ -131,11 +128,11 @@ func run() error {
 		return fmt.Errorf(errCreate, stubsDir, err)
 	}
 	for v, r := range results {
-		compressed, err := compress(r.stubs)
+		compressed, err := genfile.Gzip(r.stubs)
 		if err != nil {
 			return fmt.Errorf(errCompress, token.Version(v), err)
 		}
-		if err := write(filepath.Join(stubsDir, token.Version(v).String()+stubExtension), compressed); err != nil {
+		if err := genfile.Write(filepath.Join(stubsDir, token.Version(v).String()+stubExtension), compressed); err != nil {
 			return err
 		}
 	}
@@ -147,7 +144,7 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf(errFormat, metaPath, err)
 	}
-	return write(metaPath, formatted)
+	return genfile.Write(metaPath, formatted)
 }
 
 func reflect(v token.Version, script []byte) (generated, error) {
@@ -189,34 +186,4 @@ func command(stdin []byte, name string, args ...string) ([]byte, error) {
 		return nil, fmt.Errorf(errCommand, name, args, err, stderr.String())
 	}
 	return out, nil
-}
-
-func compress(data []byte) ([]byte, error) {
-	var out bytes.Buffer
-	w, err := gzip.NewWriterLevel(&out, gzip.BestCompression)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := w.Write(data); err != nil {
-		return nil, err
-	}
-	if err := w.Close(); err != nil {
-		return nil, err
-	}
-	return out.Bytes(), nil
-}
-
-func write(name string, data []byte) error {
-	tmp, err := os.CreateTemp(filepath.Dir(name), filepath.Base(name)+tempPattern)
-	if err != nil {
-		return fmt.Errorf(errTemp, name, err)
-	}
-	_, err = tmp.Write(data)
-	if err := errors.Join(err, tmp.Close()); err != nil {
-		return errors.Join(fmt.Errorf(errWrite, tmp.Name(), err), os.Remove(tmp.Name()))
-	}
-	if err := os.Rename(tmp.Name(), name); err != nil {
-		return errors.Join(fmt.Errorf(errRename, tmp.Name(), name, err), os.Remove(tmp.Name()))
-	}
-	return nil
 }
