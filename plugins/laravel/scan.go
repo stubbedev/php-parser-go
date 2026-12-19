@@ -1,11 +1,11 @@
-package analysis
+package laravel
 
 import (
 	"strings"
 
 	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/codex"
-	"github.com/stubbedev/php-parser-go/laravel"
+	discovery "github.com/stubbedev/php-parser-go/laravel"
 	"github.com/stubbedev/php-parser-go/symbols"
 	"github.com/stubbedev/php-parser-go/token"
 	"github.com/stubbedev/php-parser-go/types"
@@ -33,9 +33,9 @@ var relationFactories = map[string]bool{
 	relMorphMany: true, relMorphToMany: true, relMorphedBy: true, relHasOneThru: true, relHasManyThru: true,
 }
 
-func (app *App) scan(f *laravel.File) { app.walk(f, f.Tree.Program().Node(), nil) }
+func (app *App) scan(f *discovery.File) { app.walk(f, f.Tree.Program().Node(), nil) }
 
-func (app *App) walk(f *laravel.File, root ast.Node, params map[string]string) {
+func (app *App) walk(f *discovery.File, root ast.Node, params map[string]string) {
 	ast.Walk(root, func(n ast.Node) bool {
 		switch n.Kind() {
 		case ast.KindStaticCall:
@@ -62,7 +62,7 @@ func (app *App) walk(f *laravel.File, root ast.Node, params map[string]string) {
 	})
 }
 
-func paramClasses(f *laravel.File, params ast.Nodes[ast.Param]) map[string]string {
+func paramClasses(f *discovery.File, params ast.Nodes[ast.Param]) map[string]string {
 	var classes map[string]string
 	for _, p := range params.All() {
 		named, ok := ast.As[ast.NamedType](p.Type())
@@ -79,7 +79,7 @@ func paramClasses(f *laravel.File, params ast.Nodes[ast.Param]) map[string]strin
 	return classes
 }
 
-func (app *App) macro(f *laravel.File, class string, method ast.Expr, list ast.ArgList) {
+func (app *App) macro(f *discovery.File, class string, method ast.Expr, list ast.ArgList) {
 	called, ok := ast.As[ast.IdentifierExpr](method)
 	args := list.Args()
 	if class == token.TextNone || !ok || !strings.EqualFold(called.Span().Text(f.Src), macroMethod) || args.Len() != macroArgs {
@@ -120,7 +120,7 @@ func variable(v ast.Variable, src string) string {
 	return strings.TrimPrefix(v.Span().Text(src), variablePrefix)
 }
 
-func (app *App) classDecl(f *laravel.File, class string, decl symbols.ClassDecl) {
+func (app *App) classDecl(f *discovery.File, class string, decl symbols.ClassDecl) {
 	for _, m := range decl.Members.All() {
 		if p, ok := ast.As[ast.Property](m); ok {
 			for _, item := range p.Items().All() {
@@ -150,7 +150,7 @@ func (app *App) classDecl(f *laravel.File, class string, decl symbols.ClassDecl)
 	}
 }
 
-func (app *App) readCasts(f *laravel.File, class string, a ast.Array) {
+func (app *App) readCasts(f *discovery.File, class string, a ast.Array) {
 	for _, item := range a.Items().All() {
 		attr, ok := f.Text(item.Key())
 		cast, isText := f.Text(item.Value())
@@ -160,7 +160,7 @@ func (app *App) readCasts(f *laravel.File, class string, a ast.Array) {
 	}
 }
 
-func relatedModel(f *laravel.File, x ast.Expr) (string, bool) {
+func relatedModel(f *discovery.File, x ast.Expr) (string, bool) {
 	for {
 		call, ok := ast.As[ast.MethodCall](x)
 		if !ok {

@@ -1,4 +1,4 @@
-package analysis
+package laravel
 
 import (
 	"github.com/stubbedev/php-parser-go/analyzer"

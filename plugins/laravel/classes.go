@@ -1,4 +1,4 @@
-package analysis
+package laravel
 
 const (
 	classApplication      = `Illuminate\Foundation\Application`

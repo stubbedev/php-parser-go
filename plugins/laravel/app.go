@@ -1,4 +1,4 @@
-package analysis
+package laravel
 
 import (
 	"errors"
@@ -9,7 +9,7 @@ import (
 	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/composer"
 	"github.com/stubbedev/php-parser-go/hostfs"
-	"github.com/stubbedev/php-parser-go/laravel"
+	discovery "github.com/stubbedev/php-parser-go/laravel"
 	"github.com/stubbedev/php-parser-go/token"
 	"github.com/stubbedev/php-parser-go/types"
 )
@@ -61,7 +61,7 @@ type App struct {
 }
 
 func Discover(fsys fs.FS, autoload *composer.Autoload, sources []string) (*App, error) {
-	framework, err := laravel.Framework(fsys, autoload)
+	framework, err := discovery.Framework(fsys, autoload)
 	if err != nil {
 		return nil, err
 	}
@@ -94,8 +94,8 @@ func (app *App) guardOf(name string) (guard, bool) {
 
 func (app *App) defaultGuardOf() (guard, bool) { return app.guardOf(app.defaultGuard) }
 
-func open(fsys fs.FS, path string, read func(*laravel.File) error) error {
-	f, err := laravel.Open(fsys, path)
+func open(fsys fs.FS, path string, read func(*discovery.File) error) error {
+	f, err := discovery.Open(fsys, path)
 	if err != nil {
 		return err
 	}
@@ -103,7 +103,7 @@ func open(fsys fs.FS, path string, read func(*laravel.File) error) error {
 }
 
 func (app *App) readAuth(fsys fs.FS, autoload *composer.Autoload, framework string) error {
-	for _, path := range laravel.ConfigPaths(autoload, framework, authConfig) {
+	for _, path := range discovery.ConfigPaths(autoload, framework, authConfig) {
 		err := open(fsys, path, app.auth)
 		if !errors.Is(err, fs.ErrNotExist) {
 			return err
@@ -112,7 +112,7 @@ func (app *App) readAuth(fsys fs.FS, autoload *composer.Autoload, framework stri
 	return nil
 }
 
-func (app *App) auth(f *laravel.File) error {
+func (app *App) auth(f *discovery.File) error {
 	root, err := f.Returned()
 	if err != nil {
 		return err
@@ -145,7 +145,7 @@ func (app *App) auth(f *laravel.File) error {
 	return nil
 }
 
-func array(f *laravel.File, a ast.Array, key string) (ast.Array, bool) {
+func array(f *discovery.File, a ast.Array, key string) (ast.Array, bool) {
 	if a.IsNil() {
 		return ast.Array{}, false
 	}
@@ -156,7 +156,7 @@ func array(f *laravel.File, a ast.Array, key string) (ast.Array, bool) {
 	return ast.As[ast.Array](x)
 }
 
-func text(f *laravel.File, a ast.Array, key string) (string, bool) {
+func text(f *discovery.File, a ast.Array, key string) (string, bool) {
 	x, ok := f.Item(a, key)
 	if !ok {
 		return token.TextNone, false
@@ -174,7 +174,7 @@ func (app *App) readBindings(fsys fs.FS, autoload *composer.Autoload) error {
 	return fmt.Errorf(errNoClass, classApplication, fs.ErrNotExist)
 }
 
-func (app *App) coreAliases(f *laravel.File) error {
+func (app *App) coreAliases(f *discovery.File) error {
 	m, ok := f.Method(coreAliases)
 	if !ok || m.Body().IsNil() {
 		return fmt.Errorf(errNoMethod, f.Name, classApplication, coreAliases)
@@ -210,7 +210,7 @@ func (app *App) scanSource(fsys fs.FS, path string) error {
 	if !interesting(src) {
 		return nil
 	}
-	return laravel.Inspect(path, src, app.scan)
+	return discovery.Inspect(path, src, app.scan)
 }
 
 func interesting(src string) bool {
@@ -248,7 +248,7 @@ func (app *App) resolveFacades(fsys fs.FS, autoload *composer.Autoload) error {
 func (app *App) facadeTarget(fsys fs.FS, autoload *composer.Autoload, class string) (string, error) {
 	target := class
 	for candidate := range autoload.Candidates(class) {
-		err := open(fsys, candidate, func(f *laravel.File) error {
+		err := open(fsys, candidate, func(f *discovery.File) error {
 			m, ok := f.Method(facadeAccessor)
 			if !ok || m.Body().IsNil() {
 				return nil

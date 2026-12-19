@@ -32,7 +32,7 @@ go get github.com/stubbedev/php-parser-go
 | `project` | `project.Index` maps every class, function and constant of a project to the files that declare it |
 | `builtins` | Stubs for the functions, classes and constants each PHP version provides, generated from Reflection, and those of common PECL extensions |
 | `laravel` | `laravel.Discover` reads the facade aliases a Laravel app registers when it boots; `laravel.Open` reads a config file for evaluation, with `env()` defaults |
-| `laravel/analysis` | Analyzer extensions that give Laravel's run-time magic its types, as Larastan does for PHPStan |
+| `plugins/laravel` | Analyzer extensions that give Laravel's run-time magic its types, as Larastan does for PHPStan |
 | `types` | PHP types as PHPStan and Psalm write them, in flat arenas: conversion from doc types, unions, subtyping, template binding |
 | `codex` | `codex.Scan` reads a file's classes, functions and constants with their types; `codex.Codebase` follows inheritance, templates and members across a project |
 | `analyzer` | `analyzer.New(codebase, config).File` checks function bodies for type errors as PHPStan and Psalm do, at their levels |
@@ -454,21 +454,21 @@ for _, issue := range a.File(analyzer.Input{Tree: tree, Src: src, Names: resolve
 
 ### Laravel
 
-`laravel/analysis` adapts the analyzer to a Laravel app. `analysis.Discover(fsys,
+`plugins/laravel` adapts the analyzer to a Laravel app. `laravel.Discover(fsys,
 autoload, sources)` reads, once per project and without running PHP, what
 the app configures: the guards and user models of `config/auth.php` (the
 app's or the framework's), the container's core aliases from
 `Application::registerCoreContainerAliases`, and from the given source files
 the `macro()` calls, the `$casts` and `casts()` arrays of models and the
 related model of relation methods that declare no generics.
-`analysis.Extensions(codebase, app)` turns that into the analyzer's
+`laravel.Extensions(codebase, app)` turns that into the analyzer's
 extensions; build one set per `Analyzer`, as each keeps caches for its own
 goroutine, and build them again when the codebase changes.
 
 ```go
-app, err := analysis.Discover(fsys, autoload, sources)
+app, err := laravel.Discover(fsys, autoload, sources)
 cfg := analyzer.Configure(analyzer.DefaultLevel)
-cfg.Extensions = analysis.Extensions(cb, app)
+cfg.Extensions = laravel.Extensions(cb, app)
 a := analyzer.New(cb, cfg)
 ```
 

@@ -1,4 +1,4 @@
-package analysis_test
+package laravel_test
 
 import (
 	"flag"
@@ -14,7 +14,7 @@ import (
 	"github.com/stubbedev/php-parser-go/composer"
 	"github.com/stubbedev/php-parser-go/hostfs"
 	"github.com/stubbedev/php-parser-go/internal/codextest"
-	"github.com/stubbedev/php-parser-go/laravel/analysis"
+	"github.com/stubbedev/php-parser-go/plugins/laravel"
 	"github.com/stubbedev/php-parser-go/project"
 	"github.com/stubbedev/php-parser-go/token"
 	"github.com/stubbedev/php-parser-go/types"
@@ -38,7 +38,7 @@ var update = flag.Bool(updateFlag, false, updateUsage)
 
 func noEnv(string) (string, bool) { return token.TextNone, false }
 
-func discover(tb testing.TB) (*codex.Codebase, []codextest.File, *analysis.App) {
+func discover(tb testing.TB) (*codex.Codebase, []codextest.File, *laravel.App) {
 	tb.Helper()
 	root, err := filepath.Abs(fixture)
 	if err != nil {
@@ -54,7 +54,7 @@ func discover(tb testing.TB) (*codex.Codebase, []codextest.File, *analysis.App) 
 	if err != nil {
 		tb.Fatal(err)
 	}
-	app, err := analysis.Discover(fsys, autoload, sources)
+	app, err := laravel.Discover(fsys, autoload, sources)
 	if err != nil {
 		tb.Fatal(err)
 	}
@@ -65,9 +65,9 @@ func input(f codextest.File) analyzer.Input {
 	return analyzer.Input{Tree: f.Tree, Src: f.Src, Names: f.Names, Scan: f.Scan}
 }
 
-func configured(cb *codex.Codebase, app *analysis.App) analyzer.Config {
+func configured(cb *codex.Codebase, app *laravel.App) analyzer.Config {
 	cfg := analyzer.Configure(analyzer.DefaultLevel)
-	cfg.Extensions = analysis.Extensions(cb, app)
+	cfg.Extensions = laravel.Extensions(cb, app)
 	return cfg
 }
 
@@ -149,7 +149,7 @@ func BenchmarkDiscover(b *testing.B) {
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		if _, err := analysis.Discover(fsys, autoload, sources); err != nil {
+		if _, err := laravel.Discover(fsys, autoload, sources); err != nil {
 			b.Fatal(err)
 		}
 	}

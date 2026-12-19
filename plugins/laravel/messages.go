@@ -1,4 +1,4 @@
-package analysis
+package laravel
 
 const (
 	errReading  = "reading %s: %w"
