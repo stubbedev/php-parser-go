@@ -14,7 +14,6 @@ const (
 	hookDeclaration     = "function hook_"
 	hookAttribute       = "Drupal\\Core\\Hook\\Attribute\\Hook"
 	hookMethodArg       = "method"
-	invokeMethod        = "__invoke"
 	templateImplementer = "template"
 	hookSeparator       = token.CharUnderscore
 	wildcard            = token.TextNone
@@ -222,7 +221,7 @@ func invokedMethod(in analyzer.Input, attr ast.Attribute) string {
 			}
 		}
 	}
-	return invokeMethod
+	return token.TextInvoke
 }
 
 func hookAttributes(in analyzer.Input, groups ast.Nodes[ast.AttributeGroup]) func(func(ast.Attribute) bool) {

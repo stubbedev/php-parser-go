@@ -5,6 +5,7 @@ import (
 
 	"github.com/stubbedev/php-parser-go/analyzer"
 	"github.com/stubbedev/php-parser-go/codex"
+	"github.com/stubbedev/php-parser-go/plugins/extension"
 	"github.com/stubbedev/php-parser-go/token"
 	"github.com/stubbedev/php-parser-go/types"
 )
@@ -25,11 +26,11 @@ const (
 	factoryArgs        = 2
 )
 
-func (r *resolver) factoryReturns() []returnExtension {
-	return []returnExtension{
-		{[]analyzer.Callee{{Class: classModel, Name: factoryMethod}}, r.modelFactory},
-		{[]analyzer.Callee{{Class: classFactory, Name: countMethod}, {Class: classFactory, Name: timesMethod}}, r.countFactory},
-		{[]analyzer.Callee{{Class: classFactory, Name: createMethod}, {Class: classFactory, Name: makeMethod}, {Class: classFactory, Name: createQuietly}}, r.factoryCreate},
+func (r *resolver) factoryReturns() []extension.Return {
+	return []extension.Return{
+		{On: extension.Callees(classModel, factoryMethod), Of: r.modelFactory},
+		{On: extension.Callees(classFactory, countMethod, timesMethod), Of: r.countFactory},
+		{On: extension.Callees(classFactory, createMethod, makeMethod, createQuietly), Of: r.factoryCreate},
 	}
 }
 
@@ -50,11 +51,7 @@ func (r *resolver) modelFactory(c analyzer.Call) (types.Type, bool) {
 }
 
 func (r *resolver) factoryOf(k codex.Class) (string, bool) {
-	f, ok := r.factories[k.Name()]
-	if !ok {
-		f = r.declaredFactory(k)
-		r.factories[strings.Clone(k.Name())] = f
-	}
+	f := r.factories.Get(k.Name(), func() string { return r.declaredFactory(k) })
 	return f, f != token.TextNone
 }
 
@@ -108,11 +105,7 @@ func (r *resolver) factoryModel(receiver types.Type) (types.Type, bool) {
 	if receiver.Len() > 0 && receiver.At(0).Kind() == types.KindNamed && !strings.EqualFold(receiver.At(0).Class(), classModel) {
 		return receiver.At(0), true
 	}
-	model, ok := r.models[receiver.Class()]
-	if !ok {
-		model = r.declaredModel(receiver.Class())
-		r.models[strings.Clone(receiver.Class())] = model
-	}
+	model := r.models.Get(receiver.Class(), func() types.Type { return r.declaredModel(receiver.Class()) })
 	return model, !model.IsNil()
 }
 

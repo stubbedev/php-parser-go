@@ -6,6 +6,7 @@ import (
 	"github.com/stubbedev/php-parser-go/analyzer"
 	"github.com/stubbedev/php-parser-go/codex"
 	"github.com/stubbedev/php-parser-go/phpdoc"
+	"github.com/stubbedev/php-parser-go/plugins/extension"
 	"github.com/stubbedev/php-parser-go/token"
 	"github.com/stubbedev/php-parser-go/types"
 )
@@ -121,7 +122,7 @@ func (v validation) typeOf(c analyzer.Call, chk check) (types.Type, bool, bool) 
 	if len(c.Args) <= expectedArg {
 		return types.Type{}, false, false
 	}
-	spec, ok := literal(c.Args[expectedArg])
+	spec, ok := extension.Text(c.Args[expectedArg])
 	if !ok {
 		return types.Type{}, false, false
 	}

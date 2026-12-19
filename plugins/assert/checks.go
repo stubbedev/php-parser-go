@@ -2,46 +2,28 @@ package assert
 
 import (
 	"github.com/stubbedev/php-parser-go/codex"
+	"github.com/stubbedev/php-parser-go/plugins/extension"
 	"github.com/stubbedev/php-parser-go/types"
-)
-
-const (
-	classArrayAccess = `ArrayAccess`
-	classCountable   = `Countable`
 )
 
 type resolver struct {
 	cb *codex.Codebase
 }
 
-func keyword(word string) narrowing {
-	return func(a *types.Arena, _ []types.Type) (types.Type, bool) { return a.Keyword(word) }
+func is(name, word string) check { return check{name: name, narrow: extension.Keyword(word)} }
+
+func isNot(name, word string) check {
+	return check{name: name, negated: true, narrow: extension.Keyword(word)}
 }
 
-func is(name, word string) check { return check{name: name, narrow: keyword(word)} }
+func given(name string, narrow extension.Narrow) check { return check{name: name, narrow: narrow} }
 
-func isNot(name, word string) check { return check{name: name, negated: true, narrow: keyword(word)} }
-
-func given(name string, narrow narrowing) check { return check{name: name, narrow: narrow} }
-
-func against(name string, negated bool, narrow narrowing) check {
+func against(name string, negated bool, narrow extension.Narrow) check {
 	return check{name: name, need: limitArg, negated: negated, narrow: narrow}
 }
 
 func (r *resolver) instance(a *types.Arena, t types.Type) (types.Type, bool) {
-	switch t.Kind() {
-	case types.KindClassStringLit:
-		return a.Named(t.Class(), types.Exact), true
-	case types.KindClassString:
-		if of := t.Of(); !of.IsNil() {
-			return of, true
-		}
-	case types.KindStringLit:
-		if k, ok := r.cb.Class(t.Literal()); ok {
-			return a.Named(k.Name(), types.Exact), true
-		}
-	}
-	return types.Type{}, false
+	return extension.Instance(r.cb, a, t)
 }
 
 func (r *resolver) instanceOf(a *types.Arena, args []types.Type) (types.Type, bool) {
@@ -80,23 +62,17 @@ func same(_ *types.Arena, args []types.Type) (types.Type, bool) {
 	return t, !t.IsNil()
 }
 
-func singleton(a *types.Arena, args []types.Type) (types.Type, bool) {
-	return single(a, args[limitArg])
+func singleton(_ *types.Arena, args []types.Type) (types.Type, bool) {
+	return extension.Singleton(args[limitArg])
 }
 
-func single(_ *types.Arena, t types.Type) (types.Type, bool) {
-	switch t.Kind() {
-	case types.KindNull, types.KindTrue, types.KindFalse, types.KindIntLit, types.KindStringLit, types.KindClassStringLit, types.KindEnumCase:
-		return t, true
-	}
-	return types.Type{}, false
-}
+func single(_ *types.Arena, t types.Type) (types.Type, bool) { return extension.Singleton(t) }
 
 func oneOf(a *types.Arena, args []types.Type) (types.Type, bool) {
 	return eachValue(a, args[limitArg], single)
 }
 
-func atLeastOne(word string) narrowing {
+func atLeastOne(word string) extension.Narrow {
 	return func(a *types.Arena, args []types.Type) (types.Type, bool) {
 		limit := args[limitArg]
 		if limit.Kind() != types.KindIntLit || limit.IntValue() < 1 {
@@ -106,17 +82,17 @@ func atLeastOne(word string) narrowing {
 	}
 }
 
-func orArray(class string) narrowing {
+func orArray(class string) extension.Narrow {
 	return func(a *types.Arena, _ []types.Type) (types.Type, bool) {
 		return a.Union(a.Array(a.ArrayKey(), a.Mixed(types.MixedAny), types.MaybeEmpty), a.Named(class, types.Exact)), true
 	}
 }
 
-func instanceOfClass(class string) narrowing {
+func instanceOfClass(class string) extension.Narrow {
 	return func(a *types.Arena, _ []types.Type) (types.Type, bool) { return a.Named(class, types.Exact), true }
 }
 
-func stringMap(s types.Size) narrowing {
+func stringMap(s types.Size) extension.Narrow {
 	return func(a *types.Arena, _ []types.Type) (types.Type, bool) {
 		return a.Array(a.String(0), a.Mixed(types.MixedAny), s), true
 	}

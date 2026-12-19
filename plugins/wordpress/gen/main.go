@@ -5,10 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"maps"
 	"os"
-	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/stubbedev/php-parser-go/builtins"
@@ -20,8 +17,6 @@ import (
 const target = builtins.Syntax
 
 const (
-	cacheFlag    = "cache"
-	cacheUsage   = "directory holding the upstream archives; they are downloaded into it when missing"
 	outFlag      = "out"
 	outUsage     = "directory the stubs are written to"
 	reportFile   = "%s %d bytes\n"
@@ -30,13 +25,10 @@ const (
 		"that carry types.\n"
 	noticeSource  = "\n%s %s (%s): %s\n\n%s"
 	listSeparator = string(rune(token.CharComma)) + space
-	errCompress   = "compressing %s: %w"
-	errRemove     = "removing the stale %s: %w"
-	errList       = "listing %s: %w"
 )
 
 func main() {
-	cacheDir := flag.String(cacheFlag, token.TextNone, cacheUsage)
+	cacheDir := genfile.CacheFlag()
 	out := flag.String(outFlag, stubfile.Dir, outUsage)
 	flag.Parse()
 	if err := run(context.Background(), *cacheDir, *out, os.Stderr); err != nil {
@@ -47,7 +39,7 @@ func main() {
 
 type loaded struct {
 	src   source
-	files archive
+	files genfile.Files
 }
 
 func run(ctx context.Context, cacheDir, out string, log io.Writer) error {
@@ -81,16 +73,12 @@ func run(ctx context.Context, cacheDir, out string, log io.Writer) error {
 		stubfile.Core: core.stubs, stubfile.Overlay: core.overlay, stubfile.Globals: r.globalsSource(),
 		stubfile.WooCommerce: woo, stubfile.WPCLI: cli, stubfile.Constants: constants,
 	}
-	files := make(map[string][]byte, len(sources)+1)
-	for name, src := range sources {
-		data, err := genfile.Gzip([]byte(src))
-		if err != nil {
-			return fmt.Errorf(errCompress, name, err)
-		}
-		files[name] = data
+	files, err := genfile.Compress(sources, token.TextNone)
+	if err != nil {
+		return err
 	}
 	files[stubfile.Notice] = notice(archives)
-	return writeDir(out, files, log)
+	return genfile.WriteDir(out, files, log)
 }
 
 func (r *reducer) concat(l loaded) (string, error) {
@@ -111,32 +99,7 @@ func (r *reducer) concat(l loaded) (string, error) {
 func notice(archives []loaded) []byte {
 	b := []byte(noticeHeader)
 	for _, l := range archives {
-		b = fmt.Appendf(b, noticeSource, l.src.repo, l.src.version, l.src.license, strings.Join(l.src.files, listSeparator), l.files[licenseFile])
+		b = fmt.Appendf(b, noticeSource, l.src.Repo, l.src.Version, l.src.License, strings.Join(l.src.files, listSeparator), l.files[genfile.LicenseFile])
 	}
 	return b
-}
-
-func writeDir(dir string, files map[string][]byte, log io.Writer) error {
-	if err := os.MkdirAll(dir, dirMode); err != nil {
-		return fmt.Errorf(errCreate, dir, err)
-	}
-	existing, err := os.ReadDir(dir)
-	if err != nil {
-		return fmt.Errorf(errList, dir, err)
-	}
-	for _, e := range existing {
-		if _, keep := files[e.Name()]; !keep {
-			if err := os.Remove(filepath.Join(dir, e.Name())); err != nil {
-				return fmt.Errorf(errRemove, e.Name(), err)
-			}
-		}
-	}
-	for _, name := range slices.Sorted(maps.Keys(files)) {
-		path := filepath.Join(dir, name)
-		if err := genfile.Write(path, files[name]); err != nil {
-			return err
-		}
-		fmt.Fprintf(log, reportFile, path, len(files[name]))
-	}
-	return nil
 }

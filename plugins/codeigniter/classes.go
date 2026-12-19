@@ -11,11 +11,7 @@ const (
 	classURI             = `CodeIgniter\HTTP\URI`
 	classRequest         = `CodeIgniter\HTTP\Request`
 	classIncomingRequest = `CodeIgniter\HTTP\IncomingRequest`
-	classStdClass        = `stdClass`
-	classUnitEnum        = `UnitEnum`
 	configNamespace      = `Config\`
 	frameworkConfigNS    = `CodeIgniter\Config\`
 	modelsNamespace      = `\Models\`
 )
-
-const textBackslash = `\`

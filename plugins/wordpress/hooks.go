@@ -1,7 +1,6 @@
 package wordpress
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/stubbedev/php-parser-go/ast"
@@ -9,15 +8,15 @@ import (
 	"github.com/stubbedev/php-parser-go/names"
 	"github.com/stubbedev/php-parser-go/parser"
 	"github.com/stubbedev/php-parser-go/phpdoc"
+	"github.com/stubbedev/php-parser-go/phpfile"
 	"github.com/stubbedev/php-parser-go/token"
 	"github.com/stubbedev/php-parser-go/types"
 )
 
 const (
-	applyFilters       = "apply_filters"
-	applyFiltersRef    = "apply_filters_ref_array"
-	applyFiltersOld    = "apply_filters_deprecated"
-	namespaceSeparator = string(rune(token.CharBackslash))
+	applyFilters    = "apply_filters"
+	applyFiltersRef = "apply_filters_ref_array"
+	applyFiltersOld = "apply_filters_deprecated"
 )
 
 type documented struct {
@@ -32,7 +31,7 @@ type hookScanner struct {
 }
 
 func filterFunction(name string) bool {
-	name = strings.TrimPrefix(name, namespaceSeparator)
+	name = strings.TrimPrefix(name, token.TextNamespaceSeparator)
 	return strings.EqualFold(name, applyFilters) || strings.EqualFold(name, applyFiltersRef) || strings.EqualFold(name, applyFiltersOld)
 }
 
@@ -59,7 +58,7 @@ func (h *hookScanner) scan(s *Site, path, src string) error {
 	if err := parser.Inspect(src, token.Latest, func(tree *ast.File) {
 		h.record(s, src, fileScope{names: names.Resolve(tree, src)})
 	}); err != nil {
-		return fmt.Errorf(errParsing, path, err)
+		return phpfile.ParseError(path, err)
 	}
 	return nil
 }
@@ -145,7 +144,7 @@ func prefixRank(p phpdoc.Prefix) int {
 type globalScope struct{}
 
 func (globalScope) Class(name string, _ uint32) string {
-	return strings.TrimPrefix(name, namespaceSeparator)
+	return strings.TrimPrefix(name, token.TextNamespaceSeparator)
 }
 func (globalScope) Template(string) (types.Type, bool) { return types.Type{}, false }
 func (globalScope) Alias(string) (types.Type, bool)    { return types.Type{}, false }

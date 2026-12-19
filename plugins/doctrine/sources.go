@@ -1,17 +1,12 @@
 package doctrine
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/stubbedev/php-parser-go/ast"
-	"github.com/stubbedev/php-parser-go/consteval"
-	"github.com/stubbedev/php-parser-go/names"
-	"github.com/stubbedev/php-parser-go/parser"
+	"github.com/stubbedev/php-parser-go/phpfile"
 	"github.com/stubbedev/php-parser-go/token"
 )
-
-const variablePrefix = string(rune(token.CharDollar))
 
 type valueKind uint8
 
@@ -36,28 +31,21 @@ type arg struct {
 }
 
 type source struct {
-	src   string
-	names *names.Table
-	eval  consteval.Evaluator
+	f     *phpfile.File
 	args  []arg
 	lower []byte
 }
 
 func (m *Mapping) readSource(path, src string) error {
-	err := parser.Inspect(src, token.Latest, func(tree *ast.File) {
-		table := names.Resolve(tree, src)
-		s := &source{src: src, names: table, eval: consteval.New(src, table)}
-		ast.Walk(tree.Program().Node(), func(n ast.Node) bool {
+	return phpfile.Inspect(path, src, func(f *phpfile.File) {
+		s := &source{f: f}
+		ast.Walk(f.Tree.Program().Node(), func(n ast.Node) bool {
 			if decl, ok := ast.As[ast.ClassDecl](n); ok {
 				m.add(s.class(decl))
 			}
 			return true
 		})
 	})
-	if err != nil {
-		return fmt.Errorf(errParsing, path, err)
-	}
-	return nil
 }
 
 func (s *source) class(decl ast.ClassDecl) entity {
@@ -65,12 +53,12 @@ func (s *source) class(decl ast.ClassDecl) entity {
 	if decl.Name().IsNil() {
 		return e
 	}
-	r, ok := s.names.Lookup(decl.Name().ID())
+	r, ok := s.f.Names.Lookup(decl.Name().ID())
 	if !ok {
 		return e
 	}
 	mapped := false
-	namespace := s.names.Namespace(decl.Span().Start)
+	namespace := s.f.Names.Namespace(decl.Span().Start)
 	s.mappings(decl.Attrs(), decl.Doc(), func(ro role, args []arg) {
 		if ro.kind != roleEntity && ro.kind != roleSuperclass {
 			return
@@ -94,7 +82,7 @@ func (s *source) class(decl ast.ClassDecl) entity {
 			}
 			continue
 		}
-		if method, ok := ast.As[ast.Method](m); ok && strings.EqualFold(method.Name().Span().Text(s.src), token.TextConstructor) {
+		if method, ok := ast.As[ast.Method](m); ok && strings.EqualFold(method.Name().Span().Text(s.f.Src), token.TextConstructor) {
 			for _, p := range method.Params().All() {
 				if p.Modifiers().Len() > 0 {
 					e.fields = s.field(e.fields, namespace, p.Var(), p.Attrs(), p.Doc())
@@ -106,7 +94,7 @@ func (s *source) class(decl ast.ClassDecl) entity {
 }
 
 func (s *source) field(fields []field, namespace string, v ast.Variable, attrs ast.Nodes[ast.AttributeGroup], doc ast.Span) []field {
-	f := field{name: strings.TrimPrefix(v.Span().Text(s.src), variablePrefix)}
+	f := field{name: s.f.Variable(v)}
 	mapped := false
 	s.mappings(attrs, doc, func(ro role, args []arg) {
 		switch ro.kind {
@@ -163,7 +151,7 @@ func (v value) className(namespace string) string {
 func (s *source) mappings(attrs ast.Nodes[ast.AttributeGroup], doc ast.Span, visit func(role, []arg)) {
 	for _, g := range attrs.All() {
 		for _, a := range g.Attrs().All() {
-			r, ok := s.names.Lookup(a.Name().ID())
+			r, ok := s.f.Names.Lookup(a.Name().ID())
 			if !ok {
 				continue
 			}
@@ -174,7 +162,7 @@ func (s *source) mappings(attrs ast.Nodes[ast.AttributeGroup], doc ast.Span, vis
 			s.args = s.args[:0]
 			for _, x := range a.Args().Args().All() {
 				if !x.Name().IsNil() {
-					s.args = append(s.args, arg{key: x.Name().Span().Text(s.src), v: s.value(x.Value())})
+					s.args = append(s.args, arg{key: x.Name().Span().Text(s.f.Src), v: s.value(x.Value())})
 				}
 			}
 			visit(ro, s.args)
@@ -186,7 +174,7 @@ func (s *source) mappings(attrs ast.Nodes[ast.AttributeGroup], doc ast.Span, vis
 }
 
 func (s *source) role(class string) (role, bool) {
-	s.lower = token.AppendLowerASCII(s.lower[:0], strings.TrimPrefix(class, namespaceSeparator))
+	s.lower = token.AppendLowerASCII(s.lower[:0], strings.TrimPrefix(class, token.TextNamespaceSeparator))
 	ro, ok := roles[string(s.lower)]
 	return ro, ok
 }
@@ -198,13 +186,13 @@ func (s *source) value(x ast.Expr) value {
 		if !named || !isClass {
 			return value{}
 		}
-		r, ok := s.names.Lookup(class.Name().ID())
+		r, ok := s.f.Names.Lookup(class.Name().ID())
 		if !ok {
 			return value{}
 		}
-		return classMember(strings.Clone(r.Name), name.Span().Text(s.src))
+		return classMember(strings.Clone(r.Name), name.Span().Text(s.f.Src))
 	}
-	v, ok := s.eval.Eval(x)
+	v, ok := s.f.Eval(x)
 	if !ok {
 		return value{}
 	}

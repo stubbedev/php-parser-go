@@ -141,7 +141,7 @@ func (g *generator) enqueue(name string) {
 }
 
 func (g *generator) resolve(name string) (class, bool) {
-	key := lower(name)
+	key := token.ToLowerASCII(name)
 	if r, ok := g.resolved[key]; ok {
 		return r.class, r.ok
 	}
@@ -205,7 +205,7 @@ func (app *App) render(classes []class) []Source {
 	out := make([]Source, len(classes))
 	start := 0
 	for i, c := range classes {
-		path := strings.ReplaceAll(c.name, classPrefix, token.TextPathSeparator) + token.TextSourceExtension
+		path := strings.ReplaceAll(c.name, token.TextNamespaceSeparator, token.TextPathSeparator) + token.TextSourceExtension
 		out[i] = Source{Path: filepath.Join(app.generated, filepath.FromSlash(path)), Src: all[start:ends[i]]}
 		start = ends[i]
 	}
@@ -242,7 +242,7 @@ func renderExtension(app *App, dst []byte, c class, short string) []byte {
 }
 
 func (app *App) accessors(dst []byte, base, end string) []byte {
-	attributes := app.attributes[lower(base)]
+	attributes := app.attributes[token.ToLowerASCII(base)]
 	for _, a := range attributes {
 		dst = append(fmt.Appendf(dst, getterTemplate, a.typ, nullableDoc, a.method), end...)
 		dst = append(fmt.Appendf(dst, setterTemplate, a.typ, a.param, a.method, a.param), end...)

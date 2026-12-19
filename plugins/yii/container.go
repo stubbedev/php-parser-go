@@ -2,6 +2,7 @@ package yii
 
 import (
 	"github.com/stubbedev/php-parser-go/analyzer"
+	"github.com/stubbedev/php-parser-go/plugins/extension"
 	"github.com/stubbedev/php-parser-go/token"
 	"github.com/stubbedev/php-parser-go/types"
 )
@@ -12,11 +13,11 @@ const (
 	getIdentityMethod  = "getIdentity"
 )
 
-func (r *resolver) containerReturns() []returnExtension {
-	return []returnExtension{
-		{[]analyzer.Callee{{Class: classBaseYii, Name: createObjectMethod}, {Class: classContainer, Name: getMethod}, {Class: classPsrContainer, Name: getMethod}}, r.instance},
-		{[]analyzer.Callee{{Class: classModule, Name: getMethod}}, r.located},
-		{[]analyzer.Callee{{Class: classWebUser, Name: getIdentityMethod}}, r.identity},
+func (r *resolver) containerReturns() []extension.Return {
+	return []extension.Return{
+		{On: []analyzer.Callee{{Class: classBaseYii, Name: createObjectMethod}, {Class: classContainer, Name: getMethod}, {Class: extension.ClassPsrContainer, Name: getMethod}}, Of: r.instance},
+		{On: extension.Callees(classModule, getMethod), Of: r.located},
+		{On: extension.Callees(classWebUser, getIdentityMethod), Of: r.identity},
 	}
 }
 

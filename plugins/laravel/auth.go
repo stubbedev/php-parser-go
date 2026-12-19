@@ -2,6 +2,7 @@ package laravel
 
 import (
 	"github.com/stubbedev/php-parser-go/analyzer"
+	"github.com/stubbedev/php-parser-go/plugins/extension"
 	"github.com/stubbedev/php-parser-go/token"
 	"github.com/stubbedev/php-parser-go/types"
 )
@@ -13,13 +14,13 @@ const (
 	guardMethod  = guardKey
 )
 
-func (r *resolver) authReturns() []returnExtension {
-	return []returnExtension{
-		{[]analyzer.Callee{{Name: authFunction}}, r.authHelper},
-		{[]analyzer.Callee{{Class: classAuthFactory, Name: guardMethod}, {Class: classAuthFacade, Name: guardMethod}}, r.guard},
-		{[]analyzer.Callee{{Class: classGuard, Name: userMethod}, {Class: classAuthFacade, Name: userMethod}}, r.guardUser},
-		{[]analyzer.Callee{{Class: classRequest, Name: userMethod}}, r.requestUser},
-		{[]analyzer.Callee{{Class: classRequest, Name: routeMethod}}, r.route},
+func (r *resolver) authReturns() []extension.Return {
+	return []extension.Return{
+		{On: []analyzer.Callee{{Name: authFunction}}, Of: r.authHelper},
+		{On: []analyzer.Callee{{Class: classAuthFactory, Name: guardMethod}, {Class: classAuthFacade, Name: guardMethod}}, Of: r.guard},
+		{On: []analyzer.Callee{{Class: classGuard, Name: userMethod}, {Class: classAuthFacade, Name: userMethod}}, Of: r.guardUser},
+		{On: extension.Callees(classRequest, userMethod), Of: r.requestUser},
+		{On: extension.Callees(classRequest, routeMethod), Of: r.route},
 	}
 }
 
@@ -58,8 +59,8 @@ func guardType(dst *types.Arena, g guard) types.Type {
 }
 
 func (r *resolver) guardUser(c analyzer.Call) (types.Type, bool) {
-	if c.Receiver.Kind() == types.KindNamed && c.Receiver.Len() > 0 && c.Receiver.At(0).Kind() == types.KindNamed {
-		return c.Arena.Union(c.Arena.Import(c.Receiver.At(0)), c.Arena.Null()), true
+	if model, ok := extension.TypeArg(c.Receiver); ok && model.Kind() == types.KindNamed {
+		return c.Arena.Union(c.Arena.Import(model), c.Arena.Null()), true
 	}
 	g, ok := r.app.defaultGuardOf()
 	return user(c.Arena, g, ok)

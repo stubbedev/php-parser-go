@@ -2,16 +2,12 @@ package yii
 
 import (
 	"bytes"
-	"errors"
-	"fmt"
-	"runtime"
 	"strings"
-	"sync"
-	"sync/atomic"
 
 	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/hostfs"
-	discovery "github.com/stubbedev/php-parser-go/laravel"
+	"github.com/stubbedev/php-parser-go/phpfile"
+	"github.com/stubbedev/php-parser-go/plugins/extension"
 	"github.com/stubbedev/php-parser-go/symbols"
 	"github.com/stubbedev/php-parser-go/token"
 )
@@ -34,35 +30,7 @@ var scanWords = [...][]byte{
 }
 
 func (app *App) scanSources(r *reader, paths []string) {
-	hits := make([]string, len(paths))
-	errs := make([]error, len(paths))
-	var next atomic.Int64
-	var workers sync.WaitGroup
-	for range min(runtime.GOMAXPROCS(0), len(paths)) {
-		workers.Go(func() {
-			files := hostfs.NewReader(r.fsys)
-			for i := next.Add(1) - 1; i < int64(len(paths)); i = next.Add(1) - 1 {
-				data, err := files.Read(paths[i])
-				if err != nil {
-					errs[i] = fmt.Errorf(errReading, paths[i], err)
-					continue
-				}
-				if interesting(data) {
-					hits[i] = string(data)
-				}
-			}
-		})
-	}
-	workers.Wait()
-	for i, src := range hits {
-		if src == token.TextNone {
-			continue
-		}
-		if err := discovery.Inspect(paths[i], src, func(f *discovery.File) { app.scan(r, &source{f: f}) }); err != nil {
-			r.fail(err)
-		}
-	}
-	if err := errors.Join(errs...); err != nil {
+	if err := phpfile.Scan(hostfs.NewReader(r.fsys), paths, interesting, func(f *phpfile.File) { app.scan(r, &source{f: f}) }); err != nil {
 		r.fail(err)
 	}
 }
@@ -85,11 +53,11 @@ func interesting(src []byte) bool {
 func (app *App) scan(r *reader, src *source) {
 	ast.Walk(src.f.Tree.Program().Node(), func(n ast.Node) bool {
 		decl, ok := symbols.ClassDeclOf(n)
-		if !ok || decl.Name.IsNil() {
+		if !ok {
 			return true
 		}
-		if ref, ok := src.f.Names.Lookup(decl.Name.ID()); ok {
-			app.classDecl(r, src, ref.Name, decl)
+		if class, ok := src.f.Declared(decl); ok {
+			app.classDecl(r, src, class, decl)
 		}
 		return true
 	})
@@ -120,9 +88,9 @@ func (app *App) classDecl(r *reader, src *source, class string, decl symbols.Cla
 					app.finders[strings.Clone(class)] = strings.Clone(query)
 					app.queries[strings.Clone(query)] = strings.Clone(class)
 				}
-			case len(name) > len(getterPrefix) && strings.EqualFold(name[:len(getterPrefix)], getterPrefix):
+			case extension.HasPrefixFold(name, getterPrefix):
 				if rel, ok := r.relation(returned); ok {
-					app.relations[member{strings.Clone(class), strings.ToLower(name)}] = rel
+					app.relations[extension.Member{Class: strings.Clone(class), Name: strings.ToLower(name)}] = rel
 				}
 			}
 		}
@@ -136,14 +104,13 @@ func (r *reader) relation(v value) (relation, bool) {
 		if !ok {
 			return relation{}, false
 		}
-		this, isVar := ast.As[ast.Variable](call.Object())
-		if !isVar || variable(this, f.Src) != token.TextThis {
+		if !f.IsThis(call.Object()) {
 			x = call.Object()
 			continue
 		}
-		many := is(f, call.Name(), hasManyMethod)
+		many := f.Is(call.Name(), hasManyMethod)
 		args := call.Args().Args()
-		if !many && !is(f, call.Name(), hasOneMethod) || args.Len() == 0 {
+		if !many && !f.Is(call.Name(), hasOneMethod) || args.Len() == 0 {
 			return relation{}, false
 		}
 		model, ok := r.text(value{src: v.src, x: args.At(0).Value()})

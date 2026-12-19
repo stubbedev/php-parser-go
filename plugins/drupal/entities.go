@@ -1,13 +1,11 @@
 package drupal
 
 import (
-	"fmt"
+	"bytes"
 	"strings"
 
 	"github.com/stubbedev/php-parser-go/ast"
-	"github.com/stubbedev/php-parser-go/consteval"
-	"github.com/stubbedev/php-parser-go/names"
-	"github.com/stubbedev/php-parser-go/parser"
+	"github.com/stubbedev/php-parser-go/phpfile"
 	"github.com/stubbedev/php-parser-go/token"
 )
 
@@ -89,56 +87,43 @@ type entityType struct {
 
 func (e *entityType) setHandler(key, class string) {
 	if h, ok := handlerOf(key); ok && class != token.TextNone {
-		e.handlers[h] = strings.Clone(strings.TrimPrefix(class, sep))
+		e.handlers[h] = strings.Clone(strings.TrimPrefix(class, token.TextNamespaceSeparator))
 	}
 }
 
 func readEntityTypes(files reader, paths []string) ([]entityType, error) {
 	var out []entityType
-	for _, path := range paths {
-		src, err := files.read(path)
-		if err != nil {
-			return nil, err
-		}
-		if !strings.Contains(src, entityNeedle) {
-			continue
-		}
-		err = parser.Inspect(src, token.Latest, func(tree *ast.File) {
-			table := names.Resolve(tree, src)
-			ast.Walk(tree.Program().Node(), func(n ast.Node) bool {
-				decl, ok := ast.As[ast.ClassDecl](n)
-				if !ok {
-					return true
+	err := phpfile.Scan(files.r, paths, func(src []byte) bool { return bytes.Contains(src, []byte(entityNeedle)) }, func(f *phpfile.File) {
+		ast.Walk(f.Tree.Program().Node(), func(n ast.Node) bool {
+			decl, ok := ast.As[ast.ClassDecl](n)
+			if !ok {
+				return true
+			}
+			if r, ok := f.Names.Lookup(decl.Name().ID()); ok {
+				if e, ok := declaredEntityType(f, decl); ok {
+					e.class = strings.Clone(r.Name)
+					out = append(out, e)
 				}
-				if r, ok := table.Lookup(decl.Name().ID()); ok {
-					if e, ok := declaredEntityType(decl, src, table); ok {
-						e.class = strings.Clone(r.Name)
-						out = append(out, e)
-					}
-				}
-				return false
-			})
+			}
+			return false
 		})
-		if err != nil {
-			return nil, fmt.Errorf(errParsing, path, err)
-		}
-	}
-	return out, nil
+	})
+	return out, err
 }
 
-func declaredEntityType(decl ast.ClassDecl, src string, table *names.Table) (entityType, bool) {
+func declaredEntityType(f *phpfile.File, decl ast.ClassDecl) (entityType, bool) {
 	for _, group := range decl.Attrs().All() {
 		for _, attr := range group.Attrs().All() {
-			if e, ok := attributeEntityType(attr, src, table); ok {
+			if e, ok := attributeEntityType(f, attr); ok {
 				return e, true
 			}
 		}
 	}
-	return annotationEntityType(decl.Doc().Text(src))
+	return annotationEntityType(decl.Doc().Text(f.Src))
 }
 
-func attributeEntityType(attr ast.Attribute, src string, table *names.Table) (entityType, bool) {
-	r, ok := table.Lookup(attr.Name().ID())
+func attributeEntityType(f *phpfile.File, attr ast.Attribute) (entityType, bool) {
+	r, ok := f.Names.Lookup(attr.Name().ID())
 	if !ok {
 		return entityType{}, false
 	}
@@ -147,15 +132,13 @@ func attributeEntityType(attr ast.Attribute, src string, table *names.Table) (en
 		return entityType{}, false
 	}
 	e := entityType{kind: kind}
-	eval := consteval.New(src, table)
 	for _, arg := range attr.Args().Args().All() {
 		if arg.Name().IsNil() {
 			continue
 		}
-		switch arg.Name().Span().Text(src) {
+		switch arg.Name().Span().Text(f.Src) {
 		case idKey:
-			if v, ok := eval.Eval(arg.Value()); ok {
-				id, _ := v.Text()
+			if id, ok := f.Literal(arg.Value()); ok {
 				e.id = strings.Clone(id)
 			}
 		case handlersKey:
@@ -167,13 +150,9 @@ func attributeEntityType(attr ast.Attribute, src string, table *names.Table) (en
 				if item.IsNil() || item.Key().IsNil() {
 					continue
 				}
-				key, keyed := eval.Eval(item.Key())
-				class, valued := eval.Eval(item.Value())
-				if keyed && valued {
-					k, _ := key.Text()
-					c, _ := class.Text()
-					e.setHandler(k, c)
-				}
+				k, _ := f.Literal(item.Key())
+				c, _ := f.Literal(item.Value())
+				e.setHandler(k, c)
 			}
 		}
 	}

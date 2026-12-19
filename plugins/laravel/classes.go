@@ -5,7 +5,6 @@ const (
 	classModel            = `Illuminate\Database\Eloquent\Model`
 	classEloquentBuilder  = `Illuminate\Database\Eloquent\Builder`
 	classEloquentCollect  = `Illuminate\Database\Eloquent\Collection`
-	classCollection       = `Illuminate\Support\Collection`
 	classArrayObject      = `Illuminate\Database\Eloquent\Casts\ArrayObject`
 	classStringable       = `Illuminate\Support\Stringable`
 	classCarbon           = `Illuminate\Support\Carbon`
@@ -37,6 +36,5 @@ const (
 	classCloud            = `Illuminate\Contracts\Filesystem\Cloud`
 	classFilesystemAdapt  = `Illuminate\Filesystem\FilesystemAdapter`
 	classFactory          = `Illuminate\Database\Eloquent\Factories\Factory`
-	classFacade           = `Illuminate\Support\Facades\Facade`
 	classMacroable        = `Illuminate\Support\Traits\Macroable`
 )

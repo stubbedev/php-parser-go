@@ -5,13 +5,13 @@ import (
 
 	"github.com/stubbedev/php-parser-go/analyzer"
 	"github.com/stubbedev/php-parser-go/codex"
+	"github.com/stubbedev/php-parser-go/plugins/extension"
 	"github.com/stubbedev/php-parser-go/token"
 	"github.com/stubbedev/php-parser-go/types"
 )
 
 const (
 	classDrupal            = "Drupal"
-	classPsrContainer      = "Psr\\Container\\ContainerInterface"
 	classSymfonyContainer  = "Symfony\\Component\\DependencyInjection\\ContainerInterface"
 	classEntityTypeManager = "Drupal\\Core\\Entity\\EntityTypeManagerInterface"
 	classEntityStorage     = "Drupal\\Core\\Entity\\EntityStorageInterface"
@@ -42,15 +42,6 @@ const (
 	countedQueryArgs       = 2
 )
 
-type returnExtension struct {
-	callees []analyzer.Callee
-	typeOf  func(c analyzer.Call) (types.Type, bool)
-}
-
-func (e returnExtension) Callees() []analyzer.Callee { return e.callees }
-
-func (e returnExtension) ReturnType(c analyzer.Call) (types.Type, bool) { return e.typeOf(c) }
-
 type fieldRole uint8
 
 const (
@@ -63,80 +54,52 @@ type resolver struct {
 	cb        *codex.Codebase
 	site      *Site
 	arena     *types.Arena
-	services  map[string]types.Type
+	services  extension.Memo[types.Type]
 	byID      map[string]int
 	byClass   map[string]int
-	byStorage map[string]int
-	fields    map[string]fieldRole
+	byStorage extension.Memo[int]
+	fields    extension.Memo[fieldRole]
 }
 
 func Extensions(cb *codex.Codebase, site *Site) analyzer.Extensions {
 	r := &resolver{
-		cb: cb, site: site, arena: types.NewArena(), services: map[string]types.Type{},
+		cb: cb, site: site, arena: types.NewArena(), services: extension.Memo[types.Type]{},
 		byID: make(map[string]int, len(site.entities)), byClass: make(map[string]int, len(site.entities)),
-		byStorage: map[string]int{}, fields: map[string]fieldRole{},
+		byStorage: extension.Memo[int]{}, fields: extension.Memo[fieldRole]{},
 	}
 	for i, e := range site.entities {
 		r.byID[e.id] = i
 		r.byClass[e.class] = i
 	}
-	returns := []returnExtension{
-		{callees: []analyzer.Callee{{Class: classDrupal, Name: methodService}, {Class: classPsrContainer, Name: methodGet}, {Class: classSymfonyContainer, Name: methodGet}}, typeOf: r.serviceReturn},
-		{callees: []analyzer.Callee{{Class: classDrupal, Name: methodEntityQuery}}, typeOf: r.entityQueryReturn},
-		{callees: []analyzer.Callee{{Class: classEntityStorage, Name: methodLoad}, {Class: classEntityStorage, Name: methodLoadUnchanged}, {Class: classRevisionStorage, Name: methodLoadRevision}}, typeOf: r.loadReturn},
-		{callees: []analyzer.Callee{{Class: classEntityStorage, Name: methodLoadMultiple}, {Class: classEntityStorage, Name: methodLoadByProperties}}, typeOf: r.loadMultipleReturn},
-		{callees: []analyzer.Callee{{Class: classEntityStorage, Name: methodCreate}}, typeOf: r.createReturn},
-		{callees: []analyzer.Callee{{Class: classEntityStorage, Name: methodGetQuery}}, typeOf: r.getQueryReturn},
-		{callees: []analyzer.Callee{{Class: classQuery, Name: methodCount}}, typeOf: r.countReturn},
-		{callees: []analyzer.Callee{{Class: classQuery, Name: methodExecute}}, typeOf: r.executeReturn},
+	returns := []extension.Return{
+		{On: []analyzer.Callee{{Class: classDrupal, Name: methodService}, {Class: extension.ClassPsrContainer, Name: methodGet}, {Class: classSymfonyContainer, Name: methodGet}}, Of: r.serviceReturn},
+		{On: []analyzer.Callee{{Class: classDrupal, Name: methodEntityQuery}}, Of: r.entityQueryReturn},
+		{On: []analyzer.Callee{{Class: classEntityStorage, Name: methodLoad}, {Class: classEntityStorage, Name: methodLoadUnchanged}, {Class: classRevisionStorage, Name: methodLoadRevision}}, Of: r.loadReturn},
+		{On: []analyzer.Callee{{Class: classEntityStorage, Name: methodLoadMultiple}, {Class: classEntityStorage, Name: methodLoadByProperties}}, Of: r.loadMultipleReturn},
+		{On: []analyzer.Callee{{Class: classEntityStorage, Name: methodCreate}}, Of: r.createReturn},
+		{On: []analyzer.Callee{{Class: classEntityStorage, Name: methodGetQuery}}, Of: r.getQueryReturn},
+		{On: []analyzer.Callee{{Class: classQuery, Name: methodCount}}, Of: r.countReturn},
+		{On: []analyzer.Callee{{Class: classQuery, Name: methodExecute}}, Of: r.executeReturn},
 	}
 	for h, spec := range handlers {
-		returns = append(returns, returnExtension{
-			callees: []analyzer.Callee{{Class: classEntityTypeManager, Name: spec.method}},
-			typeOf:  func(c analyzer.Call) (types.Type, bool) { return r.handlerReturn(c, handler(h)) },
+		returns = append(returns, extension.Return{
+			On: extension.Callees(classEntityTypeManager, spec.method),
+			Of: func(c analyzer.Call) (types.Type, bool) { return r.handlerReturn(c, handler(h)) },
 		})
 	}
-	out := analyzer.Extensions{Properties: []analyzer.PropertiesExtension{r}, ReturnTypes: make([]analyzer.ReturnTypeExtension, 0, len(returns))}
-	for _, e := range returns {
-		out.ReturnTypes = append(out.ReturnTypes, e)
-	}
-	return out
-}
-
-func literalArg(c analyzer.Call) (string, bool) {
-	if len(c.Args) == 0 {
-		return token.TextNone, false
-	}
-	switch t := c.Args[0]; t.Kind() {
-	case types.KindStringLit:
-		return t.Literal(), true
-	case types.KindClassStringLit:
-		return t.Class(), true
-	}
-	return token.TextNone, false
+	return analyzer.Extensions{Properties: []analyzer.PropertiesExtension{r}, ReturnTypes: extension.ReturnTypes(returns)}
 }
 
 func (r *resolver) serviceReturn(c analyzer.Call) (types.Type, bool) {
-	id, ok := literalArg(c)
+	id, ok := extension.Text(extension.Arg(c, 0))
 	if !ok {
 		return types.Type{}, false
 	}
-	t := r.service(id)
-	if t.IsNil() {
-		return types.Type{}, false
-	}
-	return c.Arena.Import(t), true
+	return extension.Imported(c.Arena, r.service(id))
 }
 
 func (r *resolver) service(id string) types.Type {
-	if t, ok := r.services[id]; ok {
-		return t
-	}
-	key := strings.Clone(id)
-	r.services[key] = types.Type{}
-	t := r.serviceType(id)
-	r.services[key] = t
-	return t
+	return r.services.Get(id, func() types.Type { return r.serviceType(id) })
 }
 
 func (r *resolver) serviceType(id string) types.Type {
@@ -145,7 +108,7 @@ func (r *resolver) serviceType(id string) types.Type {
 		return types.Type{}
 	}
 	if s.class != token.TextNone {
-		return r.named(s.class)
+		return extension.Named(r.cb, r.arena, s.class)
 	}
 	owner := s.factory.class
 	if s.factory.service != token.TextNone {
@@ -166,16 +129,8 @@ func (r *resolver) serviceType(id string) types.Type {
 	return look.Type(r.arena)
 }
 
-func (r *resolver) named(class string) types.Type {
-	k, ok := r.cb.Class(class)
-	if !ok {
-		return types.Type{}
-	}
-	return r.arena.Named(k.Name(), types.Exact)
-}
-
 func (r *resolver) entityByID(c analyzer.Call) (entityType, bool) {
-	id, ok := literalArg(c)
+	id, ok := extension.Text(extension.Arg(c, 0))
 	if !ok {
 		return entityType{}, false
 	}
@@ -228,9 +183,10 @@ func (r *resolver) entityOf(receiver types.Type) (entityType, bool) {
 }
 
 func (r *resolver) storageEntity(class string) int {
-	if i, ok := r.byStorage[class]; ok {
-		return i
-	}
+	return r.byStorage.Get(class, func() int { return r.storageOf(class) })
+}
+
+func (r *resolver) storageOf(class string) int {
 	found := noEntity
 	for i, e := range r.site.entities {
 		k, ok := r.cb.Class(e.handlers[storageHandler])
@@ -243,7 +199,6 @@ func (r *resolver) storageEntity(class string) int {
 		}
 		found = i
 	}
-	r.byStorage[strings.Clone(class)] = found
 	return found
 }
 
@@ -316,16 +271,13 @@ func (r *resolver) Property(dst *types.Arena, x analyzer.MemberAccess) (types.Ty
 }
 
 func (r *resolver) fieldRole(k codex.Class) fieldRole {
-	role, ok := r.fields[k.Name()]
-	if ok {
-		return role
-	}
-	switch {
-	case k.Extends(classFieldItemList) || k.Extends(classFieldItem):
-		role = fieldValue
-	case k.Extends(classFieldable) || k.Extends(classEntity) && r.cb.Extends(classContentEntity, k.Name()):
-		role = fieldHost
-	}
-	r.fields[strings.Clone(k.Name())] = role
-	return role
+	return r.fields.Get(k.Name(), func() fieldRole {
+		switch {
+		case k.Extends(classFieldItemList) || k.Extends(classFieldItem):
+			return fieldValue
+		case k.Extends(classFieldable) || k.Extends(classEntity) && r.cb.Extends(classContentEntity, k.Name()):
+			return fieldHost
+		}
+		return notField
+	})
 }

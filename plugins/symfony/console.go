@@ -2,6 +2,7 @@ package symfony
 
 import (
 	"github.com/stubbedev/php-parser-go/analyzer"
+	"github.com/stubbedev/php-parser-go/plugins/extension"
 	"github.com/stubbedev/php-parser-go/types"
 )
 
@@ -20,19 +21,19 @@ const (
 
 var implicitModes = [...]string{argumentInput: flagOptional, optionInput: flagValueNone}
 
-func (r *resolver) consoleReturns() []returnExtension {
-	return []returnExtension{
-		{[]analyzer.Callee{{Class: classInput, Name: getArgumentMethod}}, func(c analyzer.Call) (types.Type, bool) { return lookup(c, r.arguments) }},
-		{[]analyzer.Callee{{Class: classInput, Name: getOptionMethod}}, func(c analyzer.Call) (types.Type, bool) { return lookup(c, r.options) }},
+func (r *resolver) consoleReturns() []extension.Return {
+	return []extension.Return{
+		{On: []analyzer.Callee{{Class: classInput, Name: getArgumentMethod}}, Of: func(c analyzer.Call) (types.Type, bool) { return lookup(c, r.arguments) }},
+		{On: []analyzer.Callee{{Class: classInput, Name: getOptionMethod}}, Of: func(c analyzer.Call) (types.Type, bool) { return lookup(c, r.options) }},
 	}
 }
 
 func lookup(c analyzer.Call, defined map[string]types.Type) (types.Type, bool) {
-	name, ok := literal(arg(c, 0))
+	name, ok := textArg(c, 0)
 	if !ok {
 		return types.Type{}, false
 	}
-	return imported(c, defined[name])
+	return extension.Imported(c.Arena, defined[name])
 }
 
 func (r *resolver) inputTypes() (arguments, options map[string]types.Type) {

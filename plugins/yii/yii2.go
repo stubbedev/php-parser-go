@@ -1,20 +1,19 @@
 package yii
 
 import (
-	"fmt"
-	"io/fs"
 	"path/filepath"
 	"strings"
 
 	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/composer"
+	"github.com/stubbedev/php-parser-go/phpfile"
+	"github.com/stubbedev/php-parser-go/token"
 )
 
 const (
 	configDir         = "config"
 	anyDir            = "*"
-	anyConfig         = "*" + phpExtension
-	phpExtension      = ".php"
+	anyConfig         = "*" + token.TextSourceExtension
 	componentsKey     = "components"
 	containerKey      = "container"
 	definitionsKey    = "definitions"
@@ -67,7 +66,7 @@ func (app *App) readCore(r *reader, autoload *composer.Autoload, class string) {
 		}
 		m, ok := src.f.Method(coreComponentsFor)
 		if !ok || m.Body().IsNil() {
-			r.fail(fmt.Errorf(errNoMethod, candidate, class, coreComponentsFor))
+			r.fail(phpfile.MissingMethod(candidate, class, coreComponentsFor))
 			return
 		}
 		core := map[string]string{}
@@ -83,7 +82,7 @@ func (app *App) readCore(r *reader, autoload *composer.Autoload, class string) {
 		app.core[class] = core
 		return
 	}
-	r.fail(fmt.Errorf(errNoClass, class, fs.ErrNotExist))
+	r.fail(phpfile.MissingClass(class))
 }
 
 func (app *App) readConfig(r *reader, path string, pending []configured) []configured {

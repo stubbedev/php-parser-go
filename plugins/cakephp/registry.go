@@ -3,6 +3,7 @@ package cakephp
 import (
 	"strings"
 
+	"github.com/stubbedev/php-parser-go/plugins/extension"
 	"github.com/stubbedev/php-parser-go/token"
 )
 
@@ -62,20 +63,20 @@ func (r *resolver) lookup(in registry, name string) (string, bool) {
 }
 
 func (r *resolver) find(in registry, name string) string {
-	if strings.Contains(name, textBackslash) {
+	if strings.Contains(name, token.TextNamespaceSeparator) {
 		return r.existing(name)
 	}
 	plugin, base := pluginSplit(name)
 	prefixes := [...]string{r.app.namespace, cakeNamespace}
 	candidates := prefixes[:]
 	if plugin != token.TextNone {
-		prefixes[0] = strings.ReplaceAll(plugin, textSlash, textBackslash)
+		prefixes[0] = strings.ReplaceAll(plugin, textSlash, token.TextNamespaceSeparator)
 		candidates = prefixes[:1]
 	}
 	l := layouts[in]
 	for _, dir := range l.dirs {
 		for _, prefix := range candidates {
-			if class := r.existing(prefix + textBackslash + dir + textBackslash + base + l.suffix); class != token.TextNone {
+			if class := r.existing(prefix + token.TextNamespaceSeparator + dir + token.TextNamespaceSeparator + base + l.suffix); class != token.TextNone {
 				return class
 			}
 		}
@@ -84,9 +85,6 @@ func (r *resolver) find(in registry, name string) string {
 }
 
 func (r *resolver) existing(name string) string {
-	k, ok := r.cb.Class(name)
-	if !ok {
-		return token.TextNone
-	}
-	return k.Name()
+	class, _ := extension.Canonical(r.cb, name)
+	return class
 }

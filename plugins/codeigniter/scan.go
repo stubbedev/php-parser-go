@@ -5,15 +5,14 @@ import (
 	"strings"
 
 	"github.com/stubbedev/php-parser-go/ast"
-	discovery "github.com/stubbedev/php-parser-go/laravel"
+	"github.com/stubbedev/php-parser-go/phpfile"
 	"github.com/stubbedev/php-parser-go/symbols"
 	"github.com/stubbedev/php-parser-go/token"
 )
 
 const (
 	appNamespaceConst = "APP_NAMESPACE"
-	defineFunction    = "define"
-	returnTypeNeedle  = string(rune(token.CharDollar)) + returnTypeProp
+	returnTypeNeedle  = token.TextVariablePrefix + returnTypeProp
 	createTableNeedle = createTable + string(rune(token.CharLeftParen))
 	addField          = "addField"
 	createTable       = "createTable"
@@ -28,22 +27,22 @@ func interesting(src []byte) bool {
 	return bytes.Contains(src, []byte(appNamespaceConst)) || bytes.Contains(src, []byte(returnTypeNeedle)) || bytes.Contains(src, []byte(createTableNeedle))
 }
 
-func (app *App) scan(f *discovery.File) {
+func (app *App) scan(f *phpfile.File) {
 	s := scanner{app: app, f: f, models: strings.Contains(f.Src, returnTypeNeedle)}
 	ast.Walk(f.Tree.Program().Node(), s.visit)
 }
 
 type scanner struct {
 	app     *App
-	f       *discovery.File
+	f       *phpfile.File
 	models  bool
 	pending []field
 }
 
 func (s *scanner) visit(n ast.Node) bool {
-	if decl, ok := symbols.ClassDeclOf(n); ok && s.models && !decl.Name.IsNil() {
-		if r, ok := s.f.Names.Lookup(decl.Name.ID()); ok {
-			s.app.models = append(s.app.models, strings.Clone(r.Name))
+	if decl, ok := symbols.ClassDeclOf(n); ok && s.models {
+		if class, ok := s.f.Declared(decl); ok {
+			s.app.models = append(s.app.models, strings.Clone(class))
 		}
 	}
 	switch n.Kind() {
@@ -58,7 +57,7 @@ func (s *scanner) visit(n ast.Node) bool {
 func (s *scanner) define(call ast.Call) {
 	fetch, ok := ast.As[ast.ConstFetch](call.Callee())
 	args := call.Args().Args()
-	if !ok || args.Len() != defineArgs || !strings.EqualFold(fetch.Name().Span().Text(s.f.Src), defineFunction) {
+	if !ok || args.Len() != defineArgs || s.f.Function(fetch) != token.TextDefine {
 		return
 	}
 	name, named := s.f.Text(args.At(0).Value())
@@ -69,13 +68,12 @@ func (s *scanner) define(call ast.Call) {
 }
 
 func (s *scanner) forge(call ast.MethodCall) {
-	id, ok := ast.As[ast.IdentifierExpr](call.Name())
 	args := call.Args().Args()
-	if !ok || args.Len() == 0 {
+	if args.Len() == 0 {
 		return
 	}
 	arg := args.At(0).Value()
-	switch name := id.Span().Text(s.f.Src); {
+	switch name := s.f.Identifier(call.Name()); {
 	case strings.EqualFold(name, addField):
 		s.addFields(arg)
 	case strings.EqualFold(name, createTable):
@@ -101,29 +99,10 @@ func (s *scanner) addFields(arg ast.Expr) {
 		if !named || !isArray {
 			continue
 		}
-		sqlType, _ := s.text(options, typeOption)
-		c := column{typ: affinity(sqlType), nullable: s.flag(options, nullOption) && !s.flag(options, autoIncrement)}
+		sqlType, _ := s.f.TextItem(options, typeOption)
+		null, _ := s.f.BoolItem(options, nullOption)
+		increments, _ := s.f.BoolItem(options, autoIncrement)
+		c := column{typ: affinity(sqlType), nullable: null && !increments}
 		s.pending = append(s.pending, field{name: strings.Clone(name), column: c})
 	}
-}
-
-func (s *scanner) text(a ast.Array, key string) (string, bool) {
-	x, ok := s.f.Item(a, key)
-	if !ok {
-		return token.TextNone, false
-	}
-	return s.f.Text(x)
-}
-
-func (s *scanner) flag(a ast.Array, key string) bool {
-	x, ok := s.f.Item(a, key)
-	if !ok {
-		return false
-	}
-	v, ok := s.f.Eval(x)
-	if !ok {
-		return false
-	}
-	set, _ := v.Bool()
-	return set
 }

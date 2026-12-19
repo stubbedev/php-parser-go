@@ -68,7 +68,7 @@ func (o *objectManager) implementation(name string) string {
 	key := string(o.key)
 	impl := name
 	for range len(o.app.preferences) {
-		next, ok := o.app.preferences[lower(impl)]
+		next, ok := o.app.preferences[token.ToLowerASCII(impl)]
 		if !ok {
 			break
 		}

@@ -1,10 +1,10 @@
 package prophecy
 
 import (
-	"strings"
-
 	"github.com/stubbedev/php-parser-go/analyzer"
 	"github.com/stubbedev/php-parser-go/codex"
+	"github.com/stubbedev/php-parser-go/plugins/extension"
+	"github.com/stubbedev/php-parser-go/plugins/phpunit"
 	"github.com/stubbedev/php-parser-go/types"
 )
 
@@ -13,7 +13,6 @@ const (
 	classMethodProphecy = `Prophecy\Prophecy\MethodProphecy`
 	classProphet        = `Prophecy\Prophet`
 	classProphecyTrait  = `Prophecy\PhpUnit\ProphecyTrait`
-	classTestCase       = `PHPUnit\Framework\TestCase`
 
 	methodProphesize    = "prophesize"
 	methodReveal        = "reveal"
@@ -27,34 +26,19 @@ type resolver struct {
 	method types.Type
 }
 
-type returnExtension struct {
-	callees []analyzer.Callee
-	typeOf  func(c analyzer.Call) (types.Type, bool)
-}
-
-func (e returnExtension) Callees() []analyzer.Callee { return e.callees }
-
-func (e returnExtension) ReturnType(c analyzer.Call) (types.Type, bool) { return e.typeOf(c) }
-
 func Extensions(cb *codex.Codebase) analyzer.Extensions {
 	a := types.NewArena()
-	r := &resolver{cb: cb, method: a.Callable(types.CallableSpec{
-		Form: types.Closure, Signature: true,
-		Params: []types.Type{a.Param(types.ParamSpec{Type: a.Mixed(types.MixedAny), Name: extraArguments, Variadic: true, Optional: true})},
-		Return: a.Named(classMethodProphecy, types.Exact),
-	})}
+	r := &resolver{cb: cb, method: extension.Variadic(a, extraArguments, a.Named(classMethodProphecy, types.Exact))}
 	return analyzer.Extensions{
-		ReturnTypes: []analyzer.ReturnTypeExtension{
-			returnExtension{[]analyzer.Callee{
+		ReturnTypes: extension.ReturnTypes([]extension.Return{
+			{On: []analyzer.Callee{
 				{Class: classProphecyTrait, Name: methodProphesize},
 				{Class: classProphet, Name: methodProphesize},
-				{Class: classTestCase, Name: methodProphesize},
-			}, r.prophesize},
-			returnExtension{[]analyzer.Callee{{Class: classObjectProphecy, Name: methodReveal}}, reveal},
-			returnExtension{[]analyzer.Callee{
-				{Class: classObjectProphecy, Name: methodWillImplement}, {Class: classObjectProphecy, Name: methodWillExtend},
-			}, r.widen},
-		},
+				{Class: phpunit.ClassTestCase, Name: methodProphesize},
+			}, Of: r.prophesize},
+			{On: extension.Callees(classObjectProphecy, methodReveal), Of: reveal},
+			{On: extension.Callees(classObjectProphecy, methodWillImplement, methodWillExtend), Of: r.widen},
+		}),
 		Methods: []analyzer.MethodsExtension{r},
 	}
 }
@@ -67,10 +51,7 @@ func (r *resolver) Method(dst *types.Arena, x analyzer.MemberAccess) (types.Type
 }
 
 func (r *resolver) prophesize(c analyzer.Call) (types.Type, bool) {
-	if len(c.Args) == 0 {
-		return types.Type{}, false
-	}
-	t, ok := r.instance(c.Arena, c.Args[0])
+	t, ok := extension.Instance(r.cb, c.Arena, extension.Arg(c, 0))
 	if !ok {
 		return types.Type{}, false
 	}
@@ -80,10 +61,7 @@ func (r *resolver) prophesize(c analyzer.Call) (types.Type, bool) {
 func reveal(c analyzer.Call) (types.Type, bool) { return prophesied(c.Receiver) }
 
 func (r *resolver) widen(c analyzer.Call) (types.Type, bool) {
-	if len(c.Args) == 0 {
-		return types.Type{}, false
-	}
-	added, ok := r.instance(c.Arena, c.Args[0])
+	added, ok := extension.Instance(r.cb, c.Arena, extension.Arg(c, 0))
 	if !ok {
 		return types.Type{}, false
 	}
@@ -94,24 +72,8 @@ func (r *resolver) widen(c analyzer.Call) (types.Type, bool) {
 }
 
 func prophesied(t types.Type) (types.Type, bool) {
-	if t.Kind() != types.KindNamed || t.Len() == 0 || !strings.EqualFold(t.Class(), classObjectProphecy) {
+	if !extension.IsClass(t, classObjectProphecy) {
 		return types.Type{}, false
 	}
-	return t.At(0), true
-}
-
-func (r *resolver) instance(a *types.Arena, t types.Type) (types.Type, bool) {
-	switch t.Kind() {
-	case types.KindClassStringLit:
-		return a.Named(t.Class(), types.Exact), true
-	case types.KindClassString:
-		if of := t.Of(); !of.IsNil() {
-			return of, true
-		}
-	case types.KindStringLit:
-		if k, ok := r.cb.Class(t.Literal()); ok {
-			return a.Named(k.Name(), types.Exact), true
-		}
-	}
-	return types.Type{}, false
+	return extension.TypeArg(t)
 }

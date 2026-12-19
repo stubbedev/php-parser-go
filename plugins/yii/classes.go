@@ -15,7 +15,6 @@ const (
 	classActiveRecord     = `yii\db\ActiveRecord`
 	classActiveQuery      = `yii\db\ActiveQuery`
 	classActiveQueryIface = `yii\db\ActiveQueryInterface`
-	classPsrContainer     = `Psr\Container\ContainerInterface`
 	classReference        = `Yiisoft\Definitions\Reference`
 )
 

@@ -3,6 +3,8 @@ package wordpress
 import (
 	"github.com/stubbedev/php-parser-go/analyzer"
 	"github.com/stubbedev/php-parser-go/codex"
+	"github.com/stubbedev/php-parser-go/plugins/extension"
+	"github.com/stubbedev/php-parser-go/token"
 	"github.com/stubbedev/php-parser-go/types"
 )
 
@@ -14,16 +16,12 @@ const (
 )
 
 func Extensions(cb *codex.Codebase, site *Site) analyzer.Extensions {
-	returns := append(stringReturns(),
-		returning{functions(applyFilters), site.filtered(passed)},
-		returning{functions(applyFiltersRef, applyFiltersOld), site.filtered(firstItem)},
-	)
 	out := analyzer.Extensions{
-		ReturnTypes: make([]analyzer.ReturnTypeExtension, 0, len(returns)+1),
-		Specifiers:  []analyzer.TypeSpecifyingExtension{errorAssertion{assertError, false}, errorAssertion{assertNotError, true}},
-	}
-	for _, e := range returns {
-		out.ReturnTypes = append(out.ReturnTypes, e)
+		ReturnTypes: extension.ReturnTypes(stringReturns(), []extension.Return{
+			{On: extension.Callees(token.TextNone, applyFilters), Of: site.filtered(passed)},
+			{On: extension.Callees(token.TextNone, applyFiltersRef, applyFiltersOld), Of: site.filtered(firstItem)},
+		}),
+		Specifiers: extension.Specifiers([]*extension.Assertion{errorAssertion(assertError, false), errorAssertion(assertNotError, true)}),
 	}
 	if site.present&Core != 0 {
 		r := newRefined(cb)
@@ -82,18 +80,9 @@ func filterable(a *types.Arena) types.Mapping {
 	}
 }
 
-type errorAssertion struct {
-	method  string
-	negated bool
-}
-
-func (e errorAssertion) Callees() []analyzer.Callee {
-	return []analyzer.Callee{{Class: classUnitTestCase, Name: e.method}}
-}
-
-func (e errorAssertion) Specify(c analyzer.Call, when codex.AssertKind) []analyzer.Narrowing {
-	if when != codex.Asserts {
-		return nil
+func errorAssertion(method string, negated bool) *extension.Assertion {
+	return &extension.Assertion{
+		On: extension.Callees(classUnitTestCase, method), Arg: firstArg, Need: firstArg, Negated: negated,
+		Narrow: func(a *types.Arena, _ []types.Type) (types.Type, bool) { return a.Class(classError), true },
 	}
-	return []analyzer.Narrowing{{Arg: firstArg, Type: c.Arena.Class(classError), Negated: e.negated}}
 }

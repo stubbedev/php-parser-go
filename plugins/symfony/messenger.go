@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/stubbedev/php-parser-go/analyzer"
+	"github.com/stubbedev/php-parser-go/plugins/extension"
 	"github.com/stubbedev/php-parser-go/token"
 	"github.com/stubbedev/php-parser-go/types"
 )
@@ -18,14 +19,14 @@ const (
 	collectionSuffix  = "[]"
 )
 
-func (r *resolver) messengerReturns() []returnExtension {
-	return []returnExtension{
-		{[]analyzer.Callee{{Class: classHandleTrait, Name: handleMethod}}, r.handle},
-		{[]analyzer.Callee{{Class: classEnvelope, Name: lastMethod}}, r.lastStamp},
-		{[]analyzer.Callee{{Class: classEnvelope, Name: allMethod}}, r.allStamps},
-		{[]analyzer.Callee{{Class: classEventDispatcher, Name: dispatchMethod}}, dispatched},
-		{[]analyzer.Callee{{Class: classSerializer, Name: deserializeMethod}, {Class: classDenormalizer, Name: denormalizeMethod}}, r.deserialized},
-		{[]analyzer.Callee{{Class: classCache, Name: getMethod}}, cached},
+func (r *resolver) messengerReturns() []extension.Return {
+	return []extension.Return{
+		{On: []analyzer.Callee{{Class: classHandleTrait, Name: handleMethod}}, Of: r.handle},
+		{On: []analyzer.Callee{{Class: classEnvelope, Name: lastMethod}}, Of: r.lastStamp},
+		{On: []analyzer.Callee{{Class: classEnvelope, Name: allMethod}}, Of: r.allStamps},
+		{On: []analyzer.Callee{{Class: classEventDispatcher, Name: dispatchMethod}}, Of: dispatched},
+		{On: []analyzer.Callee{{Class: classSerializer, Name: deserializeMethod}, {Class: classDenormalizer, Name: denormalizeMethod}}, Of: r.deserialized},
+		{On: []analyzer.Callee{{Class: classCache, Name: getMethod}}, Of: cached},
 	}
 }
 
@@ -41,8 +42,8 @@ func (r *resolver) messageTypes() map[string]types.Type {
 		if !ok {
 			continue
 		}
-		key := lowerKey(message)
-		handler := lowerKey(h.class + h.method)
+		key := token.ToLowerASCII(message)
+		handler := token.ToLowerASCII(h.class + h.method)
 		if prior, ok := seen[key]; ok && prior.handler != handler {
 			returns = types.Type{}
 		}
@@ -62,7 +63,7 @@ func (r *resolver) handlerOf(h handler) (string, types.Type, bool) {
 	}
 	method := h.method
 	if method == token.TextNone {
-		method = invokeMethod
+		method = token.TextInvoke
 	}
 	look, ok := k.Method(method)
 	if !ok {
@@ -87,7 +88,7 @@ func (r *resolver) handlerOf(h handler) (string, types.Type, bool) {
 }
 
 func (r *resolver) handle(c analyzer.Call) (types.Type, bool) {
-	message := arg(c, 0)
+	message := extension.Arg(c, 0)
 	if message.Kind() != types.KindNamed {
 		return types.Type{}, false
 	}
@@ -95,19 +96,15 @@ func (r *resolver) handle(c analyzer.Call) (types.Type, bool) {
 	if !ok {
 		return types.Type{}, false
 	}
-	if t, ok := r.messages[string(r.lowered(k.Name()))]; ok {
-		return imported(c, t)
+	t, ok := r.inherited(k, r.messages)
+	if !ok {
+		return types.Type{}, false
 	}
-	for a := range k.Ancestors() {
-		if t, ok := r.messages[string(r.lowered(a.Name()))]; ok {
-			return imported(c, t)
-		}
-	}
-	return types.Type{}, false
+	return extension.Imported(c.Arena, t)
 }
 
 func (r *resolver) stamp(c analyzer.Call) types.Type {
-	class, ok := literal(arg(c, 0))
+	class, ok := textArg(c, 0)
 	if !ok {
 		return types.Type{}
 	}
@@ -135,7 +132,7 @@ func (r *resolver) allStamps(c analyzer.Call) (types.Type, bool) {
 }
 
 func dispatched(c analyzer.Call) (types.Type, bool) {
-	event := arg(c, 0)
+	event := extension.Arg(c, 0)
 	if event.Kind() != types.KindNamed {
 		return types.Type{}, false
 	}
@@ -143,7 +140,7 @@ func dispatched(c analyzer.Call) (types.Type, bool) {
 }
 
 func (r *resolver) deserialized(c analyzer.Call) (types.Type, bool) {
-	class, ok := literal(arg(c, 1))
+	class, ok := textArg(c, 1)
 	if !ok {
 		return types.Type{}, false
 	}
@@ -160,7 +157,7 @@ func (r *resolver) deserialized(c analyzer.Call) (types.Type, bool) {
 }
 
 func cached(c analyzer.Call) (types.Type, bool) {
-	callback := arg(c, 1)
+	callback := extension.Arg(c, 1)
 	if callback.Kind() != types.KindCallable || !callback.HasSignature() || callback.Return().IsNil() {
 		return types.Type{}, false
 	}

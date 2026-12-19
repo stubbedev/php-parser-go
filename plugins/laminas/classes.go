@@ -3,7 +3,6 @@ package laminas
 const (
 	classServiceManager      = `Laminas\ServiceManager\ServiceManager`
 	classServiceLocator      = `Laminas\ServiceManager\ServiceLocatorInterface`
-	classContainer           = `Psr\Container\ContainerInterface`
 	classControllerManager   = `Laminas\Mvc\Controller\ControllerManager`
 	classControllerPlugins   = `Laminas\Mvc\Controller\PluginManager`
 	classViewHelpers         = `Laminas\View\HelperPluginManager`

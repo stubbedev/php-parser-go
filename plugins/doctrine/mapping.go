@@ -1,11 +1,11 @@
 package doctrine
 
 import (
-	"fmt"
 	"io/fs"
 	"strings"
 
 	"github.com/stubbedev/php-parser-go/hostfs"
+	"github.com/stubbedev/php-parser-go/phpfile"
 	"github.com/stubbedev/php-parser-go/token"
 )
 
@@ -61,7 +61,7 @@ func Discover(fsys fs.FS, sources []string) (*Mapping, error) {
 func (m *Mapping) read(fsys fs.FS, path string) error {
 	src, err := hostfs.ReadString(fsys, path)
 	if err != nil {
-		return fmt.Errorf(errReading, path, err)
+		return phpfile.ReadError(path, err)
 	}
 	if hostfs.HasSuffix(path, xmlExtension) {
 		return m.readXML(path, src)
@@ -126,7 +126,7 @@ func qualifyClass(namespace, class string) string {
 }
 
 func namespaceOf(class string) string {
-	namespace, _, found := strings.CutLast(class, namespaceSeparator)
+	namespace, _, found := strings.CutLast(class, token.TextNamespaceSeparator)
 	if !found {
 		return token.TextNone
 	}
@@ -134,8 +134,8 @@ func namespaceOf(class string) string {
 }
 
 func qualify(namespace, class string) string {
-	if namespace == token.TextNone || strings.Contains(class, namespaceSeparator) {
-		return strings.TrimPrefix(class, namespaceSeparator)
+	if namespace == token.TextNone || strings.Contains(class, token.TextNamespaceSeparator) {
+		return strings.TrimPrefix(class, token.TextNamespaceSeparator)
 	}
-	return namespace + namespaceSeparator + class
+	return namespace + token.TextNamespaceSeparator + class
 }

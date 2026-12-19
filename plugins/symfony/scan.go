@@ -1,17 +1,15 @@
 package symfony
 
 import (
+	"bytes"
 	"errors"
-	"fmt"
 	"io/fs"
 	"strings"
 
 	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/composer"
 	"github.com/stubbedev/php-parser-go/consteval"
-	"github.com/stubbedev/php-parser-go/hostfs"
-	"github.com/stubbedev/php-parser-go/names"
-	"github.com/stubbedev/php-parser-go/parser"
+	"github.com/stubbedev/php-parser-go/phpfile"
 	"github.com/stubbedev/php-parser-go/symbols"
 	"github.com/stubbedev/php-parser-go/token"
 	"github.com/stubbedev/php-parser-go/types"
@@ -24,7 +22,6 @@ const (
 	addArgumentMethod      = "addArgument"
 	addOptionMethod        = "addOption"
 	dataClassKey           = "data_class"
-	invokeMethod           = "__invoke"
 	paramName              = "name"
 	paramMode              = "mode"
 	paramDefault           = "default"
@@ -84,37 +81,9 @@ type command struct {
 	attributed bool
 }
 
-type source struct {
-	src   string
-	names *names.Table
-	eval  consteval.Evaluator
-}
-
-func inspect(path, src string, use func(*ast.File, source)) error {
-	err := parser.Inspect(src, token.Latest, func(tree *ast.File) {
-		table := names.Resolve(tree, src)
-		use(tree, source{src: src, names: table, eval: consteval.New(src, table)})
-	})
-	if err != nil {
-		return fmt.Errorf(errParsing, path, err)
-	}
-	return nil
-}
-
-func (app *App) scanSource(fsys fs.FS, path string) error {
-	src, err := hostfs.ReadString(fsys, path)
-	if err != nil {
-		return fmt.Errorf(errReading, path, err)
-	}
-	if !interesting(src) {
-		return nil
-	}
-	return inspect(path, src, app.scan)
-}
-
-func interesting(src string) bool {
+func interesting(src []byte) bool {
 	for _, needle := range needles {
-		if strings.Contains(src, needle) {
+		if bytes.Contains(src, []byte(needle)) {
 			return true
 		}
 	}
@@ -122,119 +91,87 @@ func interesting(src string) bool {
 }
 
 func (app *App) readApplication(fsys fs.FS, autoload *composer.Autoload) error {
-	for candidate := range autoload.Candidates(classApplication) {
-		src, err := hostfs.ReadString(fsys, candidate)
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return fmt.Errorf(errReading, candidate, err)
-		}
-		return inspect(candidate, src, func(tree *ast.File, s source) {
-			ast.Walk(tree.Program().Node(), func(n ast.Node) bool {
-				m, ok := ast.As[ast.Method](n)
-				if !ok {
-					return true
-				}
-				if s.is(m.Name().Span(), defaultDefinition) {
-					app.defaults = s.inputs(app.arena, m.Body().Node(), app.defaults)
-				}
-				return false
-			})
-		})
+	f, err := phpfile.OpenClass(fsys, autoload, classApplication)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
 	}
-	return nil
-}
-
-func (app *App) scan(tree *ast.File, s source) {
-	ast.Walk(tree.Program().Node(), func(n ast.Node) bool {
-		decl, ok := symbols.ClassDeclOf(n)
-		if !ok || decl.Name.IsNil() {
-			return true
-		}
-		r, ok := s.names.Lookup(decl.Name.ID())
+	if err != nil {
+		return err
+	}
+	ast.Walk(f.Tree.Program().Node(), func(n ast.Node) bool {
+		m, ok := ast.As[ast.Method](n)
 		if !ok {
 			return true
 		}
-		app.classDecl(s, strings.Clone(r.Name), n, decl)
+		if strings.EqualFold(m.Name().Span().Text(f.Src), defaultDefinition) {
+			app.defaults = readInputs(f, app.arena, m.Body().Node(), app.defaults)
+		}
+		return false
+	})
+	return f.Close()
+}
+
+func (app *App) scan(f *phpfile.File) {
+	ast.Walk(f.Tree.Program().Node(), func(n ast.Node) bool {
+		decl, ok := symbols.ClassDeclOf(n)
+		if !ok {
+			return true
+		}
+		if class, ok := f.Declared(decl); ok {
+			app.classDecl(f, strings.Clone(class), n, decl)
+		}
 		return true
 	})
 }
 
-func (app *App) classDecl(s source, class string, n ast.Node, decl symbols.ClassDecl) {
+func (app *App) classDecl(f *phpfile.File, class string, n ast.Node, decl symbols.ClassDecl) {
 	if c, ok := ast.As[ast.ClassDecl](n); ok {
-		app.handlerAttrs(s, class, c.Attrs(), token.TextNone)
+		app.handlerAttrs(f, class, c.Attrs(), token.TextNone)
 	}
 	for _, member := range decl.Members.All() {
 		m, ok := ast.As[ast.Method](member)
 		if !ok {
 			continue
 		}
-		name := m.Name().Span().Text(s.src)
-		app.handlerAttrs(s, class, m.Attrs(), name)
+		name := m.Name().Span().Text(f.Src)
+		app.handlerAttrs(f, class, m.Attrs(), name)
 		if m.Body().IsNil() {
 			continue
 		}
 		switch {
 		case strings.EqualFold(name, configureMethod):
-			if inputs := s.inputs(app.arena, m.Body().Node(), nil); len(inputs) > 0 {
+			if inputs := readInputs(f, app.arena, m.Body().Node(), nil); len(inputs) > 0 {
 				app.commands = append(app.commands, command{class: class, inputs: inputs})
 			}
-		case strings.EqualFold(name, invokeMethod):
-			if inputs := s.attributedInputs(app.arena, m.Params()); len(inputs) > 0 {
+		case strings.EqualFold(name, token.TextInvoke):
+			if inputs := attributedInputs(f, app.arena, m.Params()); len(inputs) > 0 {
 				app.commands = append(app.commands, command{class: class, inputs: inputs, attributed: true})
 			}
 		case strings.EqualFold(name, configureOptionsMethod):
-			if data, ok := s.dataClass(m.Body().Node()); ok {
-				app.forms[lowerKey(class)] = strings.Clone(data)
+			if data, ok := dataClass(f, m.Body().Node()); ok {
+				app.forms[token.ToLowerASCII(class)] = strings.Clone(data)
 			}
 		}
 	}
 }
 
-func (s source) is(span ast.Span, name string) bool { return strings.EqualFold(span.Text(s.src), name) }
-
-func (s source) className(x ast.Expr) string {
-	fetch, ok := ast.As[ast.ConstFetch](x)
-	if !ok {
-		return token.TextNone
-	}
-	r, ok := s.names.Lookup(fetch.Name().ID())
-	if !ok {
-		return token.TextNone
-	}
-	return r.Name
-}
-
-func (s source) text(x ast.Expr) (string, bool) {
-	v, ok := s.eval.Eval(x)
-	if !ok {
-		return token.TextNone, false
-	}
-	return v.Text()
-}
-
-func (s source) inputs(dst *types.Arena, body ast.Node, out []input) []input {
+func readInputs(f *phpfile.File, dst *types.Arena, body ast.Node, out []input) []input {
 	ast.Walk(body, func(n ast.Node) bool {
 		switch n.Kind() {
 		case ast.KindMethodCall:
 			call := ast.Narrow[ast.MethodCall](n)
-			id, ok := ast.As[ast.IdentifierExpr](call.Name())
-			if !ok {
-				return true
-			}
 			switch {
-			case s.is(id.Span(), addArgumentMethod):
-				out = s.appendInput(dst, out, argumentInput, call.Args())
-			case s.is(id.Span(), addOptionMethod):
-				out = s.appendInput(dst, out, optionInput, call.Args())
+			case f.Is(call.Name(), addArgumentMethod):
+				out = appendInput(f, dst, out, argumentInput, call.Args())
+			case f.Is(call.Name(), addOptionMethod):
+				out = appendInput(f, dst, out, optionInput, call.Args())
 			}
 		case ast.KindNew:
 			created := ast.Narrow[ast.New](n)
-			class := s.className(created.Class())
+			class := f.ClassName(created.Class())
 			for kind, shape := range inputShapes {
 				if strings.EqualFold(class, shape.class) {
-					out = s.appendInput(dst, out, inputKind(kind), created.Args())
+					out = appendInput(f, dst, out, inputKind(kind), created.Args())
 				}
 			}
 		}
@@ -243,23 +180,23 @@ func (s source) inputs(dst *types.Arena, body ast.Node, out []input) []input {
 	return out
 }
 
-func (s source) appendInput(dst *types.Arena, out []input, kind inputKind, list ast.ArgList) []input {
+func appendInput(f *phpfile.File, dst *types.Arena, out []input, kind inputKind, list ast.ArgList) []input {
 	shape := inputShapes[kind]
-	nameArg, ok := s.arg(list, 0, paramName)
+	nameArg, ok := argument(f, list, 0, paramName)
 	if !ok {
 		return out
 	}
-	name, ok := s.text(nameArg)
+	name, ok := f.Literal(nameArg)
 	if !ok {
 		return out
 	}
 	in := input{kind: kind, name: strings.Clone(strings.TrimPrefix(name, optionPrefix))}
-	if x, ok := s.arg(list, shape.modeAt, paramMode); ok {
-		in.mode = s.mode(x, shape.class)
+	if x, ok := argument(f, list, shape.modeAt, paramMode); ok {
+		in.mode = parseMode(f, x, shape.class)
 	}
 	in.value = dst.Null()
-	if x, ok := s.arg(list, shape.defaultAt, paramDefault); ok {
-		v, known := s.eval.Eval(x)
+	if x, ok := argument(f, list, shape.defaultAt, paramDefault); ok {
+		v, known := f.Eval(x)
 		if !known {
 			in.value = types.Type{}
 			return append(out, in)
@@ -269,7 +206,7 @@ func (s source) appendInput(dst *types.Arena, out []input, kind inputKind, list 
 	return append(out, in)
 }
 
-func (s source) arg(list ast.ArgList, at int, name string) (ast.Expr, bool) {
+func argument(f *phpfile.File, list ast.ArgList, at int, name string) (ast.Expr, bool) {
 	args := list.Args()
 	for i, a := range args.All() {
 		if a.Unpack() {
@@ -281,40 +218,40 @@ func (s source) arg(list ast.ArgList, at int, name string) (ast.Expr, bool) {
 			}
 			continue
 		}
-		if a.Name().Span().Text(s.src) == name {
+		if a.Name().Span().Text(f.Src) == name {
 			return a.Value(), true
 		}
 	}
 	return ast.Expr{}, false
 }
 
-func (s source) mode(x ast.Expr, class string) mode {
+func parseMode(f *phpfile.File, x ast.Expr, class string) mode {
 	m := mode{given: true}
-	if v, ok := s.eval.Eval(x); ok && v.Kind() == consteval.Null {
+	if v, ok := f.Eval(x); ok && v.Kind() == consteval.Null {
 		return mode{}
 	}
-	if !s.collectMode(x, class, &m) {
+	if !collectMode(f, x, class, &m) {
 		return mode{}
 	}
 	return m
 }
 
-func (s source) collectMode(x ast.Expr, class string, m *mode) bool {
+func collectMode(f *phpfile.File, x ast.Expr, class string, m *mode) bool {
 	switch x.Kind() {
 	case ast.KindBinary:
 		b := ast.Narrow[ast.Binary](x)
-		return b.Op() == token.BitwiseOr && s.collectMode(b.Left(), class, m) && s.collectMode(b.Right(), class, m)
+		return b.Op() == token.BitwiseOr && collectMode(f, b.Left(), class, m) && collectMode(f, b.Right(), class, m)
 	case ast.KindClassConstFetch:
 		fetch := ast.Narrow[ast.ClassConstFetch](x)
 		id, ok := ast.As[ast.IdentifierExpr](fetch.Name())
-		owner := s.className(fetch.Class())
+		owner := f.ClassName(fetch.Class())
 		if !ok || !strings.EqualFold(owner, class) && !strings.EqualFold(owner, token.TextSelf) && !strings.EqualFold(owner, token.TextStatic) {
 			return false
 		}
-		m.flags = append(m.flags, strings.Clone(id.Span().Text(s.src)))
+		m.flags = append(m.flags, strings.Clone(id.Span().Text(f.Src)))
 		return true
 	}
-	v, ok := s.eval.Eval(x)
+	v, ok := f.Eval(x)
 	n, isInt := v.Int()
 	if !ok || !isInt {
 		return false
@@ -323,35 +260,35 @@ func (s source) collectMode(x ast.Expr, class string, m *mode) bool {
 	return true
 }
 
-func (s source) dataClass(body ast.Node) (string, bool) {
+func dataClass(f *phpfile.File, body ast.Node) (string, bool) {
 	found, ok := token.TextNone, false
 	ast.Walk(body, func(n ast.Node) bool {
 		item, isItem := ast.As[ast.ArrayItem](n)
 		if !isItem || ok {
 			return !ok
 		}
-		if key, keyed := s.text(item.Key()); keyed && key == dataClassKey {
-			found, ok = s.text(item.Value())
+		if key, keyed := f.Literal(item.Key()); keyed && key == dataClassKey {
+			found, ok = f.Literal(item.Value())
 		}
 		return !ok
 	})
 	return found, ok
 }
 
-func (app *App) handlerAttrs(s source, class string, groups ast.Nodes[ast.AttributeGroup], method string) {
+func (app *App) handlerAttrs(f *phpfile.File, class string, groups ast.Nodes[ast.AttributeGroup], method string) {
 	for _, g := range groups.All() {
 		for _, a := range g.Attrs().All() {
-			r, ok := s.names.Lookup(a.Name().ID())
+			r, ok := f.Names.Lookup(a.Name().ID())
 			if !ok || !strings.EqualFold(r.Name, classAsMessageHandler) {
 				continue
 			}
 			h := handler{class: class, method: strings.Clone(method)}
-			if x, ok := s.arg(a.Args(), handlerHandlesAt, paramHandles); ok {
-				handles, _ := s.text(x)
+			if x, ok := argument(f, a.Args(), handlerHandlesAt, paramHandles); ok {
+				handles, _ := f.Literal(x)
 				h.message = strings.Clone(handles)
 			}
-			if x, ok := s.arg(a.Args(), handlerMethodAt, paramMethod); ok && method == token.TextNone {
-				name, _ := s.text(x)
+			if x, ok := argument(f, a.Args(), handlerMethodAt, paramMethod); ok && method == token.TextNone {
+				name, _ := f.Literal(x)
 				h.method = strings.Clone(name)
 			}
 			app.handlers = append(app.handlers, h)
@@ -359,12 +296,12 @@ func (app *App) handlerAttrs(s source, class string, groups ast.Nodes[ast.Attrib
 	}
 }
 
-func (s source) attributedInputs(dst *types.Arena, params ast.Nodes[ast.Param]) []input {
+func attributedInputs(f *phpfile.File, dst *types.Arena, params ast.Nodes[ast.Param]) []input {
 	var out []input
 	for _, p := range params.All() {
 		for _, g := range p.Attrs().All() {
 			for _, a := range g.Attrs().All() {
-				r, ok := s.names.Lookup(a.Name().ID())
+				r, ok := f.Names.Lookup(a.Name().ID())
 				if !ok {
 					continue
 				}
@@ -377,30 +314,30 @@ func (s source) attributedInputs(dst *types.Arena, params ast.Nodes[ast.Param]) 
 				default:
 					continue
 				}
-				out = append(out, s.attributedInput(dst, kind, p, a))
+				out = append(out, attributedInput(f, dst, kind, p, a))
 			}
 		}
 	}
 	return out
 }
 
-func (s source) attributedInput(dst *types.Arena, kind inputKind, p ast.Param, a ast.Attribute) input {
+func attributedInput(f *phpfile.File, dst *types.Arena, kind inputKind, p ast.Param, a ast.Attribute) input {
 	in := input{kind: kind, mode: mode{given: true}, value: dst.Null()}
-	if x, ok := s.arg(a.Args(), attributeNameAt, paramName); ok {
-		name, _ := s.text(x)
+	if x, ok := argument(f, a.Args(), attributeNameAt, paramName); ok {
+		name, _ := f.Literal(x)
 		in.name = strings.Clone(name)
 	}
 	if in.name == token.TextNone {
-		in.name = kebab(strings.TrimPrefix(p.Var().Span().Text(s.src), string(rune(token.CharDollar))))
+		in.name = kebab(f.Variable(p.Var()))
 	}
 	if !p.Default().IsNil() {
-		v, ok := s.eval.Eval(p.Default())
+		v, ok := f.Eval(p.Default())
 		in.value = types.Type{}
 		if ok {
 			in.value = constant(dst, v)
 		}
 	}
-	typeName, nullable := s.paramType(p.Type())
+	typeName, nullable := paramType(f, p.Type())
 	array := p.Variadic() || strings.EqualFold(typeName, token.TextArray)
 	if kind == argumentInput {
 		in.mode.flags = append(in.mode.flags, flagRequired)
@@ -426,7 +363,7 @@ func (s source) attributedInput(dst *types.Arena, kind inputKind, p ast.Param, a
 	return in
 }
 
-func (s source) paramType(t ast.Type) (string, bool) {
+func paramType(f *phpfile.File, t ast.Type) (string, bool) {
 	nullable := false
 	if n, ok := ast.As[ast.NullableType](t); ok {
 		t, nullable = n.Inner(), true
@@ -435,7 +372,7 @@ func (s source) paramType(t ast.Type) (string, bool) {
 	if !ok {
 		return token.TextNone, nullable
 	}
-	return named.Name().Span().Text(s.src), nullable
+	return named.Name().Span().Text(f.Src), nullable
 }
 
 func kebab(name string) string {

@@ -16,16 +16,15 @@ import (
 
 const (
 	space       = string(rune(token.CharSpace))
-	newline     = string(rune(token.CharNewline))
 	openBrace   = string(rune(token.CharLeftBrace))
 	closeBrace  = string(rune(token.CharRightBrace))
 	variable    = string(rune(token.CharDollar))
 	tagStart    = string(rune(token.CharAt))
-	docOpen     = token.TextDocCommentStart + newline
+	docOpen     = token.TextDocCommentStart + token.TextNewline
 	docLine     = space + string(rune(token.CharAsterisk)) + space
-	docClose    = space + token.TextBlockCommentEnd + newline
-	fileStart   = token.TextOpenTag + newline
-	emptyBody   = space + openBrace + closeBrace + newline
+	docClose    = space + token.TextBlockCommentEnd + token.TextNewline
+	fileStart   = token.TextOpenTag + token.TextNewline
+	emptyBody   = space + openBrace + closeBrace + token.TextNewline
 	globalTag   = "global"
 	varTag      = "@var"
 	namespaceAt = token.TextNamespace + space
@@ -57,7 +56,7 @@ func (r *reducer) reduce(src string) (reduced, error) {
 			b.WriteString(src[at:d.Doc.Start])
 			kept := r.reduceDoc(src, d.Doc)
 			r.docs[d.Doc.Start] = kept
-			b.WriteString(strings.TrimSuffix(kept, newline))
+			b.WriteString(strings.TrimSuffix(kept, token.TextNewline))
 			at = d.Doc.End
 		}
 		b.WriteString(src[at:])
@@ -88,7 +87,7 @@ func (r *reducer) reduceDoc(src string, span ast.Span) string {
 		}
 		b.WriteString(docLine)
 		b.WriteString(strings.TrimSpace(src[t.Span.Start:end]))
-		b.WriteString(newline)
+		b.WriteString(token.TextNewline)
 	}
 	if b.Len() == 0 {
 		return token.TextNone
@@ -150,7 +149,7 @@ func (r *reducer) globalsSource() string {
 		best := slices.MaxFunc(slices.Sorted(maps.Keys(counts)), func(x, y string) int {
 			return cmp.Or(cmp.Compare(counts[x], counts[y]), cmp.Compare(y, x))
 		})
-		b.WriteString(docLine + varTag + space + best + space + variable + name + newline)
+		b.WriteString(docLine + varTag + space + best + space + variable + name + token.TextNewline)
 	}
 	b.WriteString(docClose)
 	return b.String()
@@ -173,7 +172,7 @@ func (r *reducer) refines(src string, doc ast.Span) bool {
 
 func signature(src string, n ast.Node, body ast.Block) string {
 	if body.IsNil() {
-		return n.Span().Text(src) + newline
+		return n.Span().Text(src) + token.TextNewline
 	}
 	return strings.TrimSpace(src[n.Span().Start:body.Span().Start]) + emptyBody
 }
@@ -196,14 +195,14 @@ func (r *reducer) overlay(tree *ast.File, src string) string {
 		if !ns.Name().IsNil() {
 			b.WriteString(ns.Name().Span().Text(src) + space)
 		}
-		b.WriteString(openBrace + newline)
+		b.WriteString(openBrace + token.TextNewline)
 		for _, inner := range ns.Stmts().All() {
 			if inner.Kind() == ast.KindUse {
-				b.WriteString(inner.Span().Text(src) + newline)
+				b.WriteString(inner.Span().Text(src) + token.TextNewline)
 			}
 		}
 		b.WriteString(body.String())
-		b.WriteString(closeBrace + newline)
+		b.WriteString(closeBrace + token.TextNewline)
 	}
 	if b.Len() == 0 {
 		return token.TextNone
@@ -232,7 +231,7 @@ func (r *reducer) overlayStmt(b *strings.Builder, src string, n ast.Node) {
 	if members.Len() == 0 {
 		return
 	}
-	b.WriteString(decl.Kind.String() + space + decl.Name.Span().Text(src) + space + openBrace + newline)
+	b.WriteString(decl.Kind.String() + space + decl.Name.Span().Text(src) + space + openBrace + token.TextNewline)
 	b.WriteString(members.String())
-	b.WriteString(closeBrace + newline)
+	b.WriteString(closeBrace + token.TextNewline)
 }

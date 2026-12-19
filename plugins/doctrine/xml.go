@@ -3,10 +3,11 @@ package doctrine
 import (
 	"encoding/xml"
 	"errors"
-	"fmt"
 	"io"
 	"strings"
 
+	"github.com/stubbedev/php-parser-go/internal/xmlattr"
+	"github.com/stubbedev/php-parser-go/phpfile"
 	"github.com/stubbedev/php-parser-go/token"
 )
 
@@ -53,7 +54,7 @@ func (m *Mapping) readXML(path, src string) error {
 			return nil
 		}
 		if err != nil {
-			return fmt.Errorf(errParsing, path, err)
+			return phpfile.ParseError(path, err)
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
@@ -65,10 +66,10 @@ func (m *Mapping) readXML(path, src string) error {
 			switch {
 			case !known:
 			case role == roleEntity || role == roleSuperclass:
-				class := attr(t, xmlName)
+				class := xmlattr.Value(t, token.TextNone, xmlName)
 				current = entity{
 					class: class, manager: kind, superclass: role == roleSuperclass,
-					repository: qualifyClass(namespaceOf(class), attr(t, xmlRepositoryClass)),
+					repository: qualifyClass(namespaceOf(class), xmlattr.Value(t, token.TextNone, xmlRepositoryClass)),
 				}
 				at = depth
 			case at >= 0 && depth == at+1:
@@ -85,11 +86,11 @@ func (m *Mapping) readXML(path, src string) error {
 }
 
 func readXMLField(t xml.StartElement, kind roleKind, namespace string) field {
-	f := field{name: attr(t, xmlName), typ: constRef{name: attr(t, xmlType)}, nullable: attr(t, xmlNullable) == token.TextTrue}
+	f := field{name: xmlattr.Value(t, token.TextNone, xmlName), typ: constRef{name: xmlattr.Value(t, token.TextNone, xmlType)}, nullable: xmlattr.Value(t, token.TextNone, xmlNullable) == token.TextTrue}
 	switch kind {
 	case roleID:
 		if f.name == token.TextNone {
-			f.name = attr(t, xmlFieldName)
+			f.name = xmlattr.Value(t, token.TextNone, xmlFieldName)
 		}
 		if f.name == token.TextNone {
 			f.name = xmlID
@@ -99,24 +100,15 @@ func readXMLField(t xml.StartElement, kind roleKind, namespace string) field {
 		}
 	case roleColumn:
 		if f.name == token.TextNone {
-			f.name = attr(t, xmlFieldName)
+			f.name = xmlattr.Value(t, token.TextNone, xmlFieldName)
 		}
-		f.enum = qualifyClass(namespace, attr(t, xmlEnumType))
+		f.enum = qualifyClass(namespace, xmlattr.Value(t, token.TextNone, xmlEnumType))
 	case roleToOne, roleToMany:
 		f.link = toOne
 		if kind == roleToMany {
 			f.link = toMany
 		}
-		f.name = attr(t, xmlFieldAttr)
+		f.name = xmlattr.Value(t, token.TextNone, xmlFieldAttr)
 	}
 	return f
-}
-
-func attr(t xml.StartElement, name string) string {
-	for _, a := range t.Attr {
-		if a.Name.Local == name {
-			return a.Value
-		}
-	}
-	return token.TextNone
 }

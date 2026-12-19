@@ -8,7 +8,7 @@ import (
 
 	"github.com/stubbedev/php-parser-go/analyzer"
 	"github.com/stubbedev/php-parser-go/codex"
-	"github.com/stubbedev/php-parser-go/symbols"
+	"github.com/stubbedev/php-parser-go/plugins/extension"
 	"github.com/stubbedev/php-parser-go/token"
 	"github.com/stubbedev/php-parser-go/types"
 )
@@ -31,10 +31,6 @@ const (
 	magicArguments   = "args"
 )
 
-type member struct {
-	class, name string
-}
-
 type resolver struct {
 	cb       *codex.Codebase
 	app      *App
@@ -42,35 +38,26 @@ type resolver struct {
 	names    map[registered]string
 	entities map[string]string
 	tablesOf map[string]string
-	rebound  map[member]types.Type
-	props    map[member]types.Type
-	methods  map[member]types.Type
+	rebound  extension.Members[types.Type]
+	props    extension.Members[types.Type]
+	methods  extension.Members[types.Type]
 }
-
-type returnExtension struct {
-	callees []analyzer.Callee
-	typeOf  func(c analyzer.Call) (types.Type, bool)
-}
-
-func (e returnExtension) Callees() []analyzer.Callee { return e.callees }
-
-func (e returnExtension) ReturnType(c analyzer.Call) (types.Type, bool) { return e.typeOf(c) }
 
 func Extensions(cb *codex.Codebase, app *App) analyzer.Extensions {
 	r := &resolver{
 		cb: cb, app: app, arena: types.NewArena(), names: map[registered]string{}, entities: map[string]string{},
-		rebound: map[member]types.Type{}, props: map[member]types.Type{}, methods: map[member]types.Type{},
+		rebound: extension.Members[types.Type]{}, props: extension.Members[types.Type]{}, methods: extension.Members[types.Type]{},
 	}
 	return analyzer.Extensions{
-		ReturnTypes: []analyzer.ReturnTypeExtension{
-			returnExtension{[]analyzer.Callee{{Class: classTable}}, r.tableReturn},
-			returnExtension{[]analyzer.Callee{{Class: classAssociation, Name: findMethod}}, r.associationFind},
-			returnExtension{[]analyzer.Callee{{Class: classAssociation, Name: getTargetMethod}}, r.associationTarget},
-			returnExtension{[]analyzer.Callee{{Class: classLocatorAware, Name: fetchTableMethod}}, r.fetchTable},
-			returnExtension{[]analyzer.Callee{{Class: classLocator, Name: getMethod}}, r.registered(tables)},
-			returnExtension{[]analyzer.Callee{{Class: classController, Name: loadComponent}}, r.registered(components)},
-			returnExtension{[]analyzer.Callee{{Class: classView, Name: loadHelper}}, r.registered(helpers)},
-		},
+		ReturnTypes: extension.ReturnTypes([]extension.Return{
+			{On: []analyzer.Callee{{Class: classTable}}, Of: r.tableReturn},
+			{On: extension.Callees(classAssociation, findMethod), Of: r.associationFind},
+			{On: extension.Callees(classAssociation, getTargetMethod), Of: r.associationTarget},
+			{On: extension.Callees(classLocatorAware, fetchTableMethod), Of: r.fetchTable},
+			{On: extension.Callees(classLocator, getMethod), Of: r.registered(tables)},
+			{On: extension.Callees(classController, loadComponent), Of: r.registered(components)},
+			{On: extension.Callees(classView, loadHelper), Of: r.registered(helpers)},
+		}),
 		Methods:    []analyzer.MethodsExtension{r},
 		Properties: []analyzer.PropertiesExtension{r},
 	}
@@ -81,24 +68,11 @@ func (r *resolver) tableReturn(c analyzer.Call) (types.Type, bool) {
 	if !ok {
 		return types.Type{}, false
 	}
-	return imported(c.Arena, r.reboundReturn(k, c.Callee.Name))
-}
-
-func imported(dst *types.Arena, t types.Type) (types.Type, bool) {
-	if t.IsNil() {
-		return types.Type{}, false
-	}
-	return dst.Import(t), true
+	return extension.Imported(c.Arena, r.reboundReturn(k, c.Callee.Name))
 }
 
 func (r *resolver) reboundReturn(k codex.Class, method string) types.Type {
-	key := member{k.Name(), method}
-	t, ok := r.rebound[key]
-	if !ok {
-		t = r.rebind(k, method)
-		r.rebound[member{strings.Clone(key.class), strings.Clone(method)}] = t
-	}
-	return t
+	return r.rebound.Get(k.Name(), method, func() types.Type { return r.rebind(k, method) })
 }
 
 func (r *resolver) rebind(k codex.Class, method string) types.Type {
@@ -129,10 +103,11 @@ func (r *resolver) rebind(k codex.Class, method string) types.Type {
 }
 
 func (r *resolver) target(receiver types.Type) (codex.Class, bool) {
-	if receiver.Kind() != types.KindNamed || receiver.Len() == 0 || receiver.At(0).Kind() != types.KindNamed {
+	arg, ok := extension.TypeArg(receiver)
+	if !ok || arg.Kind() != types.KindNamed {
 		return codex.Class{}, false
 	}
-	k, ok := r.cb.Class(receiver.At(0).Class())
+	k, ok := r.cb.Class(arg.Class())
 	if !ok || strings.EqualFold(k.Name(), classTable) {
 		return codex.Class{}, false
 	}
@@ -144,7 +119,7 @@ func (r *resolver) associationFind(c analyzer.Call) (types.Type, bool) {
 	if !ok {
 		return types.Type{}, false
 	}
-	return imported(c.Arena, r.reboundReturn(k, c.Callee.Name))
+	return extension.Imported(c.Arena, r.reboundReturn(k, c.Callee.Name))
 }
 
 func (r *resolver) associationTarget(c analyzer.Call) (types.Type, bool) {
@@ -201,7 +176,7 @@ func (r *resolver) defaultTable(k codex.Class) (alias, class string, ok bool) {
 		return token.TextNone, token.TextNone, false
 	}
 	alias = strings.TrimSuffix(shortName(name), suffixControl)
-	class = r.existing(base + textBackslash + dirModelTable + textBackslash + alias + suffixTable)
+	class = r.existing(base + token.TextNamespaceSeparator + dirModelTable + token.TextNamespaceSeparator + alias + suffixTable)
 	return alias, class, class != token.TextNone
 }
 
@@ -234,12 +209,12 @@ func (r *resolver) entityOf(k codex.Class) string {
 		}
 	}
 	name := k.Name()
-	at := strings.LastIndex(name, tableNeedle+textBackslash)
+	at := strings.LastIndex(name, tableNeedle+token.TextNamespaceSeparator)
 	if at < 0 {
 		return token.TextNone
 	}
 	base := strings.TrimSuffix(name[at+len(tableNeedle)+1:], suffixTable)
-	prefix := name[:at] + textBackslash + dirModelEntity + textBackslash
+	prefix := name[:at] + token.TextNamespaceSeparator + dirModelEntity + token.TextNamespaceSeparator
 	if class := r.existing(prefix + singular(base)); class != token.TextNone {
 		return class
 	}
@@ -312,13 +287,7 @@ func (r *resolver) Property(dst *types.Arena, x analyzer.MemberAccess) (types.Ty
 		}
 		k = target
 	}
-	key := member{k.Name(), x.Name}
-	t, ok := r.props[key]
-	if !ok {
-		t = r.property(k, x.Name)
-		r.props[member{strings.Clone(key.class), strings.Clone(x.Name)}] = t
-	}
-	return imported(dst, t)
+	return extension.Imported(dst, r.props.Get(k.Name(), x.Name, func() types.Type { return r.property(k, x.Name) }))
 }
 
 type magicProperty struct {
@@ -435,13 +404,7 @@ func (r *resolver) Method(dst *types.Arena, x analyzer.MemberAccess) (types.Type
 	if !k.Extends(classTable) {
 		return types.Type{}, false
 	}
-	key := member{k.Name(), x.Name}
-	t, ok := r.methods[key]
-	if !ok {
-		t = r.tableMethod(k, x.Name)
-		r.methods[member{strings.Clone(key.class), strings.Clone(x.Name)}] = t
-	}
-	return imported(dst, t)
+	return extension.Imported(dst, r.methods.Get(k.Name(), x.Name, func() types.Type { return r.tableMethod(k, x.Name) }))
 }
 
 func (r *resolver) tableMethod(k codex.Class, name string) types.Type {
@@ -450,7 +413,7 @@ func (r *resolver) tableMethod(k codex.Class, name string) types.Type {
 		if ret.IsNil() {
 			ret = look.Type(r.arena)
 		}
-		return r.callable(look, ret)
+		return extension.Callable(r.arena, look, ret)
 	}
 	for t := range r.discovered(k) {
 		for _, behavior := range t.behaviors {
@@ -463,35 +426,16 @@ func (r *resolver) tableMethod(k codex.Class, name string) types.Type {
 				continue
 			}
 			if look, ok := b.Method(name); ok {
-				return r.callable(look, look.Type(r.arena))
+				return extension.Callable(r.arena, look, look.Type(r.arena))
 			}
 		}
 	}
-	if hasPrefixFold(name, findByPrefix) || hasPrefixFold(name, findAllByPrefix) {
+	if extension.HasPrefixFold(name, findByPrefix) || extension.HasPrefixFold(name, findAllByPrefix) {
 		ret := r.reboundReturn(k, findMethod)
 		if ret.IsNil() {
 			ret = r.arena.Named(classSelectQuery, types.Exact)
 		}
-		param := r.arena.Param(types.ParamSpec{Type: r.arena.Mixed(types.MixedAny), Name: magicArguments, Variadic: true, Optional: true})
-		return r.arena.Callable(types.CallableSpec{Form: types.Closure, Signature: true, Params: []types.Type{param}, Return: ret})
+		return extension.Variadic(r.arena, magicArguments, ret)
 	}
 	return types.Type{}
-}
-
-func hasPrefixFold(s, prefix string) bool {
-	return len(s) > len(prefix) && strings.EqualFold(s[:len(prefix)], prefix)
-}
-
-func (r *resolver) callable(look codex.Lookup, ret types.Type) types.Type {
-	m := look.Member()
-	params := make([]types.Type, 0, m.NumParams())
-	for i := range m.NumParams() {
-		p := m.Param(i)
-		flags := p.Flags()
-		params = append(params, r.arena.Param(types.ParamSpec{
-			Type: look.ParamType(r.arena, i), Name: p.Name(),
-			ByRef: flags&symbols.ByRef != 0, Variadic: flags&symbols.Variadic != 0, Optional: flags&symbols.Optional != 0,
-		}))
-	}
-	return r.arena.Callable(types.CallableSpec{Form: types.Closure, Signature: true, Params: params, Return: ret})
 }

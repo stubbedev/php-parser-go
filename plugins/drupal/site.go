@@ -13,6 +13,7 @@ import (
 
 	"github.com/stubbedev/php-parser-go/composer"
 	"github.com/stubbedev/php-parser-go/hostfs"
+	"github.com/stubbedev/php-parser-go/phpfile"
 	"github.com/stubbedev/php-parser-go/token"
 )
 
@@ -63,7 +64,6 @@ const (
 	buildTestsNS      = "BuildTests"
 	testToolsNS       = "TestTools"
 	testSiteNS        = "TestSite"
-	sep               = string(rune(token.CharBackslash))
 )
 
 var (
@@ -131,7 +131,7 @@ type reader struct{ r *hostfs.Reader }
 func (r reader) read(path string) (string, error) {
 	data, err := r.r.Read(path)
 	if err != nil {
-		return token.TextNone, fmt.Errorf(errReading, path, err)
+		return token.TextNone, phpfile.ReadError(path, err)
 	}
 	return unsafe.String(unsafe.SliceData(data), len(data)), nil //nolint:gosec
 }
@@ -146,12 +146,12 @@ func (s *Site) Namespaces() []Namespace {
 	out := make([]Namespace, 0, 2*len(s.extensions)+len(coreTestNamespaces))
 	for _, e := range s.extensions {
 		out = append(out,
-			Namespace{Prefix: namespaceRoot + e.Name + sep, Dir: filepath.Join(e.Dir, srcDir)},
-			Namespace{Prefix: testsNamespace + e.Name + sep, Dir: filepath.Join(e.Dir, testsDir, srcDir)},
+			Namespace{Prefix: namespaceRoot + e.Name + token.TextNamespaceSeparator, Dir: filepath.Join(e.Dir, srcDir)},
+			Namespace{Prefix: testsNamespace + e.Name + token.TextNamespaceSeparator, Dir: filepath.Join(e.Dir, testsDir, srcDir)},
 		)
 	}
 	for _, name := range coreTestNamespaces {
-		out = append(out, Namespace{Prefix: namespaceRoot + name + sep, Dir: s.path(coreDir, testsDir, drupalDir, name)})
+		out = append(out, Namespace{Prefix: namespaceRoot + name + token.TextNamespaceSeparator, Dir: s.path(coreDir, testsDir, drupalDir, name)})
 	}
 	return out
 }

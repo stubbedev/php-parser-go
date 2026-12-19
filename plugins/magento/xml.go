@@ -12,6 +12,8 @@ import (
 	"unicode"
 
 	"github.com/stubbedev/php-parser-go/hostfs"
+	"github.com/stubbedev/php-parser-go/internal/xmlattr"
+	"github.com/stubbedev/php-parser-go/phpfile"
 	"github.com/stubbedev/php-parser-go/token"
 )
 
@@ -26,7 +28,6 @@ const (
 	codeAttr       = "code"
 	xsiSpace       = "xsi"
 	objectType     = "object"
-	classPrefix    = string(rune(token.CharBackslash))
 	xmlInteger     = "integer"
 	xmlBoolean     = "boolean"
 	xmlDouble      = "double"
@@ -48,7 +49,7 @@ func readXML(fsys fs.FS, path string, read func(*xml.Decoder) error) error {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf(errReading, path, err)
+		return phpfile.ReadError(path, err)
 	}
 	if err := read(xml.NewDecoder(bytes.NewReader(data))); err != nil {
 		return fmt.Errorf(errDecoding, path, err)
@@ -74,9 +75,9 @@ func (c *config) di(d *xml.Decoder) error {
 	return tokens(d, func(t xml.Token) {
 		switch t := t.(type) {
 		case xml.StartElement:
-			object = attr(t, xsiSpace, typeAttr) == objectType
+			object = xmlattr.Value(t, xsiSpace, typeAttr) == objectType
 			if t.Name.Local == preferenceTag {
-				c.preferences = append(c.preferences, preference{of: className(attr(t, token.TextNone, forAttr)), typ: className(attr(t, token.TextNone, typeAttr))})
+				c.preferences = append(c.preferences, preference{of: className(xmlattr.Value(t, token.TextNone, forAttr)), typ: className(xmlattr.Value(t, token.TextNone, typeAttr))})
 				c.referenced = append(c.referenced, c.preferences[len(c.preferences)-1].typ)
 			}
 		case xml.CharData:
@@ -100,12 +101,12 @@ func (c *config) extensionAttributes(d *xml.Decoder) error {
 		}
 		switch start.Name.Local {
 		case extensionTag:
-			c.extensions = append(c.extensions, extension{of: className(attr(start, token.TextNone, forAttr))})
+			c.extensions = append(c.extensions, extension{of: className(xmlattr.Value(start, token.TextNone, forAttr))})
 		case attributeTag:
 			if len(c.extensions) == 0 {
 				return
 			}
-			if a, ok := parseAttribute(attr(start, token.TextNone, codeAttr), attr(start, token.TextNone, typeAttr)); ok {
+			if a, ok := parseAttribute(xmlattr.Value(start, token.TextNone, codeAttr), xmlattr.Value(start, token.TextNone, typeAttr)); ok {
 				e := &c.extensions[len(c.extensions)-1]
 				e.attributes = append(e.attributes, a)
 			}
@@ -113,16 +114,7 @@ func (c *config) extensionAttributes(d *xml.Decoder) error {
 	})
 }
 
-func attr(t xml.StartElement, space, local string) string {
-	for _, a := range t.Attr {
-		if a.Name.Local == local && a.Name.Space == space {
-			return a.Value
-		}
-	}
-	return token.TextNone
-}
-
-func className(name string) string { return strings.TrimPrefix(name, classPrefix) }
+func className(name string) string { return strings.TrimPrefix(name, token.TextNamespaceSeparator) }
 
 func parseAttribute(code, typ string) (attribute, bool) {
 	method := camel(code)
@@ -163,7 +155,7 @@ func docType(typ string) string {
 	case xmlDouble:
 		name = token.TextFloat
 	default:
-		name = classPrefix + name
+		name = token.TextNamespaceSeparator + name
 	}
 	if list {
 		return name + listSuffix

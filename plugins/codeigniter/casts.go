@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/php-parser-go/builtins"
+	"github.com/stubbedev/php-parser-go/codex"
 	"github.com/stubbedev/php-parser-go/types"
 )
 
@@ -40,11 +42,13 @@ func intCast(a *types.Arena, _ []string) types.Type    { return a.Int() }
 func floatCast(a *types.Arena, _ []string) types.Type  { return a.Float() }
 func boolCast(a *types.Arena, _ []string) types.Type   { return a.Bool() }
 func stringCast(a *types.Arena, _ []string) types.Type { return a.String(0) }
-func objectCast(a *types.Arena, _ []string) types.Type { return a.Named(classStdClass, types.Exact) }
-func arrayCast(a *types.Arena, _ []string) types.Type  { return mixedArray(a) }
-func csvCast(a *types.Arena, _ []string) types.Type    { return a.List(a.String(0), types.MaybeEmpty) }
-func timeCast(a *types.Arena, _ []string) types.Type   { return a.Named(classTime, types.Exact) }
-func uriCast(a *types.Arena, _ []string) types.Type    { return a.Named(classURI, types.Exact) }
+func objectCast(a *types.Arena, _ []string) types.Type {
+	return a.Named(builtins.ClassStdClass, types.Exact)
+}
+func arrayCast(a *types.Arena, _ []string) types.Type { return mixedArray(a) }
+func csvCast(a *types.Arena, _ []string) types.Type   { return a.List(a.String(0), types.MaybeEmpty) }
+func timeCast(a *types.Arena, _ []string) types.Type  { return a.Named(classTime, types.Exact) }
+func uriCast(a *types.Arena, _ []string) types.Type   { return a.Named(classURI, types.Exact) }
 
 func jsonCast(a *types.Arena, params []string) types.Type {
 	if slices.Contains(params, castArray) {
@@ -57,7 +61,7 @@ func enumCast(a *types.Arena, params []string) types.Type {
 	if len(params) > 0 {
 		return a.Named(params[0], types.Exact)
 	}
-	return a.Named(classUnitEnum, types.Exact)
+	return a.Named(codex.ClassUnitEnum, types.Exact)
 }
 
 func mixedArray(a *types.Arena) types.Type {

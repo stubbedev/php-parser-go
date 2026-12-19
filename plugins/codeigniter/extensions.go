@@ -5,6 +5,7 @@ import (
 
 	"github.com/stubbedev/php-parser-go/analyzer"
 	"github.com/stubbedev/php-parser-go/codex"
+	"github.com/stubbedev/php-parser-go/plugins/extension"
 	"github.com/stubbedev/php-parser-go/symbols"
 	"github.com/stubbedev/php-parser-go/token"
 	"github.com/stubbedev/php-parser-go/types"
@@ -38,83 +39,50 @@ const (
 
 var serviceClasses = [...]string{classAppServices, classServices}
 
-type member struct {
-	class, name string
-}
-
 type resolver struct {
 	cb      *codex.Codebase
 	app     *App
 	arena   *types.Arena
-	rows    map[string]types.Type
+	rows    extension.Memo[types.Type]
 	models  map[string]string
-	props   map[member]types.Type
-	methods map[member]types.Type
+	props   extension.Members[types.Type]
+	methods extension.Members[types.Type]
 }
-
-type returnExtension struct {
-	callees []analyzer.Callee
-	typeOf  func(c analyzer.Call) (types.Type, bool)
-}
-
-func (e returnExtension) Callees() []analyzer.Callee { return e.callees }
-
-func (e returnExtension) ReturnType(c analyzer.Call) (types.Type, bool) { return e.typeOf(c) }
 
 func Extensions(cb *codex.Codebase, app *App) analyzer.Extensions {
 	r := &resolver{
-		cb: cb, app: app, arena: types.NewArena(), rows: map[string]types.Type{},
-		props: map[member]types.Type{}, methods: map[member]types.Type{},
+		cb: cb, app: app, arena: types.NewArena(), rows: extension.Memo[types.Type]{},
+		props: extension.Members[types.Type]{}, methods: extension.Members[types.Type]{},
 	}
-	returns := append([]returnExtension{
-		{[]analyzer.Callee{{Name: modelFunction}}, r.named(r.model)},
-		{[]analyzer.Callee{{Name: configFunction}}, r.named(r.config)},
-		{[]analyzer.Callee{{Name: serviceFunction}, {Name: singleService}}, r.service},
-		{[]analyzer.Callee{{Class: classFactories, Name: getMethod}}, r.factory},
-		{[]analyzer.Callee{{Class: classBaseModel, Name: findMethod}}, r.find},
-		{[]analyzer.Callee{{Class: classBaseModel, Name: findAllMethod}}, r.findAll},
-		{[]analyzer.Callee{{Class: classBaseModel, Name: firstMethod}}, r.first},
-	}, requestReturns()...)
-	out := analyzer.Extensions{Methods: []analyzer.MethodsExtension{r}, Properties: []analyzer.PropertiesExtension{r}}
-	for _, e := range returns {
-		out.ReturnTypes = append(out.ReturnTypes, e)
+	return analyzer.Extensions{
+		ReturnTypes: extension.ReturnTypes([]extension.Return{
+			{On: []analyzer.Callee{{Name: modelFunction}}, Of: r.named(r.model)},
+			{On: []analyzer.Callee{{Name: configFunction}}, Of: r.named(r.config)},
+			{On: []analyzer.Callee{{Name: serviceFunction}, {Name: singleService}}, Of: r.service},
+			{On: extension.Callees(classFactories, getMethod), Of: r.factory},
+			{On: extension.Callees(classBaseModel, findMethod), Of: r.find},
+			{On: extension.Callees(classBaseModel, findAllMethod), Of: r.findAll},
+			{On: extension.Callees(classBaseModel, firstMethod), Of: r.first},
+		}, requestReturns()),
+		Methods: []analyzer.MethodsExtension{r}, Properties: []analyzer.PropertiesExtension{r},
 	}
-	return out
-}
-
-func (r *resolver) existing(name string) (string, bool) {
-	k, ok := r.cb.Class(name)
-	if !ok {
-		return token.TextNone, false
-	}
-	return k.Name(), true
 }
 
 func (r *resolver) model(name string) (string, bool) {
-	if class, ok := r.existing(name); ok && strings.Contains(name, textBackslash) {
+	if class, ok := extension.Canonical(r.cb, name); ok && strings.Contains(name, token.TextNamespaceSeparator) {
 		return class, true
 	}
-	return r.existing(r.app.namespace + modelsNamespace + name)
+	return extension.Canonical(r.cb, r.app.namespace+modelsNamespace+name)
 }
 
 func (r *resolver) config(name string) (string, bool) {
-	if class, ok := r.existing(name); ok && strings.Contains(name, textBackslash) {
+	if class, ok := extension.Canonical(r.cb, name); ok && strings.Contains(name, token.TextNamespaceSeparator) {
 		return class, true
 	}
-	if class, ok := r.existing(configNamespace + name); ok {
+	if class, ok := extension.Canonical(r.cb, configNamespace+name); ok {
 		return class, true
 	}
-	return r.existing(frameworkConfigNS + name)
-}
-
-func classArg(t types.Type) (string, bool) {
-	switch t.Kind() {
-	case types.KindStringLit:
-		return t.Literal(), true
-	case types.KindClassStringLit:
-		return t.Class(), true
-	}
-	return token.TextNone, false
+	return extension.Canonical(r.cb, frameworkConfigNS+name)
 }
 
 func (r *resolver) named(resolve func(string) (string, bool)) func(c analyzer.Call) (types.Type, bool) {
@@ -127,7 +95,7 @@ func (r *resolver) named(resolve func(string) (string, bool)) func(c analyzer.Ca
 }
 
 func (r *resolver) resolved(dst *types.Arena, resolve func(string) (string, bool), arg types.Type) (types.Type, bool) {
-	name, ok := classArg(arg)
+	name, ok := extension.Text(arg)
 	if !ok {
 		return types.Type{}, false
 	}

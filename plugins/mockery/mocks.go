@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/stubbedev/php-parser-go/analyzer"
+	"github.com/stubbedev/php-parser-go/plugins/extension"
 	"github.com/stubbedev/php-parser-go/token"
 	"github.com/stubbedev/php-parser-go/types"
 )
@@ -13,7 +14,6 @@ const (
 	prefixOverload = "overload:"
 	methodsOpen    = "["
 	classSeparator = ","
-	namespaceSep   = `\`
 	blank          = " "
 )
 
@@ -53,7 +53,7 @@ func (r *resolver) appendSpec(a *types.Arena, spec string) {
 }
 
 func (r *resolver) appendClass(a *types.Arena, name string) {
-	if k, ok := r.cb.Class(strings.TrimPrefix(name, namespaceSep)); ok {
-		r.parts = append(r.parts, a.Named(k.Name(), types.Exact))
+	if t := extension.Named(r.cb, a, strings.TrimPrefix(name, token.TextNamespaceSeparator)); !t.IsNil() {
+		r.parts = append(r.parts, t)
 	}
 }

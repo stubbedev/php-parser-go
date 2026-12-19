@@ -2,6 +2,7 @@ package laravel
 
 import (
 	"github.com/stubbedev/php-parser-go/analyzer"
+	discovery "github.com/stubbedev/php-parser-go/laravel"
 	"github.com/stubbedev/php-parser-go/types"
 )
 
@@ -10,7 +11,7 @@ const macroClosureArg = 1
 type macroThis struct{ r *resolver }
 
 func (macroThis) Callees() []analyzer.Callee {
-	return []analyzer.Callee{{Class: classMacroable, Name: macroMethod}, {Class: classFacade, Name: macroMethod}}
+	return []analyzer.Callee{{Class: classMacroable, Name: macroMethod}, {Class: discovery.ClassFacade, Name: macroMethod}}
 }
 
 func (m macroThis) ClosureThis(c analyzer.Call, arg int) (types.Type, bool) {

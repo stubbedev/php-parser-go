@@ -1,7 +1,6 @@
 package symfony
 
 const (
-	classPsrContainer       = `Psr\Container\ContainerInterface`
 	classContainer          = `Symfony\Component\DependencyInjection\ContainerInterface`
 	classParameterBag       = `Symfony\Component\DependencyInjection\ParameterBag\ParameterBagInterface`
 	classContainerBag       = `Symfony\Component\DependencyInjection\ParameterBag\ContainerBagInterface`

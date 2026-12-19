@@ -20,7 +20,6 @@ const (
 	neonCloseSq    = ']'
 	neonOpenBrace  = '{'
 	neonCloseBrace = '}'
-	neonNewline    = "\n"
 	neonBlank      = " \t\r"
 	noParent       = -1
 )
@@ -40,7 +39,7 @@ type neonLevel struct {
 func parseNeon(src string) []neonEntry {
 	var entries []neonEntry
 	var stack []neonLevel
-	for line := range strings.SplitSeq(src, neonNewline) {
+	for line := range strings.SplitSeq(src, token.TextNewline) {
 		content := strings.TrimRight(stripComment(line), neonBlank)
 		indent := len(content) - len(strings.TrimLeft(content, neonBlank))
 		content = content[indent:]

@@ -13,6 +13,7 @@ import (
 	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/composer"
 	"github.com/stubbedev/php-parser-go/consteval"
+	"github.com/stubbedev/php-parser-go/phpfile"
 	"github.com/stubbedev/php-parser-go/token"
 )
 
@@ -25,8 +26,8 @@ const (
 	appConfig        = "app.php"
 	aliasesKey       = "aliases"
 	ignoreAll        = "*"
-	facadeClass      = `Illuminate\Support\Facades\Facade`
-	collectionClass  = `Illuminate\Support\Collection`
+	ClassFacade      = `Illuminate\Support\Facades\Facade`
+	ClassCollection  = `Illuminate\Support\Collection`
 	collectFunction  = "collect"
 	defaultAliases   = "defaultAliases"
 	mergeMethod      = "merge"
@@ -35,20 +36,18 @@ const (
 	allMethod        = "all"
 	sourceHeader     = "<?php\n"
 	sourceAlias      = "class_alias('%s', '%s');\n"
-	classSeparator   = string(rune(token.CharBackslash))
-	escapedBackslash = classSeparator + classSeparator
+	escapedBackslash = token.TextNamespaceSeparator + token.TextNamespaceSeparator
 	quote            = string(rune(token.CharSingleQuote))
-	escapedQuote     = classSeparator + quote
+	escapedQuote     = token.TextNamespaceSeparator + quote
 	emptyArrayJSON   = "[]"
 )
 
 var (
 	ErrNotLaravel = errors.New(msgNotLaravel)
-	ErrNotStatic  = errors.New(msgNotStatic)
 	errNoAliases  = errors.New(msgNoAliases)
 
 	emptyArray = []byte(emptyArrayJSON)
-	quoter     = strings.NewReplacer(classSeparator, escapedBackslash, quote, escapedQuote)
+	quoter     = strings.NewReplacer(token.TextNamespaceSeparator, escapedBackslash, quote, escapedQuote)
 )
 
 type Aliases map[string]string
@@ -165,7 +164,7 @@ type reader struct {
 
 func (r reader) configured(frameworkDir string) (Aliases, error) {
 	for _, path := range ConfigPaths(r.autoload, frameworkDir, appConfig) {
-		f, err := Open(r.fsys, path)
+		f, err := phpfile.Open(r.fsys, path)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
@@ -180,7 +179,7 @@ func (r reader) configured(frameworkDir string) (Aliases, error) {
 	return Aliases{}, nil
 }
 
-func (r reader) configAliases(f *File) (Aliases, error) {
+func (r reader) configAliases(f *phpfile.File) (Aliases, error) {
 	config, err := f.Returned()
 	if err != nil {
 		return nil, err
@@ -191,117 +190,111 @@ func (r reader) configAliases(f *File) (Aliases, error) {
 	return nil, fmt.Errorf(errIn, f.Name, errNoAliases)
 }
 
-func (r reader) aliases(f *File, x ast.Expr) (Aliases, error) {
+func (r reader) aliases(f *phpfile.File, x ast.Expr) (Aliases, error) {
 	switch x.Kind() {
 	case ast.KindArray:
-		return f.literal(x)
+		return literal(f, x)
 	case ast.KindMethodCall:
 		return r.method(f, ast.Narrow[ast.MethodCall](x))
 	case ast.KindStaticCall:
 		call := ast.Narrow[ast.StaticCall](x)
-		if f.ClassName(call.Class()) == facadeClass && f.is(call.Name(), defaultAliases) {
+		if f.ClassName(call.Class()) == ClassFacade && f.Is(call.Name(), defaultAliases) {
 			return r.defaults()
 		}
 	case ast.KindCall:
 		call := ast.Narrow[ast.Call](x)
-		if fetch, ok := ast.As[ast.ConstFetch](call.Callee()); ok && f.function(fetch) == collectFunction {
+		if fetch, ok := ast.As[ast.ConstFetch](call.Callee()); ok && f.Function(fetch) == collectFunction {
 			return r.argument(f, call.Args(), x)
 		}
 	case ast.KindNew:
 		n := ast.Narrow[ast.New](x)
-		if f.ClassName(n.Class()) == collectionClass {
+		if f.ClassName(n.Class()) == ClassCollection {
 			return r.argument(f, n.Args(), x)
 		}
 	}
-	return nil, f.notStatic(x.Node())
+	return nil, f.NotStatic(x.Node())
 }
 
-func (r reader) method(f *File, call ast.MethodCall) (Aliases, error) {
+func (r reader) method(f *phpfile.File, call ast.MethodCall) (Aliases, error) {
 	on, err := r.aliases(f, call.Object())
 	if err != nil {
 		return nil, err
 	}
 	switch {
-	case f.is(call.Name(), toArrayMethod), f.is(call.Name(), allMethod):
+	case f.Is(call.Name(), toArrayMethod), f.Is(call.Name(), allMethod):
 		if call.Args().Args().Len() == 0 {
 			return on, nil
 		}
-	case f.is(call.Name(), mergeMethod):
+	case f.Is(call.Name(), mergeMethod):
 		added, err := r.argument(f, call.Args(), call.Expr())
 		if err != nil {
 			return nil, err
 		}
 		maps.Copy(on, added)
 		return on, nil
-	case f.is(call.Name(), exceptMethod):
-		return f.except(on, call)
+	case f.Is(call.Name(), exceptMethod):
+		return except(f, on, call)
 	}
-	return nil, f.notStatic(call.Node())
+	return nil, f.NotStatic(call.Node())
 }
 
-func (r reader) argument(f *File, args ast.ArgList, x ast.Expr) (Aliases, error) {
+func (r reader) argument(f *phpfile.File, args ast.ArgList, x ast.Expr) (Aliases, error) {
 	list := args.Args()
 	if list.Len() != 1 || list.At(0).Unpack() || !list.At(0).Name().IsNil() {
-		return nil, f.notStatic(x.Node())
+		return nil, f.NotStatic(x.Node())
 	}
 	return r.aliases(f, list.At(0).Value())
 }
 
-func (f *File) except(on Aliases, call ast.MethodCall) (Aliases, error) {
+func except(f *phpfile.File, on Aliases, call ast.MethodCall) (Aliases, error) {
 	list := call.Args().Args()
 	if list.Len() != 1 {
-		return nil, f.notStatic(call.Node())
+		return nil, f.NotStatic(call.Node())
 	}
 	v, ok := f.Eval(list.At(0).Value())
 	if !ok || v.Kind() != consteval.Array {
-		return nil, f.notStatic(call.Node())
+		return nil, f.NotStatic(call.Node())
 	}
 	for _, item := range v.Items() {
 		key, ok := item.Value.Text()
 		if !ok {
-			return nil, f.notStatic(call.Node())
+			return nil, f.NotStatic(call.Node())
 		}
 		delete(on, key)
 	}
 	return on, nil
 }
 
-func (f *File) literal(x ast.Expr) (Aliases, error) {
+func literal(f *phpfile.File, x ast.Expr) (Aliases, error) {
 	v, ok := f.Eval(x)
 	if !ok || v.Kind() != consteval.Array {
-		return nil, f.notStatic(x.Node())
+		return nil, f.NotStatic(x.Node())
 	}
 	aliases := make(Aliases, len(v.Items()))
 	for _, item := range v.Items() {
 		alias, isText := item.Key.Text()
 		class, isClass := item.Value.Text()
 		if !isText || !isClass {
-			return nil, f.notStatic(x.Node())
+			return nil, f.NotStatic(x.Node())
 		}
-		aliases[alias] = strings.TrimPrefix(class, classSeparator)
+		aliases[alias] = strings.TrimPrefix(class, token.TextNamespaceSeparator)
 	}
 	return aliases, nil
 }
 
 func (r reader) defaults() (Aliases, error) {
-	for candidate := range r.autoload.Candidates(facadeClass) {
-		f, err := Open(r.fsys, candidate)
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		aliases, err := r.defaultsIn(f)
-		return aliases, errors.Join(err, f.Close())
+	f, err := phpfile.OpenClass(r.fsys, r.autoload, ClassFacade)
+	if err != nil {
+		return nil, err
 	}
-	return nil, fmt.Errorf(errNoClass, facadeClass, fs.ErrNotExist)
+	aliases, err := r.defaultsIn(f)
+	return aliases, errors.Join(err, f.Close())
 }
 
-func (r reader) defaultsIn(f *File) (Aliases, error) {
+func (r reader) defaultsIn(f *phpfile.File) (Aliases, error) {
 	m, ok := f.Method(defaultAliases)
 	if !ok || m.Body().IsNil() {
-		return nil, fmt.Errorf(errNoMethod, f.Name, facadeClass, defaultAliases)
+		return nil, phpfile.MissingMethod(f.Name, ClassFacade, defaultAliases)
 	}
 	body := m.Body()
 	for _, s := range body.Stmts().All() {
@@ -309,5 +302,5 @@ func (r reader) defaultsIn(f *File) (Aliases, error) {
 			return r.aliases(f, ret.Value())
 		}
 	}
-	return nil, f.notStatic(body.Node())
+	return nil, f.NotStatic(body.Node())
 }

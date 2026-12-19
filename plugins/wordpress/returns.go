@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/stubbedev/php-parser-go/analyzer"
+	"github.com/stubbedev/php-parser-go/plugins/extension"
 	"github.com/stubbedev/php-parser-go/token"
 	"github.com/stubbedev/php-parser-go/types"
 )
@@ -28,11 +29,11 @@ const (
 	urlQuery           = "query"
 	urlFragment        = "fragment"
 	slash              = string(rune(token.CharSlash))
-	slashes            = slash + namespaceSeparator
+	slashes            = slash + token.TextNamespaceSeparator
 	zero               = string(rune(nulEscape))
 	portMax            = 65535
 	allComponents      = -1
-	slashed            = string(rune(token.CharSingleQuote)) + string(rune(token.CharDoubleQuote)) + namespaceSeparator
+	slashed            = string(rune(token.CharSingleQuote)) + string(rune(token.CharDoubleQuote)) + token.TextNamespaceSeparator
 	backslash          = token.CharBackslash
 	nul                = 0
 	nulEscape          = '0'
@@ -43,34 +44,17 @@ var urlComponents = [...]string{urlScheme, urlHost, urlPort, urlUser, urlPass, u
 
 const portComponent = 2
 
-type returning struct {
-	callees []analyzer.Callee
-	typeOf  func(c analyzer.Call) (types.Type, bool)
-}
-
-func (e returning) Callees() []analyzer.Callee { return e.callees }
-
-func (e returning) ReturnType(c analyzer.Call) (types.Type, bool) { return e.typeOf(c) }
-
-func functions(names ...string) []analyzer.Callee {
-	out := make([]analyzer.Callee, len(names))
-	for i, n := range names {
-		out[i] = analyzer.Callee{Name: n}
-	}
-	return out
-}
-
-func stringReturns() []returning {
-	return []returning{
-		{functions(shortcodeAtts), shortcodeAttsType},
-		{functions(wpSlash, addslashesGPC), onFirst(slashedType)},
-		{functions(trailingslashit), onStrings(trailingType)},
-		{functions(untrailingslashit), onStrings(untrailingType)},
-		{functions(backslashit), onStrings(backslashType)},
-		{functions(stripslashesOnly), onFirst(stripslashedType)},
-		{functions(normalizeSpace), onStrings(normalizedType)},
-		{functions(wpParseURL), parseURLType},
-		{functions(escSQL), onFirst(escapedType)},
+func stringReturns() []extension.Return {
+	return []extension.Return{
+		{On: extension.Callees(token.TextNone, shortcodeAtts), Of: shortcodeAttsType},
+		{On: extension.Callees(token.TextNone, wpSlash, addslashesGPC), Of: onFirst(slashedType)},
+		{On: extension.Callees(token.TextNone, trailingslashit), Of: onStrings(trailingType)},
+		{On: extension.Callees(token.TextNone, untrailingslashit), Of: onStrings(untrailingType)},
+		{On: extension.Callees(token.TextNone, backslashit), Of: onStrings(backslashType)},
+		{On: extension.Callees(token.TextNone, stripslashesOnly), Of: onFirst(stripslashedType)},
+		{On: extension.Callees(token.TextNone, normalizeSpace), Of: onStrings(normalizedType)},
+		{On: extension.Callees(token.TextNone, wpParseURL), Of: parseURLType},
+		{On: extension.Callees(token.TextNone, escSQL), Of: onFirst(escapedType)},
 	}
 }
 

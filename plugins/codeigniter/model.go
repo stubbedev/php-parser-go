@@ -1,23 +1,22 @@
 package codeigniter
 
 import (
-	"strings"
-
 	"github.com/stubbedev/php-parser-go/analyzer"
+	"github.com/stubbedev/php-parser-go/builtins"
 	"github.com/stubbedev/php-parser-go/codex"
+	"github.com/stubbedev/php-parser-go/plugins/extension"
 	"github.com/stubbedev/php-parser-go/token"
 	"github.com/stubbedev/php-parser-go/types"
 )
 
 func (r *resolver) row(class string) (types.Type, bool) {
-	t, ok := r.rows[class]
-	if !ok {
-		k, found := r.cb.Class(class)
-		if found {
-			t = r.rowOf(k)
+	t := r.rows.Get(class, func() types.Type {
+		k, ok := r.cb.Class(class)
+		if !ok {
+			return types.Type{}
 		}
-		r.rows[strings.Clone(class)] = t
-	}
+		return r.rowOf(k)
+	})
 	return t, !t.IsNil()
 }
 
@@ -32,7 +31,7 @@ func (r *resolver) rowOf(k codex.Class) types.Type {
 		case returnsObject:
 			return r.objectRow(k)
 		}
-		if class, ok := r.existing(v.Literal()); ok {
+		if class, ok := extension.Canonical(r.cb, v.Literal()); ok {
 			return r.arena.Named(class, types.Exact)
 		}
 	}
@@ -81,7 +80,7 @@ func (r *resolver) arrayRow(k codex.Class) types.Type {
 func (r *resolver) objectRow(k codex.Class) types.Type {
 	items := r.columns(k)
 	if items == nil {
-		return r.arena.Named(classStdClass, types.Exact)
+		return r.arena.Named(builtins.ClassStdClass, types.Exact)
 	}
 	return r.arena.ObjectShape(items, false)
 }
@@ -105,11 +104,8 @@ func listed(list types.Type, entry string) bool {
 }
 
 func (r *resolver) receiverRow(c analyzer.Call) (types.Type, bool) {
-	t, ok := r.row(c.Callee.Class)
-	if !ok {
-		return types.Type{}, false
-	}
-	return c.Arena.Import(t), true
+	t, _ := r.row(c.Callee.Class)
+	return extension.Imported(c.Arena, t)
 }
 
 func (r *resolver) first(c analyzer.Call) (types.Type, bool) {

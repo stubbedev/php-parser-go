@@ -3,32 +3,18 @@ package drupal
 import (
 	"strings"
 
+	"github.com/stubbedev/php-parser-go/internal/yaml"
+	"github.com/stubbedev/php-parser-go/plugins/extension"
 	"github.com/stubbedev/php-parser-go/token"
 )
 
 const (
-	servicesKey    = "services"
-	classKey       = "class"
-	aliasKey       = "alias"
-	parentKey      = "parent"
-	factoryKey     = "factory"
-	staticCall     = "::"
-	serviceCall    = ":"
-	itemPrefix     = "- "
-	itemMarker     = "-"
-	commentStart   = " #"
-	nullValue      = "~"
-	parameterMark  = "%"
-	maxAliasDepth  = 16
-	escapedQuote   = "''"
-	singleQuote    = string(rune(token.CharSingleQuote))
-	escapedSlash   = `\\`
-	escapedDouble  = `\"`
-	doubleQuote    = string(rune(token.CharDoubleQuote))
-	serviceRefMark = string(rune(token.CharAt))
+	parentKey     = "parent"
+	factoryKey    = "factory"
+	serviceCall   = ":"
+	maxAliasDepth = 16
+	factoryParts  = 2
 )
-
-var doubleQuoted = strings.NewReplacer(escapedSlash, sep, escapedDouble, doubleQuote)
 
 type factory struct {
 	service string
@@ -73,8 +59,8 @@ func resolveService(raw map[string]service, id string, depth int) (service, bool
 	if s.class == token.TextNone && s.factory.method == token.TextNone && s.parent != token.TextNone {
 		return resolveService(raw, s.parent, depth+1)
 	}
-	if s.class == token.TextNone && s.factory.method == token.TextNone && strings.Contains(id, sep) {
-		s.class = strings.TrimPrefix(id, sep)
+	if s.class == token.TextNone && s.factory.method == token.TextNone && strings.Contains(id, token.TextNamespaceSeparator) {
+		s.class = strings.TrimPrefix(id, token.TextNamespaceSeparator)
 	}
 	if s.class == token.TextNone && s.factory.method == token.TextNone {
 		return service{}, false
@@ -82,247 +68,70 @@ func resolveService(raw map[string]service, id string, depth int) (service, bool
 	return service{class: s.class, factory: s.factory}, true
 }
 
-type yamlLine struct {
-	indent int
-	key    string
-	value  string
-	item   bool
-}
-
-func parseYAMLLine(line string) (yamlLine, bool) {
-	line = strings.TrimRight(line, token.TextCRLF)
-	content := strings.TrimLeft(line, string(rune(token.CharSpace)))
-	if content == token.TextNone || content[0] == token.CharHash {
-		return yamlLine{}, false
-	}
-	l := yamlLine{indent: len(line) - len(content)}
-	if content == itemMarker || strings.HasPrefix(content, itemPrefix) {
-		l.item, l.value = true, scalar(strings.TrimPrefix(content, itemMarker))
-		return l, true
-	}
-	at := keyEnd(content)
-	if at < 0 {
-		return yamlLine{}, false
-	}
-	l.key, l.value = unquote(content[:at]), scalar(content[at+1:])
-	return l, true
-}
-
-func keyEnd(s string) int {
-	var quote byte
-	for i := range len(s) {
-		c := s[i]
-		switch {
-		case quote != 0:
-			if c == quote {
-				quote = 0
-			}
-		case c == token.CharSingleQuote || c == token.CharDoubleQuote:
-			quote = c
-		case c == token.CharColon && (i+1 == len(s) || s[i+1] == token.CharSpace):
-			return i
-		}
-	}
-	return -1
-}
-
-func scalar(s string) string {
-	s = strings.TrimSpace(s)
-	if s == token.TextNone || s[0] == token.CharLeftBracket || s[0] == token.CharLeftBrace {
-		return s
-	}
-	if s[0] == token.CharSingleQuote || s[0] == token.CharDoubleQuote {
-		return s[:closingQuote(s)+1]
-	}
-	if at := strings.Index(s, commentStart); at >= 0 {
-		s = strings.TrimSpace(s[:at])
-	}
-	return s
-}
-
-func closingQuote(s string) int {
-	q := s[0]
-	for i := 1; i < len(s); i++ {
-		switch {
-		case s[i] == token.CharBackslash && q == token.CharDoubleQuote:
-			i++
-		case s[i] == q && q == token.CharSingleQuote && i+1 < len(s) && s[i+1] == q:
-			i++
-		case s[i] == q:
-			return i
-		}
-	}
-	return len(s) - 1
-}
-
-func unquote(s string) string {
-	s = strings.TrimSpace(s)
-	if len(s) < 2 {
-		return s
-	}
-	switch {
-	case s[0] == token.CharSingleQuote && s[len(s)-1] == token.CharSingleQuote:
-		return strings.ReplaceAll(s[1:len(s)-1], escapedQuote, singleQuote)
-	case s[0] == token.CharDoubleQuote && s[len(s)-1] == token.CharDoubleQuote:
-		return doubleQuoted.Replace(s[1 : len(s)-1])
-	}
-	return s
-}
-
-func splitFlow(s string) []string {
-	s = strings.TrimSpace(s)
-	if len(s) < 2 {
-		return nil
-	}
-	s = s[1 : len(s)-1]
-	var parts []string
-	var quote byte
-	depth, start := 0, 0
-	for i := range len(s) {
-		c := s[i]
-		switch {
-		case quote != 0:
-			if c == quote {
-				quote = 0
-			}
-		case c == token.CharSingleQuote || c == token.CharDoubleQuote:
-			quote = c
-		case c == token.CharLeftBracket || c == token.CharLeftBrace:
-			depth++
-		case c == token.CharRightBracket || c == token.CharRightBrace:
-			depth--
-		case c == token.CharComma && depth == 0:
-			parts = append(parts, strings.TrimSpace(s[start:i]))
-			start = i + 1
-		}
-	}
-	if rest := strings.TrimSpace(s[start:]); rest != token.TextNone {
-		parts = append(parts, rest)
-	}
-	return parts
-}
-
-type serviceParser struct {
-	out          map[string]service
-	inServices   bool
-	idIndent     int
-	propIndent   int
-	id           string
-	current      service
-	factoryItems []string
-	inFactory    bool
-}
-
 func parseServices(src string, out map[string]service) {
-	p := serviceParser{out: out}
-	for line := range strings.Lines(src) {
-		l, ok := parseYAMLLine(line)
-		if ok {
-			p.line(l)
-		}
-	}
-	p.flush()
-}
-
-func (p *serviceParser) line(l yamlLine) {
-	if l.indent == 0 {
-		p.flush()
-		p.inServices = !l.item && l.key == servicesKey
-		p.idIndent = 0
+	services, ok := yaml.Parse(src).Get(extension.ServicesKey)
+	if !ok {
 		return
 	}
-	if !p.inServices {
-		return
-	}
-	if p.idIndent == 0 {
-		p.idIndent = l.indent
-	}
-	switch {
-	case l.indent == p.idIndent && !l.item:
-		p.flush()
-		p.start(l.key, l.value)
-	case l.indent < p.idIndent || p.id == token.TextNone:
-	case p.inFactory && l.item:
-		p.factoryItems = append(p.factoryItems, l.value)
-	case !l.item && (p.propIndent == 0 || l.indent == p.propIndent):
-		p.propIndent = l.indent
-		p.property(l.key, l.value)
-	}
-}
-
-func (p *serviceParser) start(id, value string) {
-	if strings.HasPrefix(id, string(rune(token.CharUnderscore))) {
-		return
-	}
-	p.id = id
-	switch target := unquote(value); {
-	case strings.HasPrefix(target, serviceRefMark):
-		p.current.alias = target[len(serviceRefMark):]
-	case value != token.TextNone && value[0] == token.CharLeftBrace:
-		for _, pair := range splitFlow(value) {
-			if at := keyEnd(pair); at >= 0 {
-				p.property(unquote(pair[:at]), strings.TrimSpace(pair[at+1:]))
-			}
+	for _, it := range services.Items {
+		if !strings.HasPrefix(it.Key, extension.PrivateServicePrefix) {
+			out[it.Key] = serviceOf(it.Value)
 		}
 	}
 }
 
-func (p *serviceParser) property(key, value string) {
-	p.endFactory()
+func serviceOf(def yaml.Node) service {
+	switch def.Kind {
+	case yaml.Plain, yaml.Quoted:
+		if target, ok := strings.CutPrefix(def.Text, extension.ServiceReference); ok {
+			return service{alias: target}
+		}
+	case yaml.Map:
+		var s service
+		for _, it := range def.Items {
+			s.set(it.Key, it.Value)
+		}
+		return s
+	}
+	return service{}
+}
+
+func (s *service) set(key string, value yaml.Node) {
 	switch key {
-	case classKey:
-		if class := unquote(value); class != nullValue && !strings.HasPrefix(class, parameterMark) {
-			p.current.class = strings.TrimPrefix(class, sep)
+	case extension.ServiceClassKey:
+		if class := value.Text; class != token.TextNone && !strings.HasPrefix(class, extension.ParameterMark) {
+			s.class = strings.TrimPrefix(class, token.TextNamespaceSeparator)
 		}
-	case aliasKey:
-		p.current.alias = strings.TrimPrefix(unquote(value), serviceRefMark)
+	case extension.ServiceAliasKey:
+		s.alias = strings.TrimPrefix(value.Text, extension.ServiceReference)
 	case parentKey:
-		p.current.parent = strings.TrimPrefix(unquote(value), serviceRefMark)
+		s.parent = strings.TrimPrefix(value.Text, extension.ServiceReference)
 	case factoryKey:
-		if value == token.TextNone {
-			p.inFactory = true
+		if value.Kind == yaml.Seq {
+			s.factory = factoryOf(value.Items)
 			return
 		}
-		if value[0] == token.CharLeftBracket {
-			p.current.factory = factoryOf(splitFlow(value))
-			return
-		}
-		p.current.factory = factoryText(unquote(value))
+		s.factory = factoryText(value.Text)
 	}
 }
 
-func factoryOf(items []string) factory {
-	if len(items) != 2 {
+func factoryOf(items []yaml.Item) factory {
+	if len(items) != factoryParts {
 		return factory{}
 	}
-	target, method := unquote(items[0]), unquote(items[1])
-	if strings.HasPrefix(target, serviceRefMark) {
-		return factory{service: target[len(serviceRefMark):], method: method}
+	target, method := items[0].Value.Text, items[1].Value.Text
+	if service, ok := strings.CutPrefix(target, extension.ServiceReference); ok {
+		return factory{service: service, method: method}
 	}
-	return factory{class: strings.TrimPrefix(target, sep), method: method}
+	return factory{class: strings.TrimPrefix(target, token.TextNamespaceSeparator), method: method}
 }
 
 func factoryText(s string) factory {
-	if class, method, ok := strings.Cut(s, staticCall); ok {
-		return factory{class: strings.TrimPrefix(class, sep), method: method}
+	if class, method, ok := strings.Cut(s, token.TextDoubleColon); ok {
+		return factory{class: strings.TrimPrefix(class, token.TextNamespaceSeparator), method: method}
 	}
 	if svc, method, ok := strings.Cut(s, serviceCall); ok {
-		return factory{service: strings.TrimPrefix(svc, serviceRefMark), method: method}
+		return factory{service: strings.TrimPrefix(svc, extension.ServiceReference), method: method}
 	}
 	return factory{}
-}
-
-func (p *serviceParser) endFactory() {
-	if p.inFactory {
-		p.current.factory = factoryOf(p.factoryItems)
-	}
-	p.inFactory, p.factoryItems = false, p.factoryItems[:0]
-}
-
-func (p *serviceParser) flush() {
-	p.endFactory()
-	if p.id != token.TextNone {
-		p.out[p.id] = p.current
-	}
-	p.id, p.current, p.propIndent = token.TextNone, service{}, 0
 }

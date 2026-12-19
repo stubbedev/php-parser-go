@@ -1,9 +1,8 @@
 package phpunit
 
 import (
-	"strings"
-
 	"github.com/stubbedev/php-parser-go/analyzer"
+	"github.com/stubbedev/php-parser-go/plugins/extension"
 	"github.com/stubbedev/php-parser-go/token"
 	"github.com/stubbedev/php-parser-go/types"
 )
@@ -22,22 +21,14 @@ const (
 	methodGetMock                 = "getMock"
 )
 
-func callees(class string, names ...string) []analyzer.Callee {
-	out := make([]analyzer.Callee, len(names))
-	for i, name := range names {
-		out[i] = analyzer.Callee{Class: class, Name: name}
-	}
-	return out
-}
-
-func (r *resolver) mockReturns() []analyzer.ReturnTypeExtension {
-	return []analyzer.ReturnTypeExtension{
-		returnExtension{callees(classTestCase, methodCreateMock, methodCreateConfiguredMock, methodCreatePartialMock,
-			methodCreateTestProxy, methodGetMockForAbstractClass, methodCreateMockIntersection), r.doubleOf(classMockObject)},
-		returnExtension{callees(classTestCase, methodCreateStub, methodCreateConfiguredStub, methodCreateStubIntersection), r.doubleOf(classStub)},
-		returnExtension{callees(classTestCase, methodGetMockBuilder), r.builder},
-		returnExtension{callees(classMockBuilder, methodGetMock, methodGetMockForAbstractClass), r.built},
-		returnExtension{callees(classMockBuilder, token.TextNone), chained},
+func (r *resolver) mockReturns() []extension.Return {
+	return []extension.Return{
+		{On: extension.Callees(ClassTestCase, methodCreateMock, methodCreateConfiguredMock, methodCreatePartialMock,
+			methodCreateTestProxy, methodGetMockForAbstractClass, methodCreateMockIntersection), Of: r.doubleOf(classMockObject)},
+		{On: extension.Callees(ClassTestCase, methodCreateStub, methodCreateConfiguredStub, methodCreateStubIntersection), Of: r.doubleOf(classStub)},
+		{On: extension.Callees(ClassTestCase, methodGetMockBuilder), Of: r.builder},
+		{On: extension.Callees(classMockBuilder, methodGetMock, methodGetMockForAbstractClass), Of: r.built},
+		{On: extension.Callees(classMockBuilder, token.TextNone), Of: chained},
 	}
 }
 
@@ -57,23 +48,20 @@ func (r *resolver) doubleOf(kind string) func(c analyzer.Call) (types.Type, bool
 
 func (r *resolver) appendDoubled(a *types.Arena, t types.Type) {
 	if t.Kind() != types.KindShape {
-		if double, ok := r.instance(a, t); ok {
+		if double, ok := extension.Instance(r.cb, a, t); ok {
 			r.parts = append(r.parts, double)
 		}
 		return
 	}
 	for item := range t.Elems() {
-		if double, ok := r.instance(a, item.Value()); ok {
+		if double, ok := extension.Instance(r.cb, a, item.Value()); ok {
 			r.parts = append(r.parts, double)
 		}
 	}
 }
 
 func (r *resolver) builder(c analyzer.Call) (types.Type, bool) {
-	if len(c.Args) == 0 {
-		return types.Type{}, false
-	}
-	double, ok := r.instance(c.Arena, c.Args[0])
+	double, ok := extension.Instance(r.cb, c.Arena, extension.Arg(c, 0))
 	if !ok {
 		return types.Type{}, false
 	}
@@ -89,19 +77,15 @@ func (r *resolver) built(c analyzer.Call) (types.Type, bool) {
 }
 
 func chained(c analyzer.Call) (types.Type, bool) {
-	if _, ok := builderDouble(c.Receiver); !ok || !isBuilder(c.Returns) || c.Returns.Len() > 0 {
+	if _, ok := builderDouble(c.Receiver); !ok || !extension.IsClass(c.Returns, classMockBuilder) || c.Returns.Len() > 0 {
 		return types.Type{}, false
 	}
 	return c.Receiver, true
 }
 
 func builderDouble(t types.Type) (types.Type, bool) {
-	if !isBuilder(t) || t.Len() == 0 {
+	if !extension.IsClass(t, classMockBuilder) {
 		return types.Type{}, false
 	}
-	return t.At(0), true
-}
-
-func isBuilder(t types.Type) bool {
-	return t.Kind() == types.KindNamed && strings.EqualFold(t.Class(), classMockBuilder)
+	return extension.TypeArg(t)
 }

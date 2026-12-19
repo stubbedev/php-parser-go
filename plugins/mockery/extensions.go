@@ -3,6 +3,7 @@ package mockery
 import (
 	"github.com/stubbedev/php-parser-go/analyzer"
 	"github.com/stubbedev/php-parser-go/codex"
+	"github.com/stubbedev/php-parser-go/plugins/extension"
 	"github.com/stubbedev/php-parser-go/types"
 )
 
@@ -30,25 +31,12 @@ type resolver struct {
 	parts   []types.Type
 }
 
-type returnExtension struct {
-	callees []analyzer.Callee
-	typeOf  func(c analyzer.Call) (types.Type, bool)
-}
-
-func (e returnExtension) Callees() []analyzer.Callee { return e.callees }
-
-func (e returnExtension) ReturnType(c analyzer.Call) (types.Type, bool) { return e.typeOf(c) }
-
 func Extensions(cb *codex.Codebase) analyzer.Extensions {
 	r := &resolver{cb: cb, arena: types.NewArena()}
-	r.message = r.arena.Callable(types.CallableSpec{
-		Form: types.Closure, Signature: true,
-		Params: []types.Type{r.arena.Param(types.ParamSpec{Type: r.arena.Mixed(types.MixedAny), Name: extraArguments, Variadic: true, Optional: true})},
-		Return: r.arena.Named(classExpectation, types.Exact),
-	})
+	r.message = extension.Variadic(r.arena, extraArguments, r.arena.Named(classExpectation, types.Exact))
 	return analyzer.Extensions{
-		ReturnTypes: []analyzer.ReturnTypeExtension{
-			returnExtension{[]analyzer.Callee{
+		ReturnTypes: extension.ReturnTypes([]extension.Return{
+			{On: []analyzer.Callee{
 				{Class: classMockery, Name: methodMock},
 				{Class: classMockery, Name: methodSpy},
 				{Name: methodMock},
@@ -56,21 +44,13 @@ func Extensions(cb *codex.Codebase) analyzer.Extensions {
 				{Class: classContainerConcern, Name: methodMock},
 				{Class: classContainerConcern, Name: methodPartialMock},
 				{Class: classContainerConcern, Name: methodSpy},
-			}, r.mock},
-			returnExtension{[]analyzer.Callee{{Class: classMockery, Name: methodNamedMock}, {Name: methodNamedMock}}, r.namedMock},
-			returnExtension{[]analyzer.Callee{
-				{Class: classLegacyMock, Name: methodShouldReceive}, {Class: classLegacyMock, Name: methodShouldNot},
-			}, expectationOr(classHigherOrder)},
-			returnExtension{[]analyzer.Callee{{Class: classMockInterface, Name: methodAllows}}, expectationOr(classHigherOrder)},
-			returnExtension{[]analyzer.Callee{{Class: classMockInterface, Name: methodExpects}}, expectationOr(classExpectsHigher)},
-			returnExtension{[]analyzer.Callee{
-				{Class: classLegacyMock, Name: methodMakePartial},
-				{Class: classLegacyMock, Name: methodIgnoreMissing},
-				{Class: classLegacyMock, Name: methodDeferMissing},
-				{Class: classLegacyMock, Name: methodProtected},
-				{Class: classLegacyMock, Name: methodByDefault},
-			}, receiver},
-		},
+			}, Of: r.mock},
+			{On: []analyzer.Callee{{Class: classMockery, Name: methodNamedMock}, {Name: methodNamedMock}}, Of: r.namedMock},
+			{On: extension.Callees(classLegacyMock, methodShouldReceive, methodShouldNot), Of: expectationOr(classHigherOrder)},
+			{On: extension.Callees(classMockInterface, methodAllows), Of: expectationOr(classHigherOrder)},
+			{On: extension.Callees(classMockInterface, methodExpects), Of: expectationOr(classExpectsHigher)},
+			{On: extension.Callees(classLegacyMock, methodMakePartial, methodIgnoreMissing, methodDeferMissing, methodProtected, methodByDefault), Of: receiver},
+		}),
 		Methods: []analyzer.MethodsExtension{r},
 	}
 }

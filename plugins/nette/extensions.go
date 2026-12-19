@@ -5,6 +5,7 @@ import (
 
 	"github.com/stubbedev/php-parser-go/analyzer"
 	"github.com/stubbedev/php-parser-go/codex"
+	"github.com/stubbedev/php-parser-go/plugins/extension"
 	"github.com/stubbedev/php-parser-go/token"
 	"github.com/stubbedev/php-parser-go/types"
 )
@@ -21,15 +22,6 @@ const (
 	inlineAtoms        = 8
 )
 
-type returnExtension struct {
-	callees []analyzer.Callee
-	typeOf  func(c analyzer.Call) (types.Type, bool)
-}
-
-func (e returnExtension) Callees() []analyzer.Callee { return e.callees }
-
-func (e returnExtension) ReturnType(c analyzer.Call) (types.Type, bool) { return e.typeOf(c) }
-
 type resolver struct {
 	cb  *codex.Codebase
 	app *App
@@ -38,29 +30,19 @@ type resolver struct {
 func Extensions(cb *codex.Codebase, app *App) analyzer.Extensions {
 	r := resolver{cb: cb, app: app}
 	return analyzer.Extensions{
-		ReturnTypes: []analyzer.ReturnTypeExtension{
-			returnExtension{[]analyzer.Callee{{Class: classContainer, Name: methodGetService}, {Class: classContainer, Name: methodGetByName}}, r.service},
-			returnExtension{[]analyzer.Callee{{Class: classComponents, Name: methodGetComponent}, {Class: classComponents, Name: methodOffsetGet}}, r.component},
-			returnExtension{[]analyzer.Callee{{Class: classHelpers, Name: methodFalseToNull}}, falseToNull},
-		},
+		ReturnTypes: extension.ReturnTypes([]extension.Return{
+			{On: extension.Callees(classContainer, methodGetService, methodGetByName), Of: r.service},
+			{On: extension.Callees(classComponents, methodGetComponent, methodOffsetGet), Of: r.component},
+			{On: extension.Callees(classHelpers, methodFalseToNull), Of: falseToNull},
+		}),
 		Specifiers: []analyzer.TypeSpecifyingExtension{validation{r}},
 		Methods:    []analyzer.MethodsExtension{r},
 		Properties: []analyzer.PropertiesExtension{r},
 	}
 }
 
-func literal(t types.Type) (string, bool) {
-	if t.Kind() != types.KindStringLit && t.Kind() != types.KindClassStringLit {
-		return token.TextNone, false
-	}
-	return t.Literal(), true
-}
-
 func (r resolver) service(c analyzer.Call) (types.Type, bool) {
-	if len(c.Args) == 0 {
-		return types.Type{}, false
-	}
-	name, ok := literal(c.Args[0])
+	name, ok := extension.Text(extension.Arg(c, 0))
 	if !ok {
 		return types.Type{}, false
 	}

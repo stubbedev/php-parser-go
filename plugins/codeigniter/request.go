@@ -2,6 +2,7 @@ package codeigniter
 
 import (
 	"github.com/stubbedev/php-parser-go/analyzer"
+	"github.com/stubbedev/php-parser-go/plugins/extension"
 	"github.com/stubbedev/php-parser-go/types"
 )
 
@@ -20,16 +21,10 @@ const (
 	filterArg        = 1
 )
 
-func requestReturns() []returnExtension {
-	return []returnExtension{
-		{[]analyzer.Callee{
-			{Class: classIncomingRequest, Name: getGetMethod},
-			{Class: classIncomingRequest, Name: getPostMethod},
-			{Class: classIncomingRequest, Name: getCookieMethod},
-			{Class: classIncomingRequest, Name: getPostGetMethod},
-			{Class: classIncomingRequest, Name: getGetPostMethod},
-		}, input},
-		{[]analyzer.Callee{{Class: classRequest, Name: getServerMethod}}, server},
+func requestReturns() []extension.Return {
+	return []extension.Return{
+		{On: extension.Callees(classIncomingRequest, getGetMethod, getPostMethod, getCookieMethod, getPostGetMethod, getGetPostMethod), Of: input},
+		{On: extension.Callees(classRequest, getServerMethod), Of: server},
 	}
 }
 

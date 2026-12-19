@@ -1,9 +1,8 @@
 package symfony
 
 import (
-	"strings"
-
 	"github.com/stubbedev/php-parser-go/analyzer"
+	"github.com/stubbedev/php-parser-go/plugins/extension"
 	"github.com/stubbedev/php-parser-go/types"
 )
 
@@ -15,16 +14,16 @@ const (
 	nullOnInvalid      = "NULL_ON_INVALID_REFERENCE"
 )
 
-func (r *resolver) containerReturns() []returnExtension {
-	return []returnExtension{
-		{[]analyzer.Callee{{Class: classPsrContainer, Name: getMethod}, {Class: classAbstractController, Name: getMethod}}, r.get},
-		{[]analyzer.Callee{{Class: classPsrContainer, Name: hasMethod}, {Class: classAbstractController, Name: hasMethod}}, r.has},
-		{[]analyzer.Callee{
+func (r *resolver) containerReturns() []extension.Return {
+	return []extension.Return{
+		{On: []analyzer.Callee{{Class: extension.ClassPsrContainer, Name: getMethod}, {Class: classAbstractController, Name: getMethod}}, Of: r.get},
+		{On: []analyzer.Callee{{Class: extension.ClassPsrContainer, Name: hasMethod}, {Class: classAbstractController, Name: hasMethod}}, Of: r.has},
+		{On: []analyzer.Callee{
 			{Class: classContainer, Name: getParameterMethod},
 			{Class: classAbstractController, Name: getParameterMethod},
 			{Class: classParameterBag, Name: getMethod},
-		}, r.getParameter},
-		{[]analyzer.Callee{{Class: classContainer, Name: hasParameterMethod}, {Class: classParameterBag, Name: hasMethod}}, r.hasParameter},
+		}, Of: r.getParameter},
+		{On: []analyzer.Callee{{Class: classContainer, Name: hasParameterMethod}, {Class: classParameterBag, Name: hasMethod}}, Of: r.hasParameter},
 	}
 }
 
@@ -37,7 +36,7 @@ func (r *resolver) get(c analyzer.Call) (types.Type, bool) {
 	if r.parameterBag(c) {
 		return r.getParameter(c)
 	}
-	id, ok := literal(arg(c, 0))
+	id, ok := textArg(c, 0)
 	if !ok {
 		return types.Type{}, false
 	}
@@ -46,33 +45,26 @@ func (r *resolver) get(c analyzer.Call) (types.Type, bool) {
 		return types.Type{}, false
 	}
 	t = c.Arena.Import(t)
-	if behaviour := arg(c, 1); behaviour.Kind() == types.KindIntLit && r.nullable(behaviour.IntValue()) {
+	if behaviour := extension.Arg(c, 1); behaviour.Kind() == types.KindIntLit && r.nullable(behaviour.IntValue()) {
 		return c.Arena.Union(t, c.Arena.Null()), true
 	}
 	return t, true
 }
 
 func (r *resolver) service(id string) types.Type {
-	t, ok := r.services[id]
-	if !ok {
-		t = r.serviceType(id)
-		r.services[strings.Clone(id)] = t
-	}
-	return t
-}
-
-func (r *resolver) serviceType(id string) types.Type {
-	if class, ok := r.app.services[id]; ok {
-		return r.named(class)
-	}
-	return r.named(id)
+	return r.services.Get(id, func() types.Type {
+		if class, ok := r.app.services[id]; ok {
+			return extension.Named(r.cb, r.arena, class)
+		}
+		return extension.Named(r.cb, r.arena, id)
+	})
 }
 
 func (r *resolver) has(c analyzer.Call) (types.Type, bool) {
 	if r.parameterBag(c) {
 		return r.hasParameter(c)
 	}
-	id, ok := literal(arg(c, 0))
+	id, ok := textArg(c, 0)
 	if !ok {
 		return types.Type{}, false
 	}
@@ -89,15 +81,15 @@ func (app *App) answer(dst *types.Arena, known bool) (types.Type, bool) {
 }
 
 func (r *resolver) getParameter(c analyzer.Call) (types.Type, bool) {
-	name, ok := literal(arg(c, 0))
+	name, ok := textArg(c, 0)
 	if !ok {
 		return types.Type{}, false
 	}
-	return imported(c, r.app.parameters[name])
+	return extension.Imported(c.Arena, r.app.parameters[name])
 }
 
 func (r *resolver) hasParameter(c analyzer.Call) (types.Type, bool) {
-	name, ok := literal(arg(c, 0))
+	name, ok := textArg(c, 0)
 	if !ok {
 		return types.Type{}, false
 	}

@@ -42,12 +42,12 @@ var overlays = sync.OnceValue(func() *overlay {
 	err := parser.Inspect(src, builtins.Syntax, func(tree *ast.File) {
 		f := codex.Scan(tree, src, names.Resolve(tree, src))
 		for fn := range f.Functions() {
-			o.functions[string(token.AppendLowerASCII(nil, fn.Name()))] = fn
+			o.functions[token.ToLowerASCII(fn.Name())] = fn
 			o.add(token.TextNone, fn)
 		}
 		for k := range f.Classes() {
 			for m := range k.Members() {
-				key := string(token.AppendLowerASCII(nil, m.Name()))
+				key := token.ToLowerASCII(m.Name())
 				o.methods[key] = append(o.methods[key], owned{k.Name(), m})
 				o.add(k.Name(), m)
 			}
@@ -173,7 +173,7 @@ func (r *refined) argument(c analyzer.Call, m codex.Member, name string) types.T
 }
 
 func paramIndex(m codex.Member, name string) (int, bool) {
-	name = strings.TrimPrefix(name, variablePrefix)
+	name = strings.TrimPrefix(name, token.TextVariablePrefix)
 	for i := range m.NumParams() {
 		if m.Param(i).Name() == name {
 			return i, true
@@ -209,5 +209,3 @@ func (r refinedAsserts) Specify(c analyzer.Call, when codex.AssertKind) []analyz
 func opposite(x, y codex.AssertKind) bool {
 	return x == codex.AssertsIfTrue && y == codex.AssertsIfFalse || x == codex.AssertsIfFalse && y == codex.AssertsIfTrue
 }
-
-const variablePrefix = string(rune(token.CharDollar))

@@ -3,21 +3,16 @@ package magento
 import (
 	"cmp"
 	"errors"
-	"fmt"
 	"io/fs"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
-	"sync"
-	"sync/atomic"
 
 	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/composer"
-	"github.com/stubbedev/php-parser-go/consteval"
 	"github.com/stubbedev/php-parser-go/hostfs"
-	"github.com/stubbedev/php-parser-go/names"
-	"github.com/stubbedev/php-parser-go/parser"
+	"github.com/stubbedev/php-parser-go/internal/parallel"
+	"github.com/stubbedev/php-parser-go/phpfile"
 	"github.com/stubbedev/php-parser-go/token"
 )
 
@@ -30,6 +25,7 @@ const (
 	registerMethod = "register"
 	moduleType     = "MODULE"
 	registerArgs   = 2
+	moduleGrain    = 1
 )
 
 type attribute struct {
@@ -71,16 +67,9 @@ func Discover(fsys fs.FS, autoload *composer.Autoload) (*App, error) {
 	}
 	modules := make([]module, len(paths))
 	errs := make([]error, len(paths))
-	var next atomic.Int64
-	var workers sync.WaitGroup
-	for range min(runtime.GOMAXPROCS(0), len(paths)) {
-		workers.Go(func() {
-			for i := next.Add(1) - 1; i < int64(len(paths)); i = next.Add(1) - 1 {
-				modules[i], errs[i] = readModule(fsys, paths[i])
-			}
-		})
-	}
-	workers.Wait()
+	parallel.For(len(paths), moduleGrain, func(int) func(int) {
+		return func(i int) { modules[i], errs[i] = readModule(fsys, paths[i]) }
+	})
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
@@ -100,30 +89,28 @@ func Discover(fsys fs.FS, autoload *composer.Autoload) (*App, error) {
 
 func (app *App) merge(c config) {
 	for _, p := range c.preferences {
-		app.preferences[lower(p.of)] = p.typ
+		app.preferences[token.ToLowerASCII(p.of)] = p.typ
 	}
 	for _, e := range c.extensions {
-		key := lower(e.of)
+		key := token.ToLowerASCII(e.of)
 		app.attributes[key] = append(app.attributes[key], e.attributes...)
 		app.referenced = append(app.referenced, extensionInterfaceOf(e.of))
 	}
 	app.referenced = append(app.referenced, c.referenced...)
 }
 
-func lower(name string) string { return string(token.AppendLowerASCII(nil, name)) }
-
 func registrations(fsys fs.FS, root string, autoload *composer.Autoload) ([]string, error) {
 	var paths []string
 	code := filepath.Join(root, appDir, codeDir)
 	vendors, err := fs.ReadDir(fsys, hostfs.Name(code))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf(errListing, code, err)
+		return nil, phpfile.ReadError(code, err)
 	}
 	for _, vendor := range vendors {
 		dir := filepath.Join(code, vendor.Name())
 		modules, err := fs.ReadDir(fsys, hostfs.Name(dir))
 		if err != nil {
-			return nil, fmt.Errorf(errListing, dir, err)
+			return nil, phpfile.ReadError(dir, err)
 		}
 		for _, m := range modules {
 			paths = append(paths, filepath.Join(dir, m.Name(), registration))
@@ -144,7 +131,7 @@ func readModule(fsys fs.FS, path string) (module, error) {
 		return module{}, nil
 	}
 	if err != nil {
-		return module{}, fmt.Errorf(errReading, path, err)
+		return module{}, phpfile.ReadError(path, err)
 	}
 	name, err := registered(path, src)
 	if err != nil || name == token.TextNone {
@@ -156,37 +143,26 @@ func readModule(fsys fs.FS, path string) (module, error) {
 
 func registered(path, src string) (string, error) {
 	name := token.TextNone
-	err := parser.Inspect(src, token.Latest, func(tree *ast.File) {
-		table := names.Resolve(tree, src)
-		eval := consteval.New(src, table)
-		ast.Walk(tree.Program().Node(), func(n ast.Node) bool {
+	err := phpfile.Inspect(path, src, func(f *phpfile.File) {
+		ast.Walk(f.Tree.Program().Node(), func(n ast.Node) bool {
 			if call, ok := ast.As[ast.StaticCall](n); ok {
-				name = moduleOf(call, src, table, &eval)
+				name = moduleOf(f, call)
 			}
 			return name == token.TextNone
 		})
 	})
-	if err != nil {
-		return token.TextNone, fmt.Errorf(errParsing, path, err)
-	}
-	return name, nil
+	return name, err
 }
 
-func moduleOf(call ast.StaticCall, src string, table *names.Table, eval *consteval.Evaluator) string {
-	fetch, ok := ast.As[ast.ConstFetch](call.Class())
-	if !ok {
-		return token.TextNone
-	}
-	class, ok := table.Lookup(fetch.Name().ID())
+func moduleOf(f *phpfile.File, call ast.StaticCall) string {
 	args := call.Args().Args()
-	if !ok || class.Name != classComponentRegistrar || !token.EqualFoldASCII(call.Name().Span().Text(src), registerMethod) || args.Len() < registerArgs {
+	if f.ClassName(call.Class()) != classComponentRegistrar || !f.Is(call.Name(), registerMethod) || args.Len() < registerArgs {
 		return token.TextNone
 	}
 	kind, ok := ast.As[ast.ClassConstFetch](args.At(0).Value())
-	if !ok || kind.Name().Span().Text(src) != moduleType {
+	if !ok || kind.Name().Span().Text(f.Src) != moduleType {
 		return token.TextNone
 	}
-	v, _ := eval.Eval(args.At(1).Value())
-	name, _ := v.Text()
+	name, _ := f.Literal(args.At(1).Value())
 	return strings.Clone(name)
 }

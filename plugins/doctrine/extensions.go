@@ -6,6 +6,7 @@ import (
 
 	"github.com/stubbedev/php-parser-go/analyzer"
 	"github.com/stubbedev/php-parser-go/codex"
+	"github.com/stubbedev/php-parser-go/plugins/extension"
 	"github.com/stubbedev/php-parser-go/token"
 	"github.com/stubbedev/php-parser-go/types"
 )
@@ -24,10 +25,6 @@ type model struct {
 	columns    []column
 }
 
-type member struct {
-	class, name string
-}
-
 type owner struct {
 	model    *model
 	inferred bool
@@ -41,26 +38,17 @@ type resolver struct {
 	byRepository map[string]int
 	models       []*model
 	owners       map[string]owner
-	magic        map[member]types.Type
+	magic        extension.Members[types.Type]
 	scalar       types.Type
 	items        []types.Type
 	lower        []byte
 }
 
-type returnExtension struct {
-	callees []analyzer.Callee
-	typeOf  func(c analyzer.Call) (types.Type, bool)
-}
-
-func (e returnExtension) Callees() []analyzer.Callee { return e.callees }
-
-func (e returnExtension) ReturnType(c analyzer.Call) (types.Type, bool) { return e.typeOf(c) }
-
 func Extensions(cb *codex.Codebase, m *Mapping) analyzer.Extensions {
 	r := &resolver{
 		cb: cb, mapping: m, arena: types.NewArena(),
 		index: make(map[string]int, len(m.entities)), byRepository: map[string]int{},
-		models: make([]*model, len(m.entities)), owners: map[string]owner{}, magic: map[member]types.Type{},
+		models: make([]*model, len(m.entities)), owners: map[string]owner{}, magic: extension.Members[types.Type]{},
 	}
 	for i, e := range m.entities {
 		r.index[strings.ToLower(e.class)] = i
@@ -69,11 +57,7 @@ func Extensions(cb *codex.Codebase, m *Mapping) analyzer.Extensions {
 		}
 	}
 	r.scalar = r.arena.Union(r.arena.Bool(), r.arena.Float(), r.arena.Int(), r.arena.String(0), r.arena.Null())
-	out := analyzer.Extensions{Methods: []analyzer.MethodsExtension{r}}
-	for _, e := range slices.Concat(r.repositoryReturns(), r.queryReturns()) {
-		out.ReturnTypes = append(out.ReturnTypes, e)
-	}
-	return out
+	return analyzer.Extensions{Methods: []analyzer.MethodsExtension{r}, ReturnTypes: extension.ReturnTypes(r.repositoryReturns(), r.queryReturns())}
 }
 
 func (r *resolver) lookup(index map[string]int, class string) (*model, bool) {
@@ -109,26 +93,13 @@ func (r *resolver) model(i int) *model {
 		return m
 	}
 	m.class = k.Name()
-	for decl := range declarations(k) {
+	for decl := range extension.Declarations(k) {
 		r.lower = token.AppendLowerASCII(r.lower[:0], decl.Name())
 		if j, mapped := r.index[string(r.lower)]; mapped {
 			m.columns = r.appendColumns(m.columns, k, r.mapping.entities[j])
 		}
 	}
 	return m
-}
-
-func declarations(k codex.Class) func(func(codex.ClassLike) bool) {
-	return func(yield func(codex.ClassLike) bool) {
-		if !yield(k.Decl()) {
-			return
-		}
-		for a := range k.Ancestors() {
-			if a.Name() != k.Name() && !yield(a) {
-				return
-			}
-		}
-	}
 }
 
 func (r *resolver) appendColumns(out []column, k codex.Class, e entity) []column {
@@ -195,8 +166,8 @@ func (r *resolver) constant(ref constRef) string {
 }
 
 func (r *resolver) canonical(class string) string {
-	if k, ok := r.cb.Class(class); ok {
-		return k.Name()
+	if name, ok := extension.Canonical(r.cb, class); ok {
+		return name
 	}
 	return class
 }

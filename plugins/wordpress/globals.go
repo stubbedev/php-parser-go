@@ -27,7 +27,7 @@ var globals = sync.OnceValue(func() globalTypes {
 		if err != nil {
 			panic(fmt.Errorf(errGlobal, tag.Variable.Text(src), err))
 		}
-		g.byName[strings.TrimPrefix(tag.Variable.Text(src), variablePrefix)] = t
+		g.byName[strings.TrimPrefix(tag.Variable.Text(src), token.TextVariablePrefix)] = t
 	}
 	g.arena.Freeze()
 	return g

@@ -16,6 +16,7 @@ import (
 	"github.com/stubbedev/php-parser-go/internal/hostfstest"
 	"github.com/stubbedev/php-parser-go/internal/phpref"
 	"github.com/stubbedev/php-parser-go/laravel"
+	"github.com/stubbedev/php-parser-go/phpfile"
 	"github.com/stubbedev/php-parser-go/project"
 	"github.com/stubbedev/php-parser-go/symbols"
 	"github.com/stubbedev/php-parser-go/token"
@@ -42,7 +43,7 @@ const (
 
 var wantErrors = map[string]error{
 	token.TextNone: nil,
-	notStatic:      laravel.ErrNotStatic,
+	notStatic:      phpfile.ErrNotStatic,
 	notExist:       fs.ErrNotExist,
 	notLaravel:     laravel.ErrNotLaravel,
 }

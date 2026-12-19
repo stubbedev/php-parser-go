@@ -2,7 +2,6 @@ package symfony
 
 import (
 	"errors"
-	"fmt"
 	"io/fs"
 	"path/filepath"
 	"slices"
@@ -10,6 +9,7 @@ import (
 
 	"github.com/stubbedev/php-parser-go/composer"
 	"github.com/stubbedev/php-parser-go/hostfs"
+	"github.com/stubbedev/php-parser-go/phpfile"
 	"github.com/stubbedev/php-parser-go/token"
 	"github.com/stubbedev/php-parser-go/types"
 )
@@ -59,13 +59,14 @@ func Discover(p Project) (*App, error) {
 		return nil, err
 	}
 	vendor := p.Autoload.VendorDir()
+	own := make([]string, 0, len(p.Sources))
 	for _, path := range p.Sources {
-		if _, inVendor := hostfs.Within(vendor, path); inVendor {
-			continue
+		if _, inVendor := hostfs.Within(vendor, path); !inVendor {
+			own = append(own, path)
 		}
-		if err := app.scanSource(p.FS, path); err != nil {
-			return nil, err
-		}
+	}
+	if err := phpfile.Scan(hostfs.NewReader(p.FS), own, interesting, app.scan); err != nil {
+		return nil, err
 	}
 	app.arena.Freeze()
 	return app, nil
@@ -85,7 +86,7 @@ func (app *App) readConfig(p Project, aliases map[string]string) error {
 	}
 	src, err := hostfs.ReadString(p.FS, path)
 	if err != nil {
-		return fmt.Errorf(errReading, path, err)
+		return phpfile.ReadError(path, err)
 	}
 	app.compiled = true
 	app.readContainer(src, aliases)
@@ -98,7 +99,7 @@ func compiledContainer(fsys fs.FS, dir string) (string, error) {
 		return token.TextNone, nil
 	}
 	if err != nil {
-		return token.TextNone, fmt.Errorf(errReading, dir, err)
+		return token.TextNone, phpfile.ReadError(dir, err)
 	}
 	for _, e := range entries {
 		if !e.IsDir() && strings.HasSuffix(e.Name(), containerSuffix) {
@@ -114,7 +115,7 @@ func (app *App) readServicesFile(fsys fs.FS, path string, aliases map[string]str
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf(errReading, path, err)
+		return phpfile.ReadError(path, err)
 	}
 	return app.readServicesYAML(path, src, aliases)
 }

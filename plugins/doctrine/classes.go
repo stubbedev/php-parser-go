@@ -7,11 +7,10 @@ import (
 )
 
 const (
-	namespaceSeparator = string(rune(token.CharBackslash))
-	nsORMNeedle        = `Doctrine\ORM\Mapping`
-	nsODMNeedle        = `Doctrine\ODM\MongoDB\Mapping`
-	nsORM              = nsORMNeedle + namespaceSeparator
-	nsODM              = nsODMNeedle + `\Annotations\`
+	nsORMNeedle = `Doctrine\ORM\Mapping`
+	nsODMNeedle = `Doctrine\ODM\MongoDB\Mapping`
+	nsORM       = nsORMNeedle + token.TextNamespaceSeparator
+	nsODM       = nsODMNeedle + `\Annotations\`
 
 	markerEntity           = `Entity`
 	markerMappedSuperclass = `MappedSuperclass`
@@ -42,9 +41,6 @@ const (
 	classAbstractQuery      = `Doctrine\ORM\AbstractQuery`
 	classQuery              = `Doctrine\ORM\Query`
 	classDocumentRepository = `Doctrine\ODM\MongoDB\Repository\DocumentRepository`
-	classDateTime           = `DateTime`
-	classDateTimeImmutable  = `DateTimeImmutable`
-	classDateInterval       = `DateInterval`
 
 	argRepositoryClass = "repositoryClass"
 	argType            = "type"

@@ -1,6 +1,7 @@
 package assert
 
 import (
+	"github.com/stubbedev/php-parser-go/builtins"
 	"github.com/stubbedev/php-parser-go/phpdoc"
 	"github.com/stubbedev/php-parser-go/token"
 	"github.com/stubbedev/php-parser-go/types"
@@ -30,7 +31,7 @@ func (r *resolver) beberlei() library {
 			given(checkObjectOrClass, objectOrClass), is(checkIsResource, phpdoc.KeywordResource),
 			is(checkIsCallable, token.TextCallable), is(checkIsArray, token.TextArray),
 			given(checkIsTraversable, instanceOfClass(types.ClassTraversable)),
-			given(checkIsCountable, orArray(classCountable)), given(checkIsArrayAccessible, orArray(classArrayAccess)),
+			given(checkIsCountable, orArray(builtins.ClassCountable)), given(checkIsArrayAccessible, orArray(builtins.ClassArrayAccess)),
 			is(checkTrue, token.TextTrue), is(checkFalse, token.TextFalse), is(checkNull, token.TextNull),
 			isNot(checkNotNull, token.TextNull), is(checkNotEmpty, phpdoc.KeywordNonEmptyMixed),
 			is(checkNotBlank, phpdoc.KeywordNonEmptyMixed), is(checkNoContent, phpdoc.KeywordEmpty),

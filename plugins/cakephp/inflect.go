@@ -14,7 +14,6 @@ const (
 	doubleS        = "ss"
 	suffixUs       = "us"
 	textUnderscore = string(rune(token.CharUnderscore))
-	textBackslash  = string(rune(token.CharBackslash))
 	textSlash      = string(rune(token.CharSlash))
 	textDot        = string(rune(token.CharDot))
 	pluralSses     = "sses"

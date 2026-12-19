@@ -5,7 +5,7 @@ import (
 
 	"github.com/stubbedev/php-parser-go/analyzer"
 	"github.com/stubbedev/php-parser-go/codex"
-	"github.com/stubbedev/php-parser-go/symbols"
+	"github.com/stubbedev/php-parser-go/plugins/extension"
 	"github.com/stubbedev/php-parser-go/token"
 	"github.com/stubbedev/php-parser-go/types"
 )
@@ -23,17 +23,7 @@ const (
 	pluginArgument = "arguments"
 	modeArg        = 1
 	prototypeArg   = 2
-	inlineParams   = 8
 )
-
-type returnExtension struct {
-	callees []analyzer.Callee
-	typeOf  func(c analyzer.Call) (types.Type, bool)
-}
-
-func (e returnExtension) Callees() []analyzer.Callee { return e.callees }
-
-func (e returnExtension) ReturnType(c analyzer.Call) (types.Type, bool) { return e.typeOf(c) }
 
 type resolver struct {
 	cb  *codex.Codebase
@@ -57,28 +47,18 @@ func Extensions(cb *codex.Codebase, app *App) analyzer.Extensions {
 		pluginCallees = append(pluginCallees, analyzer.Callee{Class: h.class, Name: methodPlugin})
 	}
 	return analyzer.Extensions{
-		ReturnTypes: []analyzer.ReturnTypeExtension{
-			returnExtension{[]analyzer.Callee{{Class: classContainer, Name: methodGet}, {Class: classServiceLocator, Name: methodBuild}}, r.containerGet},
-			returnExtension{pluginCallees, r.pluginGet},
-			returnExtension{[]analyzer.Callee{{Class: classDbAdapter, Name: methodQuery}}, dbQuery},
-		},
+		ReturnTypes: extension.ReturnTypes([]extension.Return{
+			{On: []analyzer.Callee{{Class: extension.ClassPsrContainer, Name: methodGet}, {Class: classServiceLocator, Name: methodBuild}}, Of: r.containerGet},
+			{On: pluginCallees, Of: r.pluginGet},
+			{On: extension.Callees(classDbAdapter, methodQuery), Of: dbQuery},
+		}),
 		Methods:    []analyzer.MethodsExtension{r},
 		Properties: []analyzer.PropertiesExtension{r},
 	}
 }
 
-func literal(t types.Type) (string, bool) {
-	if t.Kind() != types.KindStringLit && t.Kind() != types.KindClassStringLit {
-		return token.TextNone, false
-	}
-	return t.Literal(), true
-}
-
 func (r resolver) containerGet(c analyzer.Call) (types.Type, bool) {
-	if len(c.Args) == 0 {
-		return types.Type{}, false
-	}
-	name, ok := literal(c.Args[0])
+	name, ok := extension.Text(extension.Arg(c, 0))
 	if !ok {
 		return types.Type{}, false
 	}
@@ -99,10 +79,7 @@ func (r resolver) managerOf(class string) section {
 }
 
 func (r resolver) pluginGet(c analyzer.Call) (types.Type, bool) {
-	if len(c.Args) == 0 {
-		return types.Type{}, false
-	}
-	name, ok := literal(c.Args[0])
+	name, ok := extension.Text(extension.Arg(c, 0))
 	s, hosted := r.hostOf(c.Callee.Class)
 	if !ok || !hosted {
 		return types.Type{}, false
@@ -195,36 +172,11 @@ func (r resolver) invocation(dst *types.Arena, plugin types.Type) types.Type {
 	if plugin.Kind() == types.KindNamed {
 		if k, ok := r.cb.Class(plugin.Class()); ok {
 			if look, ok := k.Method(token.TextInvoke); ok {
-				return signature(dst, look, plugin)
+				return extension.BoundCallable(dst, look, extension.Late(plugin))
 			}
 		}
 	}
-	rest := [...]types.Type{dst.Param(types.ParamSpec{Type: dst.Mixed(types.MixedAny), Name: pluginArgument, Variadic: true, Optional: true})}
-	return dst.Callable(types.CallableSpec{Form: types.Closure, Signature: true, Params: rest[:], Return: plugin})
-}
-
-type lateBinding struct{ self types.Type }
-
-func (b lateBinding) bind(atom types.Type) (types.Type, bool) {
-	if atom.Kind() == types.KindNamed && atom.Late() != types.Exact {
-		return b.self, true
-	}
-	return atom, false
-}
-
-func signature(dst *types.Arena, look codex.Lookup, self types.Type) types.Type {
-	bind := lateBinding{self}.bind
-	m := look.Member()
-	var buf [inlineParams]types.Type
-	params := buf[:0]
-	for i := range m.NumParams() {
-		flags := m.Param(i).Flags()
-		params = append(params, dst.Param(types.ParamSpec{
-			Type: dst.Map(look.ParamType(dst, i), bind), Name: m.Param(i).Name(),
-			ByRef: flags&symbols.ByRef != 0, Variadic: flags&symbols.Variadic != 0, Optional: flags&symbols.Optional != 0,
-		}))
-	}
-	return dst.Callable(types.CallableSpec{Form: types.Closure, Signature: true, Params: params, Return: dst.Map(look.Type(dst), bind)})
+	return extension.Variadic(dst, pluginArgument, plugin)
 }
 
 func (r resolver) Property(dst *types.Arena, x analyzer.MemberAccess) (types.Type, bool) {

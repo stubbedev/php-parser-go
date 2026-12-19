@@ -4,7 +4,7 @@ import (
 	"strings"
 
 	"github.com/stubbedev/php-parser-go/analyzer"
-	"github.com/stubbedev/php-parser-go/codex"
+	"github.com/stubbedev/php-parser-go/plugins/extension"
 	"github.com/stubbedev/php-parser-go/token"
 	"github.com/stubbedev/php-parser-go/types"
 )
@@ -22,11 +22,11 @@ const (
 	paramOffset         = "offset"
 )
 
-func (r *resolver) repositoryReturns() []returnExtension {
-	return []returnExtension{
-		{[]analyzer.Callee{{Class: classObjectManager, Name: methodGetRepository}, {Class: classManagerRegistry, Name: methodGetRepository}}, r.repository},
-		{[]analyzer.Callee{{Class: classObjectRepository, Name: methodFind}, {Class: classObjectRepository, Name: methodFindOneBy}}, r.findOne},
-		{[]analyzer.Callee{{Class: classObjectRepository, Name: methodFindAll}, {Class: classObjectRepository, Name: methodFindBy}}, r.findMany},
+func (r *resolver) repositoryReturns() []extension.Return {
+	return []extension.Return{
+		{On: []analyzer.Callee{{Class: classObjectManager, Name: methodGetRepository}, {Class: classManagerRegistry, Name: methodGetRepository}}, Of: r.repository},
+		{On: extension.Callees(classObjectRepository, methodFind, methodFindOneBy), Of: r.findOne},
+		{On: extension.Callees(classObjectRepository, methodFindAll, methodFindBy), Of: r.findMany},
 	}
 }
 
@@ -34,7 +34,7 @@ func (r *resolver) repository(c analyzer.Call) (types.Type, bool) {
 	if len(c.Args) == 0 {
 		return types.Type{}, false
 	}
-	class, ok := classArg(c.Args[0])
+	class, ok := extension.Text(c.Args[0])
 	if !ok {
 		return types.Type{}, false
 	}
@@ -50,27 +50,10 @@ func (r *resolver) repository(c analyzer.Call) (types.Type, bool) {
 	if !ok {
 		return types.Type{}, false
 	}
-	if generic(k) {
+	if extension.Generic(k) {
 		return c.Arena.Named(k.Name(), types.Exact, c.Arena.Named(m.class, types.Exact)), true
 	}
 	return c.Arena.Named(k.Name(), types.Exact), true
-}
-
-func classArg(t types.Type) (string, bool) {
-	switch t.Kind() {
-	case types.KindClassStringLit:
-		return t.Class(), true
-	case types.KindStringLit:
-		return t.Literal(), true
-	}
-	return token.TextNone, false
-}
-
-func generic(k codex.Class) bool {
-	for range k.Decl().Templates() {
-		return true
-	}
-	return false
 }
 
 func (r *resolver) findOne(c analyzer.Call) (types.Type, bool) {
@@ -136,7 +119,7 @@ func (r *resolver) declaredOwner(class string) owner {
 	if m, ok := r.liftedEntity(r.arena.Named(k.Name(), types.Exact)); ok {
 		return owner{model: m}
 	}
-	for decl := range declarations(k) {
+	for decl := range extension.Declarations(k) {
 		if m, ok := r.lookup(r.byRepository, decl.Name()); ok {
 			return owner{model: m, inferred: true}
 		}
@@ -186,16 +169,10 @@ func (r *resolver) Method(dst *types.Arena, x analyzer.MemberAccess) (types.Type
 	if !ok || o.model.manager == odm && !magicMethods[at].odm || !x.Class.Extends(repositoryBases[o.model.manager]) {
 		return types.Type{}, false
 	}
-	key := member{o.model.class, x.Name}
-	t, ok := r.magic[key]
-	if !ok {
-		t = r.magicMethod(o.model, at, x.Name[len(magicMethods[at].prefix):])
-		r.magic[member{key.class, strings.Clone(x.Name)}] = t
-	}
-	if t.IsNil() {
-		return types.Type{}, false
-	}
-	return dst.Import(t), true
+	t := r.magic.Get(o.model.class, x.Name, func() types.Type {
+		return r.magicMethod(o.model, at, x.Name[len(magicMethods[at].prefix):])
+	})
+	return extension.Imported(dst, t)
 }
 
 func magicPrefix(name string) int {

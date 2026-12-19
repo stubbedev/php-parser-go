@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/stubbedev/php-parser-go/ast"
-	discovery "github.com/stubbedev/php-parser-go/laravel"
+	"github.com/stubbedev/php-parser-go/phpfile"
 	"github.com/stubbedev/php-parser-go/symbols"
 	"github.com/stubbedev/php-parser-go/token"
 )
@@ -25,7 +25,6 @@ const (
 	changeColumn    = "changeColumn"
 	nullOption      = "null"
 	idOption        = "id"
-	variablePrefix  = string(rune(token.CharDollar))
 	firstArg        = 0
 	secondArg       = 1
 	columnArgs      = 2
@@ -35,23 +34,20 @@ func interesting(src []byte) bool {
 	return bytes.Contains(src, []byte(tableNeedle)) || bytes.Contains(src, []byte(columnNeedle))
 }
 
-func (app *App) scan(f *discovery.File) {
+func (app *App) scan(f *phpfile.File) {
 	ast.Walk(f.Tree.Program().Node(), func(n ast.Node) bool {
 		decl, ok := symbols.ClassDeclOf(n)
 		if !ok {
 			return true
 		}
-		if decl.Name.IsNil() {
-			return false
-		}
-		if r, ok := f.Names.Lookup(decl.Name.ID()); ok {
-			app.classDecl(f, r.Name, decl)
+		if class, ok := f.Declared(decl); ok {
+			app.classDecl(f, class, decl)
 		}
 		return false
 	})
 }
 
-func (app *App) classDecl(f *discovery.File, class string, decl symbols.ClassDecl) {
+func (app *App) classDecl(f *phpfile.File, class string, decl symbols.ClassDecl) {
 	if isTableClass(class) {
 		app.table(class)
 	}
@@ -66,12 +62,12 @@ func (app *App) classDecl(f *discovery.File, class string, decl symbols.ClassDec
 }
 
 func isTableClass(class string) bool {
-	return strings.Contains(class, tableNeedle+textBackslash) && strings.HasSuffix(class, suffixTable)
+	return strings.Contains(class, tableNeedle+token.TextNamespaceSeparator) && strings.HasSuffix(class, suffixTable)
 }
 
 type body struct {
 	app    *App
-	f      *discovery.File
+	f      *phpfile.File
 	class  string
 	tables map[string]string
 }
@@ -102,19 +98,6 @@ func (b *body) visit(n ast.Node) bool {
 	return true
 }
 
-func (b *body) name(call ast.MethodCall) string {
-	id, ok := ast.As[ast.IdentifierExpr](call.Name())
-	if !ok {
-		return token.TextNone
-	}
-	return id.Span().Text(b.f.Src)
-}
-
-func (b *body) onThis(call ast.MethodCall) bool {
-	v, ok := ast.As[ast.Variable](call.Object())
-	return ok && v.Span().Text(b.f.Src) == variablePrefix+token.TextThis
-}
-
 func (b *body) arg(call ast.MethodCall, i int) (ast.Expr, bool) {
 	args := call.Args().Args()
 	if args.Len() <= i {
@@ -131,40 +114,35 @@ func (b *body) text(call ast.MethodCall, i int) (string, bool) {
 	return b.f.Text(x)
 }
 
-func (b *body) option(call ast.MethodCall, i int, key string) (ast.Expr, bool) {
+func (b *body) options(call ast.MethodCall, i int) (ast.Array, bool) {
 	x, ok := b.arg(call, i)
-	options, isArray := ast.As[ast.Array](x)
-	if !ok || !isArray {
-		return ast.Expr{}, false
+	if !ok {
+		return ast.Array{}, false
 	}
-	return b.f.Item(options, key)
+	return ast.As[ast.Array](x)
 }
 
 func (b *body) textOption(call ast.MethodCall, i int, key string) string {
-	x, ok := b.option(call, i, key)
+	options, ok := b.options(call, i)
 	if !ok {
 		return token.TextNone
 	}
-	text, _ := b.f.Text(x)
+	text, _ := b.f.TextItem(options, key)
 	return text
 }
 
 func (b *body) boolOption(call ast.MethodCall, i int, key string) (bool, bool) {
-	x, ok := b.option(call, i, key)
+	options, ok := b.options(call, i)
 	if !ok {
 		return false, false
 	}
-	v, ok := b.f.Eval(x)
-	if !ok {
-		return false, false
-	}
-	return v.Bool()
+	return b.f.BoolItem(options, key)
 }
 
 func (b *body) tableCall(call ast.MethodCall) bool {
 	var className, property string
 	for {
-		name := b.name(call)
+		name := b.f.Identifier(call.Name())
 		inner, chained := ast.As[ast.MethodCall](call.Object())
 		switch {
 		case chained && strings.EqualFold(name, setClassName):
@@ -180,7 +158,7 @@ func (b *body) tableCall(call ast.MethodCall) bool {
 }
 
 func (b *body) own(call ast.MethodCall, name, className, property string) bool {
-	if !b.onThis(call) {
+	if !b.f.IsThis(call.Object()) {
 		return false
 	}
 	arg, ok := b.text(call, firstArg)
@@ -215,11 +193,11 @@ func (b *body) own(call ast.MethodCall, name, className, property string) bool {
 func (b *body) migration(call ast.MethodCall) (string, bool) {
 	var columns []ast.MethodCall
 	for {
-		name := b.name(call)
+		name := b.f.Identifier(call.Name())
 		if strings.EqualFold(name, addColumnMethod) || strings.EqualFold(name, changeColumn) {
 			columns = append(columns, call)
 		}
-		if strings.EqualFold(name, migrationTable) && b.onThis(call) {
+		if strings.EqualFold(name, migrationTable) && b.f.IsThis(call.Object()) {
 			return b.migrated(call, columns)
 		}
 		switch object := call.Object(); object.Kind() {

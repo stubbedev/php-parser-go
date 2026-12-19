@@ -31,7 +31,9 @@ go get github.com/stubbedev/php-parser-go
 | `composer` | `composer.Load` reads a project's effective Composer autoload configuration and finds the file for a class as Composer does |
 | `project` | `project.Index` maps every class, function and constant of a project to the files that declare it |
 | `builtins` | Stubs for the functions, classes and constants each PHP version provides, generated from Reflection, and those of common PECL extensions |
-| `laravel` | `laravel.Discover` reads the facade aliases a Laravel app registers when it boots; `laravel.Open` reads a config file for evaluation, with `env()` defaults |
+| `phpfile` | `phpfile.Open` and `phpfile.Scan` read PHP files whose returned arrays and calls are evaluated without running PHP, with `env()` defaults, as framework discovery needs |
+| `laravel` | `laravel.Discover` reads the facade aliases a Laravel app registers when it boots |
+| `plugins/extension` | Building blocks the plugins share for analyzer extensions: return-type and assertion adapters, class-string arguments, signatures from codex members, per-member caches |
 | `plugins/laravel` | Analyzer extensions that give Laravel's run-time magic its types, as Larastan does for PHPStan |
 | `types` | PHP types as PHPStan and Psalm write them, in flat arenas: conversion from doc types, unions, subtyping, template binding |
 | `codex` | `codex.Scan` reads a file's classes, functions and constants with their types; `codex.Codebase` follows inheritance, templates and members across a project |

@@ -1,25 +1,21 @@
 package main
 
 import (
-	"flag"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/stubbedev/php-parser-go/internal/golden"
 )
 
 const (
-	updateFlag      = "update"
-	updateUsage     = "rewrite the golden files from the current output"
 	testdata        = "testdata"
 	stubInput       = "stub.php"
 	stubsGolden     = "stubs.txt"
 	overlayGolden   = "overlay.txt"
 	globalsGolden   = "globals.txt"
 	constantsGolden = "constants.txt"
-	errMismatch     = "output differs from %s:\n got:\n%s\nwant:\n%s"
 )
-
-var update = flag.Bool(updateFlag, false, updateUsage)
 
 func read(t *testing.T, name string) string {
 	t.Helper()
@@ -30,18 +26,9 @@ func read(t *testing.T, name string) string {
 	return string(data)
 }
 
-func golden(t *testing.T, name, got string) {
+func check(t *testing.T, name, got string) {
 	t.Helper()
-	path := filepath.Join(testdata, name)
-	if *update {
-		if err := os.WriteFile(path, []byte(got), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		return
-	}
-	if want := read(t, name); got != want {
-		t.Errorf(errMismatch, path, got, want)
-	}
+	golden.Check(t, filepath.Join(testdata, name), got)
 }
 
 func TestReduce(t *testing.T) {
@@ -50,9 +37,9 @@ func TestReduce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	golden(t, stubsGolden, out.stubs)
-	golden(t, overlayGolden, out.overlay)
-	golden(t, globalsGolden, r.globalsSource())
+	check(t, stubsGolden, out.stubs)
+	check(t, overlayGolden, out.overlay)
+	check(t, globalsGolden, r.globalsSource())
 }
 
 func TestConstants(t *testing.T) {
@@ -60,5 +47,5 @@ func TestConstants(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	golden(t, constantsGolden, out)
+	check(t, constantsGolden, out)
 }

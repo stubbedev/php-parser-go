@@ -5,6 +5,7 @@ import (
 
 	"github.com/stubbedev/php-parser-go/analyzer"
 	"github.com/stubbedev/php-parser-go/codex"
+	"github.com/stubbedev/php-parser-go/plugins/extension"
 	"github.com/stubbedev/php-parser-go/types"
 )
 
@@ -27,7 +28,7 @@ func (r resolver) Method(dst *types.Arena, x analyzer.MemberAccess) (types.Type,
 		return htmlMethod(dst, x)
 	case smart(x.Class) && strings.HasPrefix(x.Name, eventPrefix):
 		if _, ok := x.Class.Property(x.Name); ok {
-			return variadic(dst, dst.Void()), true
+			return extension.Variadic(dst, magicArgument, dst.Void()), true
 		}
 	}
 	return types.Type{}, false
@@ -45,14 +46,9 @@ func htmlMethod(dst *types.Arena, x analyzer.MemberAccess) (types.Type, bool) {
 		if self.Kind() != types.KindNamed {
 			self = dst.Named(x.Class.Name(), types.Exact)
 		}
-		return variadic(dst, dst.Import(self)), true
+		return extension.Variadic(dst, magicArgument, dst.Import(self)), true
 	}
 	return types.Type{}, false
-}
-
-func variadic(dst *types.Arena, ret types.Type) types.Type {
-	rest := [...]types.Type{dst.Param(types.ParamSpec{Type: dst.Mixed(types.MixedAny), Name: magicArgument, Variadic: true, Optional: true})}
-	return dst.Callable(types.CallableSpec{Form: types.Closure, Signature: true, Params: rest[:], Return: ret})
 }
 
 func smart(k codex.Class) bool { return k.Extends(classSmartObject) || k.Extends(classLegacyObject) }

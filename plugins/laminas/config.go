@@ -8,25 +8,17 @@ import (
 
 	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/composer"
-	discovery "github.com/stubbedev/php-parser-go/laravel"
+	"github.com/stubbedev/php-parser-go/phpfile"
 	"github.com/stubbedev/php-parser-go/token"
 )
 
 const (
-	variablePrefix     = string(rune(token.CharDollar))
-	namespaceSeparator = string(rune(token.CharBackslash))
-	maxDepth           = 16
-	fnArrayMerge       = "array_merge"
-	fnMergeRecurse     = "array_merge_recursive"
-	fnReplace          = "array_replace"
-	fnReplaceDeep      = "array_replace_recursive"
-	methodMerge        = "merge"
+	maxDepth    = 16
+	methodMerge = "merge"
 )
 
-var mergeFunctions = map[string]bool{fnArrayMerge: true, fnMergeRecurse: true, fnReplace: true, fnReplaceDeep: true}
-
 type scope struct {
-	f     *discovery.File
+	f     *phpfile.File
 	class string
 	vars  map[string]ast.Expr
 }
@@ -37,16 +29,16 @@ type reader struct {
 	fsys     fs.FS
 	autoload *composer.Autoload
 	app      *App
-	files    map[string]*discovery.File
+	files    map[string]*phpfile.File
 	depth    int
 	err      error
 }
 
-func (r *reader) open(path string) (*discovery.File, bool) {
+func (r *reader) open(path string) (*phpfile.File, bool) {
 	if f, ok := r.files[path]; ok {
 		return f, f != nil
 	}
-	f, err := discovery.Open(r.fsys, path)
+	f, err := phpfile.Open(r.fsys, path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		r.err = errors.Join(r.err, err)
 	}
@@ -64,7 +56,7 @@ func (r *reader) close() error {
 	return err
 }
 
-func (r *reader) classFile(class string) (*discovery.File, bool) {
+func (r *reader) classFile(class string) (*phpfile.File, bool) {
 	for candidate := range r.autoload.Candidates(class) {
 		if f, ok := r.open(candidate); ok {
 			return f, true
@@ -120,13 +112,9 @@ func (r *reader) statement(sc *scope, s ast.Stmt, visit visitor) bool {
 		if sc.vars == nil {
 			sc.vars = map[string]ast.Expr{}
 		}
-		sc.vars[variableName(sc.f, v)] = assign.Value()
+		sc.vars[sc.f.Variable(v)] = assign.Value()
 	}
 	return false
-}
-
-func variableName(f *discovery.File, v ast.Variable) string {
-	return strings.TrimPrefix(v.Span().Text(f.Src), variablePrefix)
 }
 
 func (r *reader) arrays(sc *scope, x ast.Expr, visit visitor) {
@@ -139,7 +127,7 @@ func (r *reader) arrays(sc *scope, x ast.Expr, visit visitor) {
 	case ast.KindArray:
 		visit(sc, ast.Narrow[ast.Array](x))
 	case ast.KindVariable:
-		if value, ok := sc.vars[variableName(sc.f, ast.Narrow[ast.Variable](x))]; ok {
+		if value, ok := sc.vars[sc.f.Variable(ast.Narrow[ast.Variable](x))]; ok {
 			r.arrays(sc, value, visit)
 		}
 	case ast.KindInclude:
@@ -147,16 +135,16 @@ func (r *reader) arrays(sc *scope, x ast.Expr, visit visitor) {
 	case ast.KindMethodCall:
 		call := ast.Narrow[ast.MethodCall](x)
 		if class := r.classOf(sc, call.Object()); class != token.TextNone {
-			r.method(class, identifier(sc.f, call.Name()), visit)
+			r.method(class, sc.f.Identifier(call.Name()), visit)
 		}
 	case ast.KindCall:
 		call := ast.Narrow[ast.Call](x)
-		if fetch, ok := ast.As[ast.ConstFetch](call.Callee()); ok && mergeFunctions[strings.ToLower(strings.TrimPrefix(fetch.Name().Span().Text(sc.f.Src), namespaceSeparator))] {
+		if sc.f.Merges(call) {
 			r.each(sc, call.Args(), visit)
 		}
 	case ast.KindStaticCall:
 		call := ast.Narrow[ast.StaticCall](x)
-		if strings.EqualFold(sc.f.ClassName(call.Class()), classArrayUtils) && strings.EqualFold(identifier(sc.f, call.Name()), methodMerge) {
+		if strings.EqualFold(sc.f.ClassName(call.Class()), classArrayUtils) && sc.f.Is(call.Name(), methodMerge) {
 			r.each(sc, call.Args(), visit)
 		}
 	}
@@ -183,7 +171,7 @@ func (r *reader) include(sc *scope, inc ast.Include, visit visitor) {
 func (r *reader) classOf(sc *scope, x ast.Expr) string {
 	switch x.Kind() {
 	case ast.KindVariable:
-		name := variableName(sc.f, ast.Narrow[ast.Variable](x))
+		name := sc.f.Variable(ast.Narrow[ast.Variable](x))
 		if name == token.TextThis {
 			return sc.class
 		}
@@ -198,14 +186,6 @@ func (r *reader) classOf(sc *scope, x ast.Expr) string {
 	return token.TextNone
 }
 
-func identifier(f *discovery.File, x ast.Expr) string {
-	id, ok := ast.As[ast.IdentifierExpr](x)
-	if !ok {
-		return token.TextNone
-	}
-	return id.Span().Text(f.Src)
-}
-
 func (r *reader) properties(class string, s section, config string) {
 	f, ok := r.classFile(class)
 	if !ok {
@@ -218,7 +198,7 @@ func (r *reader) properties(class string, s section, config string) {
 			return true
 		}
 		for _, item := range p.Items().All() {
-			name := variableName(f, item.Var())
+			name := f.Variable(item.Var())
 			if kind, ok := entryKeys[name]; ok {
 				r.arrays(sc, item.Default(), func(sc *scope, a ast.Array) { r.entries(s, kind, sc, a) })
 				continue

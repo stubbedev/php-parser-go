@@ -23,9 +23,9 @@ const (
 	neonComment   = string(rune(token.CharHash))
 	constAt       = token.TextConst + space
 	assign        = space + string(rune(token.CharEquals)) + space
-	statementEnd  = string(rune(token.CharSemicolon)) + newline
+	statementEnd  = string(rune(token.CharSemicolon)) + token.TextNewline
 	varDoc        = token.TextDocCommentStart + space + varTag + space
-	varDocEnd     = space + token.TextBlockCommentEnd + newline
+	varDocEnd     = space + token.TextBlockCommentEnd + token.TextNewline
 	bootstrapPath = token.TextPathSeparator + bootstrapFile
 	defineArgs    = 2
 	decimal       = 10

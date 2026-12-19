@@ -3,7 +3,6 @@ package laminas
 import (
 	"cmp"
 	"errors"
-	"fmt"
 	"io/fs"
 	"path/filepath"
 	"slices"
@@ -12,7 +11,7 @@ import (
 	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/composer"
 	"github.com/stubbedev/php-parser-go/hostfs"
-	discovery "github.com/stubbedev/php-parser-go/laravel"
+	"github.com/stubbedev/php-parser-go/phpfile"
 	"github.com/stubbedev/php-parser-go/token"
 )
 
@@ -65,7 +64,7 @@ type App struct {
 
 func Discover(fsys fs.FS, autoload *composer.Autoload) (*App, error) {
 	app := &App{}
-	r := &reader{fsys: fsys, autoload: autoload, app: app, files: map[string]*discovery.File{}}
+	r := &reader{fsys: fsys, autoload: autoload, app: app, files: map[string]*phpfile.File{}}
 	for s, spec := range sections {
 		r.properties(spec.manager, section(s), token.TextNone)
 	}
@@ -92,7 +91,7 @@ func (r *reader) modules(sc *scope, a ast.Array) {
 	r.arrays(sc, modules, func(sc *scope, list ast.Array) {
 		for _, item := range list.Items().All() {
 			if name, ok := sc.f.Text(item.Value()); ok {
-				r.module(name + namespaceSeparator + moduleClass)
+				r.module(name + token.TextNamespaceSeparator + moduleClass)
 			}
 		}
 	})
@@ -130,7 +129,7 @@ func (r *reader) autoloaded(dir string) error {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil
 		}
-		return fmt.Errorf(errReading, dir, err)
+		return phpfile.ReadError(dir, err)
 	}
 	names := make([]string, 0, len(entries))
 	for _, e := range entries {

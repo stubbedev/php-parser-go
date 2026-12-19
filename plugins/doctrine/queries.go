@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/stubbedev/php-parser-go/analyzer"
+	"github.com/stubbedev/php-parser-go/plugins/extension"
 	"github.com/stubbedev/php-parser-go/token"
 	"github.com/stubbedev/php-parser-go/types"
 )
@@ -49,30 +50,23 @@ const (
 	stateLen
 )
 
-func (r *resolver) queryReturns() []returnExtension {
-	return []returnExtension{
-		{[]analyzer.Callee{{Class: classEntityRepository, Name: methodCreateQueryBuilder}}, r.repositoryBuilder},
-		{[]analyzer.Callee{{Class: classEntityManager, Name: methodCreateQueryBuilder}}, r.emptyBuilder},
-		{[]analyzer.Callee{{Class: classQueryBuilder, Name: methodSelect}}, r.selectFields},
-		{[]analyzer.Callee{{Class: classQueryBuilder, Name: methodAddSelect}}, r.addSelect},
-		{[]analyzer.Callee{{Class: classQueryBuilder, Name: methodFrom}}, r.from},
-		{[]analyzer.Callee{
-			{Class: classQueryBuilder, Name: methodIndexBy},
-			{Class: classQueryBuilder, Name: methodAdd},
-			{Class: classQueryBuilder, Name: methodResetDQLPart},
-			{Class: classQueryBuilder, Name: methodResetDQLParts},
-		}, r.forget},
-		{[]analyzer.Callee{
-			{Class: classQueryBuilder, Name: methodJoin}, {Class: classQueryBuilder, Name: methodInnerJoin}, {Class: classQueryBuilder, Name: methodLeftJoin},
-		}, r.join},
-		{[]analyzer.Callee{{Class: classQueryBuilder, Name: methodGetQuery}}, r.query},
-		{[]analyzer.Callee{{Class: classAbstractQuery, Name: methodGetResult}}, r.result(resultModeArg, listOf)},
-		{[]analyzer.Callee{{Class: classAbstractQuery, Name: methodExecute}}, r.result(executeModeArg, listOf)},
-		{[]analyzer.Callee{{Class: classAbstractQuery, Name: methodGetOneOrNull}}, r.result(resultModeArg, oneOrNull)},
-		{[]analyzer.Callee{{Class: classAbstractQuery, Name: methodGetSingleResult}}, r.result(resultModeArg, single)},
-		{[]analyzer.Callee{{Class: classAbstractQuery, Name: methodToIterable}}, r.result(iterableModeArg, iterable)},
-		{[]analyzer.Callee{{Class: classAbstractQuery, Name: methodGetArrayResult}}, r.arrayResult},
-		{[]analyzer.Callee{{Class: classAbstractQuery, Name: methodGetSingleScalar}}, r.singleScalar},
+func (r *resolver) queryReturns() []extension.Return {
+	return []extension.Return{
+		{On: extension.Callees(classEntityRepository, methodCreateQueryBuilder), Of: r.repositoryBuilder},
+		{On: extension.Callees(classEntityManager, methodCreateQueryBuilder), Of: r.emptyBuilder},
+		{On: extension.Callees(classQueryBuilder, methodSelect), Of: r.selectFields},
+		{On: extension.Callees(classQueryBuilder, methodAddSelect), Of: r.addSelect},
+		{On: extension.Callees(classQueryBuilder, methodFrom), Of: r.from},
+		{On: extension.Callees(classQueryBuilder, methodIndexBy, methodAdd, methodResetDQLPart, methodResetDQLParts), Of: r.forget},
+		{On: extension.Callees(classQueryBuilder, methodJoin, methodInnerJoin, methodLeftJoin), Of: r.join},
+		{On: extension.Callees(classQueryBuilder, methodGetQuery), Of: r.query},
+		{On: extension.Callees(classAbstractQuery, methodGetResult), Of: r.result(resultModeArg, listOf)},
+		{On: extension.Callees(classAbstractQuery, methodExecute), Of: r.result(executeModeArg, listOf)},
+		{On: extension.Callees(classAbstractQuery, methodGetOneOrNull), Of: r.result(resultModeArg, oneOrNull)},
+		{On: extension.Callees(classAbstractQuery, methodGetSingleResult), Of: r.result(resultModeArg, single)},
+		{On: extension.Callees(classAbstractQuery, methodToIterable), Of: r.result(iterableModeArg, iterable)},
+		{On: extension.Callees(classAbstractQuery, methodGetArrayResult), Of: r.arrayResult},
+		{On: extension.Callees(classAbstractQuery, methodGetSingleScalar), Of: r.singleScalar},
 	}
 }
 
@@ -158,7 +152,7 @@ func (r *resolver) from(c analyzer.Call) (types.Type, bool) {
 	if b.from.Kind() != types.KindNull || len(c.Args) <= stateAlias || c.Args[1].Kind() != types.KindStringLit || given(c.Args, fromIndexByArg) {
 		return plain, true
 	}
-	class, ok := classArg(c.Args[0])
+	class, ok := extension.Text(c.Args[0])
 	if !ok {
 		return plain, true
 	}

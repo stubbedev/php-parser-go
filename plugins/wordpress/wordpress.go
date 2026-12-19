@@ -10,6 +10,7 @@ import (
 
 	"github.com/stubbedev/php-parser-go/hostfs"
 	"github.com/stubbedev/php-parser-go/internal/genfile"
+	"github.com/stubbedev/php-parser-go/phpfile"
 	"github.com/stubbedev/php-parser-go/plugins/wordpress/internal/stubfile"
 	"github.com/stubbedev/php-parser-go/token"
 	"github.com/stubbedev/php-parser-go/types"
@@ -87,7 +88,7 @@ func Discover(fsys fs.FS, sources []string) (*Site, error) {
 		}
 		src, err := hostfs.ReadString(fsys, p)
 		if err != nil {
-			return nil, fmt.Errorf(errReading, p, err)
+			return nil, phpfile.ReadError(p, err)
 		}
 		if err := h.scan(s, p, src); err != nil {
 			return nil, err

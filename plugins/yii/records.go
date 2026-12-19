@@ -5,6 +5,7 @@ import (
 
 	"github.com/stubbedev/php-parser-go/analyzer"
 	"github.com/stubbedev/php-parser-go/codex"
+	"github.com/stubbedev/php-parser-go/plugins/extension"
 	"github.com/stubbedev/php-parser-go/types"
 )
 
@@ -14,14 +15,14 @@ const (
 	asArrayMethod = "asArray"
 )
 
-func (r *resolver) recordReturns() []returnExtension {
-	return []returnExtension{
-		{[]analyzer.Callee{{Class: classBaseActiveRecord, Name: findMethod}}, r.find},
-		{[]analyzer.Callee{{Class: classBaseActiveRecord, Name: hasOneMethod}, {Class: classBaseActiveRecord, Name: hasManyMethod}}, r.relationQuery},
-		{[]analyzer.Callee{{Class: classBaseActiveRecord}}, r.relationGetter},
-		{[]analyzer.Callee{{Class: classActiveQuery, Name: oneMethod}}, r.one},
-		{[]analyzer.Callee{{Class: classActiveQuery, Name: allMethod}}, r.all},
-		{[]analyzer.Callee{{Class: classActiveQuery, Name: asArrayMethod}}, r.asArray},
+func (r *resolver) recordReturns() []extension.Return {
+	return []extension.Return{
+		{On: extension.Callees(classBaseActiveRecord, findMethod), Of: r.find},
+		{On: extension.Callees(classBaseActiveRecord, hasOneMethod, hasManyMethod), Of: r.relationQuery},
+		{On: []analyzer.Callee{{Class: classBaseActiveRecord}}, Of: r.relationGetter},
+		{On: extension.Callees(classActiveQuery, oneMethod), Of: r.one},
+		{On: extension.Callees(classActiveQuery, allMethod), Of: r.all},
+		{On: extension.Callees(classActiveQuery, asArrayMethod), Of: r.asArray},
 	}
 }
 
@@ -30,15 +31,7 @@ func (r *resolver) find(c analyzer.Call) (types.Type, bool) {
 	if ret.Kind() != types.KindNamed || ret.Len() > 0 {
 		return types.Type{}, false
 	}
-	t, ok := r.finds[c.Callee.Class]
-	if !ok {
-		t = r.findQuery(c.Callee.Class, ret.Class())
-		r.finds[strings.Clone(c.Callee.Class)] = t
-	}
-	if t.IsNil() {
-		return types.Type{}, false
-	}
-	return c.Arena.Import(t), true
+	return extension.Imported(c.Arena, r.finds.Get(c.Callee.Class, func() types.Type { return r.findQuery(c.Callee.Class, ret.Class()) }))
 }
 
 func (r *resolver) findQuery(class, declared string) types.Type {
@@ -86,24 +79,15 @@ func (r *resolver) relationQuery(c analyzer.Call) (types.Type, bool) {
 }
 
 func (r *resolver) relationGetter(c analyzer.Call) (types.Type, bool) {
-	key := member{c.Callee.Class, c.Callee.Name}
-	t, ok := r.getters[key]
-	if !ok {
-		t = r.relationQueryOf(key)
-		r.getters[member{strings.Clone(key.class), strings.Clone(key.name)}] = t
-	}
-	if t.IsNil() {
-		return types.Type{}, false
-	}
-	return c.Arena.Import(t), true
+	return extension.Imported(c.Arena, r.getters.Get(c.Callee.Class, c.Callee.Name, func() types.Type { return r.relationQueryOf(c.Callee) }))
 }
 
-func (r *resolver) relationQueryOf(m member) types.Type {
-	k, ok := r.cb.Class(m.class)
+func (r *resolver) relationQueryOf(m analyzer.Callee) types.Type {
+	k, ok := r.cb.Class(m.Class)
 	if !ok {
 		return types.Type{}
 	}
-	getter, ok := k.Method(m.name)
+	getter, ok := k.Method(m.Name)
 	if !ok {
 		return types.Type{}
 	}
@@ -158,11 +142,7 @@ func (r *resolver) modelOf(dst *types.Arena, query types.Type) (types.Type, bool
 }
 
 func (r *resolver) declaredModel(query string) (types.Type, bool) {
-	t, ok := r.models[query]
-	if !ok {
-		t = r.queryModel(query)
-		r.models[strings.Clone(query)] = t
-	}
+	t := r.models.Get(query, func() types.Type { return r.queryModel(query) })
 	return t, !t.IsNil()
 }
 

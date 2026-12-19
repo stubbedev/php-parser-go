@@ -2,7 +2,6 @@ package nette
 
 import (
 	"errors"
-	"fmt"
 	"io/fs"
 	"path/filepath"
 	"slices"
@@ -10,29 +9,25 @@ import (
 
 	"github.com/stubbedev/php-parser-go/composer"
 	"github.com/stubbedev/php-parser-go/hostfs"
+	"github.com/stubbedev/php-parser-go/phpfile"
+	"github.com/stubbedev/php-parser-go/plugins/extension"
 	"github.com/stubbedev/php-parser-go/token"
 )
 
 const (
-	configDir       = "config"
-	appDir          = "app"
-	neonExtension   = ".neon"
-	servicesKey     = "services"
-	includesKey     = "includes"
-	typeKey         = "type"
-	classKey        = "class"
-	implementKey    = "implement"
-	createKey       = "create"
-	factoryKey      = "factory"
-	referencePrefix = "@"
-	parameterMark   = "%"
-	staticSeparator = "::"
-	namespaceSep    = string(rune(token.CharBackslash))
-	argumentsOpen   = "("
-	listOpen        = "["
+	configDir     = "config"
+	appDir        = "app"
+	neonExtension = ".neon"
+	includesKey   = "includes"
+	typeKey       = "type"
+	implementKey  = "implement"
+	createKey     = "create"
+	factoryKey    = "factory"
+	argumentsOpen = "("
+	listOpen      = "["
 )
 
-var definitionKeys = [...]string{typeKey, classKey, implementKey, createKey, factoryKey}
+var definitionKeys = [...]string{typeKey, extension.ServiceClassKey, implementKey, createKey, factoryKey}
 
 type service struct {
 	class  string
@@ -66,7 +61,7 @@ func (d *discovery) dir(dir string) error {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf(errReading, dir, err)
+		return phpfile.ReadError(dir, err)
 	}
 	names := make([]string, 0, len(entries))
 	for _, e := range entries {
@@ -90,7 +85,7 @@ func (d *discovery) file(path string) error {
 	d.seen[path] = true
 	src, err := hostfs.ReadString(d.fsys, path)
 	if err != nil {
-		return fmt.Errorf(errReading, path, err)
+		return phpfile.ReadError(path, err)
 	}
 	entries := parseNeon(src)
 	for i, e := range entries {
@@ -104,7 +99,7 @@ func (d *discovery) file(path string) error {
 					return err
 				}
 			}
-		case servicesKey:
+		case extension.ServicesKey:
 			d.services(entries, i)
 		}
 	}
@@ -150,10 +145,10 @@ func definition(entries []neonEntry, at int) (service, bool) {
 
 func entity(v string) (service, bool) {
 	v, _, _ = strings.Cut(v, argumentsOpen)
-	if strings.HasPrefix(v, referencePrefix) || strings.HasPrefix(v, listOpen) || strings.Contains(v, parameterMark) {
+	if strings.HasPrefix(v, extension.ServiceReference) || strings.HasPrefix(v, listOpen) || strings.Contains(v, extension.ParameterMark) {
 		return service{}, false
 	}
-	class, method, _ := strings.Cut(strings.TrimPrefix(strings.TrimSpace(v), namespaceSep), staticSeparator)
+	class, method, _ := strings.Cut(strings.TrimPrefix(strings.TrimSpace(v), token.TextNamespaceSeparator), token.TextDoubleColon)
 	if class == token.TextNone {
 		return service{}, false
 	}

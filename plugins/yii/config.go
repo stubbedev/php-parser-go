@@ -9,7 +9,7 @@ import (
 
 	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/hostfs"
-	discovery "github.com/stubbedev/php-parser-go/laravel"
+	"github.com/stubbedev/php-parser-go/phpfile"
 	"github.com/stubbedev/php-parser-go/token"
 )
 
@@ -20,21 +20,12 @@ const (
 	referenceTo    = "to"
 	instanceOf     = "of"
 	classNameCall  = "className"
-	classSeparator = string(rune(token.CharBackslash))
-	arrayMerge     = "array_merge"
-	arrayReplace   = "array_replace"
-	arrayMergeRec  = "array_merge_recursive"
-	arrayReplRec   = "array_replace_recursive"
 )
-
-var mergeFunctions = map[string]bool{
-	arrayMerge: true, arrayReplace: true, arrayMergeRec: true, arrayReplRec: true,
-}
 
 var referenceMethods = map[string]string{classReference: referenceTo, classInstance: instanceOf}
 
 type source struct {
-	f    *discovery.File
+	f    *phpfile.File
 	vars map[string][]ast.Expr
 	dims map[string][]dim
 }
@@ -69,7 +60,7 @@ func (r *reader) open(path string) *source {
 	if src, seen := r.files[key]; seen {
 		return src
 	}
-	f, err := discovery.Open(r.fsys, path)
+	f, err := phpfile.Open(r.fsys, path)
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
 			r.fail(err)
@@ -110,7 +101,7 @@ func (r *reader) glob(pattern string) []string {
 	return names
 }
 
-func assignments(f *discovery.File) *source {
+func assignments(f *phpfile.File) *source {
 	src := &source{f: f, vars: map[string][]ast.Expr{}, dims: map[string][]dim{}}
 	ast.Walk(f.Tree.Program().Node(), func(n ast.Node) bool {
 		switch n.Kind() {
@@ -135,7 +126,7 @@ func (src *source) assign(a ast.Assign) {
 	for target := a.Target(); ; {
 		switch target.Kind() {
 		case ast.KindVariable:
-			name := variable(ast.Narrow[ast.Variable](target), src.f.Src)
+			name := src.f.Variable(ast.Narrow[ast.Variable](target))
 			if path == nil {
 				src.vars[name] = append(src.vars[name], a.Value())
 				return
@@ -154,10 +145,6 @@ func (src *source) assign(a ast.Assign) {
 			return
 		}
 	}
-}
-
-func variable(v ast.Variable, src string) string {
-	return strings.TrimPrefix(v.Span().Text(src), string(rune(token.CharDollar)))
 }
 
 func returned(src *source) value {
@@ -199,7 +186,7 @@ func (r *reader) entries(v value, yield func(entry)) {
 			yield(e)
 		}
 	case ast.KindVariable:
-		name := variable(ast.Narrow[ast.Variable](v.x), f.Src)
+		name := f.Variable(ast.Narrow[ast.Variable](v.x))
 		for _, x := range v.src.vars[name] {
 			r.entries(value{src: v.src, x: x}, yield)
 		}
@@ -210,12 +197,12 @@ func (r *reader) entries(v value, yield func(entry)) {
 		r.entries(returned(r.included(v.src, ast.Narrow[ast.Include](v.x))), yield)
 	case ast.KindCall:
 		call := ast.Narrow[ast.Call](v.x)
-		if fetch, ok := ast.As[ast.ConstFetch](call.Callee()); ok && mergeFunctions[function(f, fetch)] {
+		if f.Merges(call) {
 			r.arguments(v.src, call.Args(), yield)
 		}
 	case ast.KindStaticCall:
 		call := ast.Narrow[ast.StaticCall](v.x)
-		if is(f, call.Name(), mergeMethod) {
+		if f.Is(call.Name(), mergeMethod) {
 			r.arguments(v.src, call.Args(), yield)
 		}
 	}
@@ -239,19 +226,6 @@ func (r *reader) included(src *source, inc ast.Include) *source {
 	return r.open(filepath.Join(filepath.Dir(src.f.Name), filepath.FromSlash(p)))
 }
 
-func function(f *discovery.File, fetch ast.ConstFetch) string {
-	ref, ok := f.Names.Lookup(fetch.Name().ID())
-	if !ok {
-		return token.TextNone
-	}
-	return strings.ToLower(ref.Effective())
-}
-
-func is(f *discovery.File, name ast.Expr, method string) bool {
-	id, ok := ast.As[ast.IdentifierExpr](name)
-	return ok && strings.EqualFold(id.Span().Text(f.Src), method)
-}
-
 func (r *reader) lookup(v value, key string, yield func(value)) {
 	r.entries(v, func(e entry) {
 		if e.keyed && e.key == key {
@@ -266,10 +240,10 @@ func (r *reader) text(v value) (string, bool) {
 	}
 	f := v.src.f
 	if s, ok := f.Text(v.x); ok {
-		return strings.TrimPrefix(s, classSeparator), true
+		return strings.TrimPrefix(s, token.TextNamespaceSeparator), true
 	}
 	call, ok := ast.As[ast.StaticCall](v.x)
-	if !ok || !is(f, call.Name(), classNameCall) {
+	if !ok || !f.Is(call.Name(), classNameCall) {
 		return token.TextNone, false
 	}
 	class := f.ClassName(call.Class())
@@ -304,13 +278,13 @@ func (r *reader) built(v value) (string, bool) {
 		return class, class != token.TextNone
 	case ast.KindArrowFunction:
 		fn := ast.Narrow[ast.ArrowFunction](v.x)
-		if class, ok := named(f, fn.ReturnType()); ok {
+		if class, ok := f.TypeName(fn.ReturnType()); ok {
 			return class, true
 		}
 		return r.classOf(value{src: v.src, x: fn.Body()})
 	case ast.KindClosure:
 		fn := ast.Narrow[ast.Closure](v.x)
-		if class, ok := named(f, fn.ReturnType()); ok {
+		if class, ok := f.TypeName(fn.ReturnType()); ok {
 			return class, true
 		}
 		return r.returnedNew(v.src, fn.Body().Node())
@@ -318,7 +292,7 @@ func (r *reader) built(v value) (string, bool) {
 		call := ast.Narrow[ast.StaticCall](v.x)
 		args := call.Args().Args()
 		method, ok := referenceMethods[f.ClassName(call.Class())]
-		if ok && is(f, call.Name(), method) && args.Len() == 1 {
+		if ok && f.Is(call.Name(), method) && args.Len() == 1 {
 			return r.text(value{src: v.src, x: args.At(0).Value()})
 		}
 	}
@@ -339,13 +313,4 @@ func (r *reader) returnedNew(src *source, body ast.Node) (string, bool) {
 		return class == token.TextNone
 	})
 	return class, class != token.TextNone
-}
-
-func named(f *discovery.File, t ast.Type) (string, bool) {
-	n, ok := ast.As[ast.NamedType](t)
-	if !ok {
-		return token.TextNone, false
-	}
-	ref, ok := f.Names.Lookup(n.Name().ID())
-	return ref.Name, ok
 }

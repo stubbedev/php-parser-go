@@ -5,6 +5,8 @@ import (
 
 	"github.com/stubbedev/php-parser-go/analyzer"
 	"github.com/stubbedev/php-parser-go/codex"
+	discovery "github.com/stubbedev/php-parser-go/laravel"
+	"github.com/stubbedev/php-parser-go/plugins/extension"
 	"github.com/stubbedev/php-parser-go/token"
 	"github.com/stubbedev/php-parser-go/types"
 )
@@ -58,7 +60,7 @@ func boolType(r *resolver) types.Type   { return r.arena.Bool() }
 func arrayType(r *resolver) types.Type {
 	return r.arena.Array(r.arena.ArrayKey(), r.arena.Mixed(types.MixedAny), types.MaybeEmpty)
 }
-func collectionType(r *resolver) types.Type  { return r.mixedGeneric(classCollection) }
+func collectionType(r *resolver) types.Type  { return r.mixedGeneric(discovery.ClassCollection) }
 func arrayObjectType(r *resolver) types.Type { return r.mixedGeneric(classArrayObject) }
 func stringableType(r *resolver) types.Type  { return r.arena.Named(classStringable, types.Exact) }
 func carbonType(r *resolver) types.Type      { return r.arena.Named(classCarbon, types.Exact) }
@@ -86,14 +88,10 @@ var castClasses = map[string]typeOf{
 
 var manyRelations = [...]string{classHasMany, classMorphMany, classBelongsToMany, classHasManyThrough}
 
-func (r *resolver) eloquentReturns() []returnExtension {
-	return []returnExtension{{[]analyzer.Callee{
-		{Class: classModel, Name: queryMethod},
-		{Class: classModel, Name: newQueryMethod},
-		{Class: classModel, Name: newModelQuery},
-		{Class: classModel, Name: newQueryNoScopes},
-		{Class: classModel, Name: newQueryNoRelation},
-	}, r.query}}
+func (r *resolver) eloquentReturns() []extension.Return {
+	return []extension.Return{
+		{On: extension.Callees(classModel, queryMethod, newQueryMethod, newModelQuery, newQueryNoScopes, newQueryNoRelation), Of: r.query},
+	}
 }
 
 func (r *resolver) query(c analyzer.Call) (types.Type, bool) {
@@ -109,12 +107,7 @@ func (r *resolver) query(c analyzer.Call) (types.Type, bool) {
 }
 
 func (r *resolver) builder(k codex.Class) types.Type {
-	b, ok := r.builders[k.Name()]
-	if !ok {
-		b = r.builderOf(k)
-		r.builders[strings.Clone(k.Name())] = b
-	}
-	return b
+	return r.builders.Get(k.Name(), func() types.Type { return r.builderOf(k) })
 }
 
 func (r *resolver) builderOf(k codex.Class) types.Type {
@@ -125,7 +118,7 @@ func (r *resolver) builderOf(k codex.Class) types.Type {
 			class = t.Class()
 		}
 	}
-	if b, ok := r.cb.Class(class); ok && generic(b) {
+	if b, ok := r.cb.Class(class); ok && extension.Generic(b) {
 		return r.arena.Named(b.Name(), types.Exact, model)
 	}
 	return r.arena.Named(class, types.Exact)
@@ -142,9 +135,8 @@ func (r *resolver) modelMethod(k codex.Class, name string) types.Type {
 			return t
 		}
 	}
-	if len(name) > len(wherePrefix) && strings.EqualFold(name[:len(wherePrefix)], wherePrefix) {
-		param := r.arena.Param(types.ParamSpec{Type: r.arena.Mixed(types.MixedAny), Name: dynamicWhereParam, Variadic: true, Optional: true})
-		return r.arena.Callable(types.CallableSpec{Form: types.Closure, Signature: true, Params: []types.Type{param}, Return: b})
+	if extension.HasPrefixFold(name, wherePrefix) {
+		return extension.Variadic(r.arena, dynamicWhereParam, b)
 	}
 	return types.Type{}
 }
@@ -178,8 +170,8 @@ func (r *resolver) property(k codex.Class, name string) types.Type {
 			return r.concreteArg(t, classAttribute)
 		}
 	}
-	for decl := range declarations(k) {
-		if cast, ok := r.app.casts[member{decl.Name(), name}]; ok {
+	for decl := range extension.Declarations(k) {
+		if cast, ok := r.app.casts[extension.Member{Class: decl.Name(), Name: name}]; ok {
 			return r.castType(cast)
 		}
 	}
@@ -232,7 +224,7 @@ func (r *resolver) relation(look codex.Lookup) types.Type {
 	}
 	related := r.concreteArg(t, classRelation)
 	if related.Kind() != types.KindNamed || strings.EqualFold(related.Class(), classModel) {
-		name, ok := r.app.relations[member{look.Declaring().Name(), strings.ToLower(look.Name())}]
+		name, ok := r.app.relations[extension.Member{Class: look.Declaring().Name(), Name: strings.ToLower(look.Name())}]
 		if !ok {
 			return types.Type{}
 		}

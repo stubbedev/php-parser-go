@@ -8,7 +8,7 @@ import (
 )
 
 func (s *source) annotations(doc ast.Span, visit func(role, []arg)) {
-	text := doc.Text(s.src)
+	text := doc.Text(s.f.Src)
 	for i := 0; i < len(text); {
 		at := strings.IndexByte(text[i:], token.CharAt)
 		if at < 0 {
@@ -21,7 +21,7 @@ func (s *source) annotations(doc ast.Span, visit func(role, []arg)) {
 		if name == token.TextNone {
 			continue
 		}
-		ro, known := s.role(s.names.Class(name, doc.Start))
+		ro, known := s.role(s.f.Names.Class(name, doc.Start))
 		if i >= len(text) || text[i] != token.CharLeftParen {
 			if known {
 				visit(ro, nil)
@@ -94,7 +94,7 @@ func (s *source) annotationValue(text string, i int, at uint32) (value, int) {
 	if !ok {
 		return value{}, end
 	}
-	return classMember(strings.Clone(s.names.Class(class, at)), member), end
+	return classMember(strings.Clone(s.f.Names.Class(class, at)), member), end
 }
 
 func skipValue(text string, i int) int {

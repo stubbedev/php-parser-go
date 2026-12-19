@@ -5,7 +5,7 @@ import (
 
 	"github.com/stubbedev/php-parser-go/analyzer"
 	"github.com/stubbedev/php-parser-go/codex"
-	"github.com/stubbedev/php-parser-go/symbols"
+	"github.com/stubbedev/php-parser-go/plugins/extension"
 	"github.com/stubbedev/php-parser-go/types"
 )
 
@@ -13,16 +13,7 @@ func (r *resolver) Property(dst *types.Arena, x analyzer.MemberAccess) (types.Ty
 	if !x.Class.Extends(classEntity) {
 		return types.Type{}, false
 	}
-	key := member{x.Class.Name(), x.Name}
-	t, ok := r.props[key]
-	if !ok {
-		t = r.entityProperty(x.Class, x.Name)
-		r.props[member{strings.Clone(key.class), strings.Clone(x.Name)}] = t
-	}
-	if t.IsNil() {
-		return types.Type{}, false
-	}
-	return dst.Import(t), true
+	return extension.Imported(dst, r.props.Get(x.Class.Name(), x.Name, func() types.Type { return r.entityProperty(x.Class, x.Name) }))
 }
 
 func (r *resolver) entityProperty(k codex.Class, name string) types.Type {
@@ -100,30 +91,11 @@ func (r *resolver) Method(dst *types.Arena, x analyzer.MemberAccess) (types.Type
 	if !x.Class.Extends(classBaseService) {
 		return types.Type{}, false
 	}
-	key := member{x.Class.Name(), x.Name}
-	t, ok := r.methods[key]
-	if !ok {
-		if look, found := r.serviceMethod(x.Name); found {
-			t = r.callable(look)
+	return extension.Imported(dst, r.methods.Get(x.Class.Name(), x.Name, func() types.Type {
+		look, ok := r.serviceMethod(x.Name)
+		if !ok {
+			return types.Type{}
 		}
-		r.methods[member{strings.Clone(key.class), strings.Clone(x.Name)}] = t
-	}
-	if t.IsNil() {
-		return types.Type{}, false
-	}
-	return dst.Import(t), true
-}
-
-func (r *resolver) callable(look codex.Lookup) types.Type {
-	m := look.Member()
-	params := make([]types.Type, 0, m.NumParams())
-	for i := range m.NumParams() {
-		p := m.Param(i)
-		flags := p.Flags()
-		params = append(params, r.arena.Param(types.ParamSpec{
-			Type: look.ParamType(r.arena, i), Name: p.Name(),
-			ByRef: flags&symbols.ByRef != 0, Variadic: flags&symbols.Variadic != 0, Optional: flags&symbols.Optional != 0,
-		}))
-	}
-	return r.arena.Callable(types.CallableSpec{Form: types.Closure, Signature: true, Params: params, Return: look.Type(r.arena)})
+		return extension.Callable(r.arena, look, look.Type(r.arena))
+	}))
 }

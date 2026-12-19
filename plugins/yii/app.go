@@ -7,13 +7,10 @@ import (
 	"strings"
 
 	"github.com/stubbedev/php-parser-go/composer"
+	"github.com/stubbedev/php-parser-go/plugins/extension"
 )
 
 var ErrNotYii = errors.New(msgNotYii)
-
-type member struct {
-	class, name string
-}
 
 type relation struct {
 	model string
@@ -26,7 +23,7 @@ type App struct {
 	definitions map[string]string
 	identities  []string
 	behaviors   map[string][]string
-	relations   map[member]relation
+	relations   map[extension.Member]relation
 	finders     map[string]string
 	queries     map[string]string
 }
@@ -43,7 +40,7 @@ func Discover(fsys fs.FS, autoload *composer.Autoload, sources []string) (*App, 
 	}
 	app := &App{
 		components: map[string][]string{}, core: map[string]map[string]string{}, definitions: map[string]string{}, behaviors: map[string][]string{},
-		relations: map[member]relation{}, finders: map[string]string{}, queries: map[string]string{},
+		relations: map[extension.Member]relation{}, finders: map[string]string{}, queries: map[string]string{},
 	}
 	r := newReader(fsys)
 	if yii2 >= 0 {

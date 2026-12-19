@@ -4,7 +4,7 @@ import (
 	"strings"
 
 	"github.com/stubbedev/php-parser-go/analyzer"
-	"github.com/stubbedev/php-parser-go/codex"
+	"github.com/stubbedev/php-parser-go/plugins/extension"
 	"github.com/stubbedev/php-parser-go/token"
 	"github.com/stubbedev/php-parser-go/types"
 )
@@ -14,13 +14,11 @@ const (
 	limitArg = 1
 )
 
-type narrowing func(a *types.Arena, args []types.Type) (types.Type, bool)
-
 type check struct {
 	name    string
 	need    int
 	negated bool
-	narrow  narrowing
+	narrow  extension.Narrow
 }
 
 type variant struct {
@@ -34,41 +32,33 @@ type library struct {
 	checks   []check
 }
 
-type rule struct {
-	callees []analyzer.Callee
-	check   check
-	wrap    func(a *types.Arena, t types.Type) types.Type
-	out     [1]analyzer.Narrowing
-}
-
-func (r *rule) Callees() []analyzer.Callee { return r.callees }
-
-func (r *rule) Specify(c analyzer.Call, when codex.AssertKind) []analyzer.Narrowing {
-	if when != codex.Asserts || len(c.Args) <= r.check.need {
-		return nil
-	}
-	t, ok := r.check.narrow(c.Arena, c.Args)
-	if !ok {
-		return nil
-	}
-	if r.wrap != nil {
-		t = r.wrap(c.Arena, t)
-	}
-	r.out[0] = analyzer.Narrowing{Arg: valueArg, Type: t, Negated: r.check.negated}
-	return r.out[:]
-}
-
-func (l library) rules() []*rule {
-	out := make([]*rule, 0, len(l.checks)*len(l.variants))
+func (l library) rules() []*extension.Assertion {
+	out := make([]*extension.Assertion, 0, len(l.checks)*len(l.variants))
 	for _, v := range l.variants {
 		for _, c := range l.checks {
 			if c.negated && v.wrap != nil {
 				continue
 			}
-			out = append(out, &rule{callees: []analyzer.Callee{{Class: l.class, Name: v.method(c.name)}}, check: c, wrap: v.wrap})
+			out = append(out, &extension.Assertion{
+				On:  []analyzer.Callee{{Class: l.class, Name: v.method(c.name)}},
+				Arg: valueArg, Need: c.need, Negated: c.negated, Narrow: v.narrowing(c.narrow),
+			})
 		}
 	}
 	return out
+}
+
+func (v variant) narrowing(narrow extension.Narrow) extension.Narrow {
+	if v.wrap == nil {
+		return narrow
+	}
+	return func(a *types.Arena, args []types.Type) (types.Type, bool) {
+		t, ok := narrow(a, args)
+		if !ok {
+			return types.Type{}, false
+		}
+		return v.wrap(a, t), true
+	}
 }
 
 func (v variant) method(name string) string {
