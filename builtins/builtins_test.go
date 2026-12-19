@@ -9,6 +9,7 @@ import (
 	"github.com/stubbedev/php-parser-go/builtins"
 	"github.com/stubbedev/php-parser-go/internal/casefile"
 	"github.com/stubbedev/php-parser-go/internal/caseversion"
+	"github.com/stubbedev/php-parser-go/names"
 	"github.com/stubbedev/php-parser-go/parser"
 	"github.com/stubbedev/php-parser-go/symbols"
 	"github.com/stubbedev/php-parser-go/token"
@@ -32,6 +33,8 @@ const (
 	errAllErrors      = "E_ALL = %v"
 	errKeyword        = "PHP %s: %s is a language construct, not a function"
 	errRedeclared     = "PHP %s: the extension stubs declare %s, which Reflection declares"
+	errInspectCalls   = "PHP %s: Inspect called its function %d times"
+	errInspectTable   = "PHP %s: the %s of the inspected tree differ from those of Table"
 )
 
 var tables = map[string]func(*symbols.Table) []string{
@@ -55,7 +58,7 @@ func TestStubsParseCleanly(t *testing.T) {
 	}
 }
 
-func names[S interface{ Name() string }](seq func(func(S) bool)) []string {
+func namesOf[S interface{ Name() string }](seq func(func(S) bool)) []string {
 	var out []string
 	for s := range seq {
 		out = append(out, s.Name())
@@ -80,6 +83,24 @@ func TestTables(t *testing.T) {
 	for v := token.PHP74; v <= token.Latest; v++ {
 		if !slices.Contains(builtins.Extensions(v), coreExtension) || !strings.HasPrefix(builtins.Release(v), v.String()+releaseSeparator) {
 			t.Errorf(errRelease, v, builtins.Release(v), builtins.Extensions(v))
+		}
+	}
+}
+
+func TestInspectSeesTheTreeOfTable(t *testing.T) {
+	for _, v := range []token.Version{token.PHP74, token.Latest} {
+		calls := 0
+		builtins.Inspect(v, func(tree *ast.File, src string, resolved *names.Table) {
+			calls++
+			got := symbols.Build(tree, src, resolved)
+			for what, list := range tables {
+				if !slices.Equal(list(got), list(builtins.Table(v))) {
+					t.Errorf(errInspectTable, v, what)
+				}
+			}
+		})
+		if calls != 1 {
+			t.Errorf(errInspectCalls, v, calls)
 		}
 	}
 }
@@ -143,6 +164,6 @@ func extensionNames[S interface {
 	return out
 }
 
-func classes(t *symbols.Table) []string   { return names(t.Classes()) }
-func functions(t *symbols.Table) []string { return names(t.Functions()) }
-func constants(t *symbols.Table) []string { return names(t.Constants()) }
+func classes(t *symbols.Table) []string   { return namesOf(t.Classes()) }
+func functions(t *symbols.Table) []string { return namesOf(t.Functions()) }
+func constants(t *symbols.Table) []string { return namesOf(t.Constants()) }

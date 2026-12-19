@@ -1,6 +1,9 @@
 package intern
 
-import "testing"
+import (
+	"strconv"
+	"testing"
+)
 
 const (
 	wordApp       = "App"
@@ -9,7 +12,29 @@ const (
 	errDedupe     = "text %q at %v"
 	errAfterKeep  = "after Keep: text %q at %d"
 	errAfterReset = "after Reset: " + wordApp + " at %d"
+	errRepeat     = "word %d again at %d, first at %d"
+	manyWords     = 10 * initialSlots
+	resets        = 3
 )
+
+func TestDedupeAcrossGrowthAndResets(t *testing.T) {
+	s := New()
+	for range resets {
+		var text []byte
+		first := make([]uint32, manyWords)
+		for i := range 2 * manyWords {
+			start := len(text)
+			var at uint32
+			text, at = s.Dedupe(strconv.AppendInt(text, int64(i%manyWords), 10), start)
+			if i < manyWords {
+				first[i] = at
+			} else if at != first[i-manyWords] {
+				t.Errorf(errRepeat, i-manyWords, at, first[i-manyWords])
+			}
+		}
+		s.Reset()
+	}
+}
 
 func TestDedupe(t *testing.T) {
 	s := New()

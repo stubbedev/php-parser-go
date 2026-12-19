@@ -2,6 +2,7 @@ package packed
 
 import (
 	"fmt"
+	"slices"
 	"unsafe"
 
 	"github.com/stubbedev/php-parser-go/token"
@@ -61,3 +62,10 @@ func Text(body []byte) string {
 
 //nolint:gosec // The string is only read.
 func TextBytes(s string) []byte { return unsafe.Slice(unsafe.StringData(s), len(s)) }
+
+func Reserve[S ~[]T, T any](s S, n int) S {
+	if cap(s)-len(s) >= n {
+		return s
+	}
+	return slices.Grow(s, max(n, len(s)))
+}

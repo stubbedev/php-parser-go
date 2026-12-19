@@ -38,6 +38,7 @@ const (
 	errFixtureErrors    = "the fixture must parse cleanly: %v"
 	errKindMissing      = "no node of kind %s in the fixtures"
 	errWalkNotStopped   = "returning false stops the walk below a node: visited %d"
+	errWalkOrder        = "Walk visits %d nodes in a different order than Children gives them, %d"
 	errSpanText         = "a span's text is its source: %q"
 	errClean            = "Clean() of %q = %v, want %v"
 	errDocBefore        = "DocBefore(%s) = %q, want %q"
@@ -48,6 +49,35 @@ const (
 	errTreeChanged      = "the first tree changed when the builder made the next: %v"
 	errStillLive        = "%d allocations are still live, %d were before"
 )
+
+func preorder(n ast.Node, skip func(ast.Node) bool, dst []ast.NodeID) []ast.NodeID {
+	dst = append(dst, n.ID())
+	if skip(n) {
+		return dst
+	}
+	ast.Children(n, func(c ast.Node) { dst = preorder(c, skip, dst) })
+	return dst
+}
+
+func TestWalkVisitsNodesInChildrenOrder(t *testing.T) {
+	src, err := os.ReadFile(syntaxFixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	skipFunctions := func(n ast.Node) bool { return n.Kind() == ast.KindFunctionDecl }
+	for _, file := range []*ast.File{mustParse(t, string(src), token.Latest), mustParse(t, badSource, token.Latest)} {
+		for _, skip := range []func(ast.Node) bool{func(ast.Node) bool { return false }, skipFunctions} {
+			var got []ast.NodeID
+			ast.Walk(file.Program(), func(n ast.Node) bool {
+				got = append(got, n.ID())
+				return !skip(n)
+			})
+			if want := preorder(file.Program().Node(), skip, nil); !slices.Equal(got, want) {
+				t.Errorf(errWalkOrder, len(got), len(want))
+			}
+		}
+	}
+}
 
 func TestWalkReachesEveryNodeKind(t *testing.T) {
 	src, err := os.ReadFile(syntaxFixture)

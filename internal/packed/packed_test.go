@@ -6,9 +6,11 @@ import (
 )
 
 const (
-	packedText = "abc"
-	errCut     = "got %v %v %q"
-	errNoPanic = "cutting past the block did not panic"
+	packedText    = "abc"
+	errCut        = "got %v %v %q"
+	errNoPanic    = "cutting past the block did not panic"
+	errReserve    = "Reserve(%d) gave length %d, capacity %d"
+	reserveLength = 10
 )
 
 type pair struct {
@@ -40,4 +42,17 @@ func TestCutRefusesShortBodies(t *testing.T) {
 	}()
 	var dst []pair
 	Cut(&dst, Block(4), 1)
+}
+
+func TestReserveGrowsAtLeastTwofold(t *testing.T) {
+	s := make([]pair, reserveLength)
+	for _, n := range []int{1, 2 * reserveLength} {
+		got := Reserve(s, n)
+		if len(got) != len(s) || cap(got) < len(s)+max(n, len(s)) {
+			t.Errorf(errReserve, n, len(got), cap(got))
+		}
+	}
+	if got := Reserve(s[:0], reserveLength); cap(got) != cap(s) {
+		t.Errorf(errReserve, reserveLength, len(got), cap(got))
+	}
 }

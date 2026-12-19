@@ -40,11 +40,24 @@ type view struct {
 	imports []importAt
 }
 
-func (v view) qualify(sc scope, dst []byte, name string) []byte {
-	if sc.namespace.length > 0 {
-		dst = append(append(dst, sc.namespace.in(v.text)...), separator)
+type resolution struct{ head, tail string }
+
+func (r resolution) appendTo(dst []byte) []byte {
+	if r.head != token.TextNone {
+		dst = append(append(dst, r.head...), separator)
 	}
-	return append(dst, name...)
+	return append(dst, r.tail...)
+}
+
+func (r resolution) String() string {
+	if r.head == token.TextNone {
+		return r.tail
+	}
+	return r.head + string(separator) + r.tail
+}
+
+func (v view) qualify(sc scope, name string) resolution {
+	return resolution{head: sc.namespace.in(v.text), tail: name}
 }
 
 type reference struct {
@@ -58,7 +71,7 @@ func formOf(text string) token.Kind {
 	switch {
 	case strings.HasPrefix(text, string(separator)):
 		return token.NameFullyQualified
-	case len(text) > len(relativePrefix) && strings.EqualFold(text[:len(relativePrefix)], relativePrefix):
+	case len(text) > len(relativePrefix) && token.EqualFoldASCII(text[:len(relativePrefix)], relativePrefix):
 		return token.NameRelative
 	case strings.IndexByte(text, separator) >= 0:
 		return token.NameQualified
@@ -66,44 +79,33 @@ func formOf(text string) token.Kind {
 	return token.Identifier
 }
 
-type buffers struct {
-	out []byte
-	key []byte
-}
-
-func (b *buffers) resolve(v view, sc scope, ref reference) (fallback bool) {
+func (v view) resolve(sc scope, ref reference) (resolution, bool) {
 	text := ref.text
 	switch ref.form {
 	case token.NameFullyQualified:
-		b.out = append(b.out[:0], text[1:]...)
+		return resolution{tail: text[1:]}, false
 	case token.NameRelative:
-		b.out = v.qualify(sc, b.out[:0], text[strings.IndexByte(text, separator)+1:])
+		return v.qualify(sc, text[strings.IndexByte(text, separator)+1:]), false
 	case token.NameQualified:
 		first := strings.IndexByte(text, separator)
-		if target, ok := b.imported(v, sc, Class, text[:first], ref.at); ok {
-			b.out = append(append(b.out[:0], target...), text[first:]...)
-		} else {
-			b.out = v.qualify(sc, b.out[:0], text)
+		if target, ok := v.imported(sc, Class, text[:first], ref.at); ok {
+			return resolution{head: target, tail: text[first+1:]}, false
 		}
-	default:
-		if target, ok := b.imported(v, sc, ref.sym, text, ref.at); ok {
-			b.out = append(b.out[:0], target...)
-			return false
-		}
-		b.out = v.qualify(sc, b.out[:0], text)
-		return ref.sym != Class && sc.namespace.length > 0
+		return v.qualify(sc, text), false
 	}
-	return false
+	if target, ok := v.imported(sc, ref.sym, text, ref.at); ok {
+		return resolution{tail: target}, false
+	}
+	return v.qualify(sc, text), ref.sym != Class && sc.namespace.length > 0
 }
 
-func (b *buffers) imported(v view, sc scope, sym Symbol, alias string, at uint32) (string, bool) {
+func (v view) imported(sc scope, sym Symbol, alias string, at uint32) (string, bool) {
 	if sc.imports.length == 0 {
 		return token.TextNone, false
 	}
-	key := b.aliasKey(alias, sym)
 	list := v.imports[sc.imports.at : sc.imports.at+sc.imports.length]
 	order := func(imp importAt) int {
-		return cmp.Or(cmp.Compare(imp.symbol, sym), compareKey(imp.key.in(v.text), key))
+		return cmp.Or(cmp.Compare(imp.symbol, sym), compareAlias(imp.key.in(v.text), alias, sym))
 	}
 	end := sort.Search(len(list), func(i int) bool { return order(list[i]) > 0 })
 	for _, imp := range slices.Backward(list[:end]) {
@@ -117,13 +119,11 @@ func (b *buffers) imported(v view, sc scope, sym Symbol, alias string, at uint32
 	return token.TextNone, false
 }
 
-func compareKey(s string, key []byte) int {
-	for i := range min(len(s), len(key)) {
-		if c := cmp.Compare(s[i], key[i]); c != 0 {
-			return c
-		}
+func compareAlias(key, alias string, sym Symbol) int {
+	if sym == Constant {
+		return strings.Compare(key, alias)
 	}
-	return cmp.Compare(len(s), len(key))
+	return token.CompareFoldASCII(key, alias)
 }
 
 func byKey(text string) func(a, b importAt) int {
@@ -132,29 +132,18 @@ func byKey(text string) func(a, b importAt) int {
 	}
 }
 
-func (b *buffers) aliasKey(alias string, sym Symbol) []byte {
-	b.key = appendKey(b.key[:0], alias, sym)
-	return b.key
-}
-
 func appendKey[T string | []byte](dst []byte, alias T, sym Symbol) []byte {
-	start := len(dst)
-	dst = append(dst, alias...)
 	if sym == Constant {
-		return dst
+		return append(dst, alias...)
 	}
-	for i, c := range dst[start:] {
-		dst[start+i] = token.LowerASCII(c)
-	}
-	return dst
+	return token.AppendLowerASCII(dst, alias)
 }
 
 func (t *Table) view() view { return view{t.text, t.imports} }
 
 func (t *Table) Class(name string, at uint32) string {
-	var b buffers
-	b.resolve(t.view(), t.scopes.at(at), reference{text: name, form: formOf(name), sym: Class, at: at})
-	return string(b.out)
+	res, _ := t.view().resolve(t.scopes.at(at), reference{text: name, form: formOf(name), sym: Class, at: at})
+	return res.String()
 }
 
 func (t *Table) Namespace(at uint32) string { return t.scopes.at(at).namespace.in(t.text) }

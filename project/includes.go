@@ -133,7 +133,8 @@ func (x *Index) links() links {
 
 func (x *Index) link(workingDirs func(file string) []string) links {
 	g := links{out: map[string][]string{}, in: map[string][]string{}}
-	for _, f := range x.files {
+	for _, id := range x.ids {
+		f := x.files[id]
 		file := f.path
 		for inc := range f.table.Includes() {
 			to, ok := x.resolve(file, inc, workingDirs(file))

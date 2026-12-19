@@ -3,6 +3,7 @@ package symbols
 import (
 	"iter"
 	"strings"
+	"unsafe"
 
 	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/consteval"
@@ -189,9 +190,7 @@ type aliasRecord struct {
 	span     ast.Span
 }
 
-type Table struct {
-	version   token.Version
-	mode      lexer.Mode
+type records struct {
 	classes   []classRecord
 	members   []memberRecord
 	params    []paramRecord
@@ -201,14 +200,67 @@ type Table struct {
 	aliases   []aliasRecord
 	parts     []partRecord
 	names     []text
-	text      string
+}
+
+type Table struct {
+	block   unsafe.Pointer
+	text    string
+	layout  layout
+	version token.Version
+	mode    lexer.Mode
+}
+
+func section[T any](t *Table, at int, n uint32) []T {
+	if n == 0 {
+		return nil
+	}
+	return unsafe.Slice((*T)(unsafe.Add(t.block, at)), n) //nolint:gosec // the block holds n records of T at this offset, as the layout cut it
+}
+
+func (t *Table) classes() []classRecord { return section[classRecord](t, 0, t.layout.classes) }
+
+func (t *Table) members() []memberRecord {
+	return section[memberRecord](t, t.layout.membersAt(), t.layout.members)
+}
+
+func (t *Table) params() []paramRecord {
+	return section[paramRecord](t, t.layout.paramsAt(), t.layout.params)
+}
+
+func (t *Table) functions() []functionRecord {
+	return section[functionRecord](t, t.layout.functionsAt(), t.layout.functions)
+}
+
+func (t *Table) constants() []constantRecord {
+	return section[constantRecord](t, t.layout.constantsAt(), t.layout.constants)
+}
+
+func (t *Table) includes() []includeRecord {
+	return section[includeRecord](t, t.layout.includesAt(), t.layout.includes)
+}
+
+func (t *Table) aliases() []aliasRecord {
+	return section[aliasRecord](t, t.layout.aliasesAt(), t.layout.aliases)
+}
+
+func (t *Table) parts() []partRecord {
+	return section[partRecord](t, t.layout.partsAt(), t.layout.parts)
+}
+
+func (t *Table) names() []text { return section[text](t, t.layout.namesAt(), t.layout.names) }
+
+func (t *Table) records() records {
+	return records{
+		classes: t.classes(), members: t.members(), params: t.params(), functions: t.functions(), constants: t.constants(),
+		includes: t.includes(), aliases: t.aliases(), parts: t.parts(), names: t.names(),
+	}
 }
 
 func (t *Table) str(s text) string { return t.text[s.at : s.at+s.length] }
 
 func (t *Table) strs(l list) iter.Seq[string] {
 	return func(yield func(string) bool) {
-		for _, s := range t.names[l.first : l.first+l.count] {
+		for _, s := range t.names()[l.first : l.first+l.count] {
 			if !yield(t.str(s)) {
 				return
 			}
@@ -221,15 +273,15 @@ func (t *Table) partsOf(l list) []consteval.Part {
 		return nil
 	}
 	out := make([]consteval.Part, l.count)
-	for i, p := range t.parts[l.first : l.first+l.count] {
+	for i, p := range t.parts()[l.first : l.first+l.count] {
 		out[i] = consteval.Part{Kind: p.kind, Text: t.str(p.text)}
 	}
 	return out
 }
 
-func each[V any](n int, view func(i uint32) V) iter.Seq[V] {
+func each[V any](n uint32, view func(i uint32) V) iter.Seq[V] {
 	return func(yield func(V) bool) {
-		for i := range uint32(n) {
+		for i := range n {
 			if !yield(view(i)) {
 				return
 			}
@@ -248,24 +300,29 @@ func eachIn[V any](l list, view func(i uint32) V) iter.Seq[V] {
 }
 
 func (t *Table) Classes() iter.Seq[ClassSymbol] {
-	return each(len(t.classes), func(i uint32) ClassSymbol { return ClassSymbol{t, i} })
+	return each(t.layout.classes, func(i uint32) ClassSymbol { return ClassSymbol{t, i} })
 }
 
 func (t *Table) Functions() iter.Seq[FunctionSymbol] {
-	return each(len(t.functions), func(i uint32) FunctionSymbol { return FunctionSymbol{t, i} })
+	return each(t.layout.functions, func(i uint32) FunctionSymbol { return FunctionSymbol{t, i} })
 }
 
 func (t *Table) Constants() iter.Seq[ConstantSymbol] {
-	return each(len(t.constants), func(i uint32) ConstantSymbol { return ConstantSymbol{t, i} })
+	return each(t.layout.constants, func(i uint32) ConstantSymbol { return ConstantSymbol{t, i} })
 }
 
 func (t *Table) Includes() iter.Seq[IncludeSymbol] {
-	return each(len(t.includes), func(i uint32) IncludeSymbol { return IncludeSymbol{t, i} })
+	return each(t.layout.includes, func(i uint32) IncludeSymbol { return IncludeSymbol{t, i} })
 }
 
 func (t *Table) Aliases() iter.Seq[AliasSymbol] {
-	return each(len(t.aliases), func(i uint32) AliasSymbol { return AliasSymbol{t, i} })
+	return each(t.layout.aliases, func(i uint32) AliasSymbol { return AliasSymbol{t, i} })
 }
+
+func (t *Table) ClassAt(i uint32) ClassSymbol       { return ClassSymbol{t, i} }
+func (t *Table) FunctionAt(i uint32) FunctionSymbol { return FunctionSymbol{t, i} }
+func (t *Table) ConstantAt(i uint32) ConstantSymbol { return ConstantSymbol{t, i} }
+func (t *Table) AliasAt(i uint32) AliasSymbol       { return AliasSymbol{t, i} }
 
 func (t *Table) Class(name string) (ClassSymbol, bool) {
 	for c := range t.Classes() {
@@ -281,7 +338,7 @@ type ClassSymbol struct {
 	i uint32
 }
 
-func (c ClassSymbol) r() *classRecord { return &c.t.classes[c.i] }
+func (c ClassSymbol) r() *classRecord { return &c.t.classes()[c.i] }
 
 func (c ClassSymbol) Name() string                 { return c.t.str(c.r().name) }
 func (c ClassSymbol) Kind() ClassKind              { return c.r().kind }
@@ -303,7 +360,7 @@ type MemberSymbol struct {
 	i uint32
 }
 
-func (m MemberSymbol) r() *memberRecord { return &m.t.members[m.i] }
+func (m MemberSymbol) r() *memberRecord { return &m.t.members()[m.i] }
 
 func (m MemberSymbol) Name() string              { return m.t.str(m.r().name) }
 func (m MemberSymbol) Kind() MemberKind          { return m.r().kind }
@@ -325,7 +382,7 @@ type ParamSymbol struct {
 	i uint32
 }
 
-func (p ParamSymbol) r() *paramRecord { return &p.t.params[p.i] }
+func (p ParamSymbol) r() *paramRecord { return &p.t.params()[p.i] }
 
 func (p ParamSymbol) Name() string           { return p.t.str(p.r().name) }
 func (p ParamSymbol) Type() string           { return p.t.str(p.r().typ) }
@@ -339,7 +396,7 @@ type FunctionSymbol struct {
 	i uint32
 }
 
-func (f FunctionSymbol) r() *functionRecord { return &f.t.functions[f.i] }
+func (f FunctionSymbol) r() *functionRecord { return &f.t.functions()[f.i] }
 
 func (f FunctionSymbol) Name() string       { return f.t.str(f.r().name) }
 func (f FunctionSymbol) ReturnType() string { return f.t.str(f.r().typ) }
@@ -357,7 +414,7 @@ type ConstantSymbol struct {
 	i uint32
 }
 
-func (c ConstantSymbol) r() *constantRecord { return &c.t.constants[c.i] }
+func (c ConstantSymbol) r() *constantRecord { return &c.t.constants()[c.i] }
 
 func (c ConstantSymbol) Name() string       { return c.t.str(c.r().name) }
 func (c ConstantSymbol) Span() ast.Span     { return c.r().span }
@@ -372,7 +429,7 @@ type IncludeSymbol struct {
 	i uint32
 }
 
-func (s IncludeSymbol) r() *includeRecord { return &s.t.includes[s.i] }
+func (s IncludeSymbol) r() *includeRecord { return &s.t.includes()[s.i] }
 
 func (s IncludeSymbol) Kind() token.Kind { return s.r().kind }
 func (s IncludeSymbol) Base() PathBase   { return s.r().base }
@@ -386,7 +443,7 @@ type AliasSymbol struct {
 	i uint32
 }
 
-func (a AliasSymbol) r() *aliasRecord { return &a.t.aliases[a.i] }
+func (a AliasSymbol) r() *aliasRecord { return &a.t.aliases()[a.i] }
 
 func (a AliasSymbol) Name() string     { return a.t.str(a.r().name) }
 func (a AliasSymbol) Original() string { return a.t.str(a.r().original) }

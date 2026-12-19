@@ -218,8 +218,10 @@ table also declares what PECL and unbundled extensions such as Redis,
 Memcached, MongoDB, PDO drivers and Imagick provide, from JetBrains'
 phpstorm-stubs, for every version; those stubs leave out anything
 Reflection declares. `builtins.Source(version)` is the text the table is
-parsed from, in the syntax of `builtins.Syntax`. An index declares the
-builtins of its target version, so a polyfill never shadows a real
+parsed from, in the syntax of `builtins.Syntax`; `builtins.Inspect(version,
+use)` lends `use` its tree and resolved names, and a table not built yet
+is built from that same parse. An index declares the
+builtins of its target version at its first lookup, so a polyfill never shadows a real
 class, while on PHP 7.4 the polyfill of `str_contains` is the one that
 counts.
 

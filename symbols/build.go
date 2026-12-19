@@ -9,6 +9,7 @@ import (
 	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/consteval"
 	"github.com/stubbedev/php-parser-go/internal/intern"
+	"github.com/stubbedev/php-parser-go/internal/packed"
 	"github.com/stubbedev/php-parser-go/names"
 	"github.com/stubbedev/php-parser-go/parser"
 	"github.com/stubbedev/php-parser-go/token"
@@ -16,6 +17,7 @@ import (
 
 const (
 	pairArgs   = 2
+	callBuffer = 64
 	currentDir = token.TextCurrentDir
 	parentDir  = token.TextParentDir
 )
@@ -76,8 +78,9 @@ type builder struct {
 	enterTop  func(ast.Node) bool
 	enter     func(ast.Node) bool
 	enterCall func(ast.Node) bool
-	t         Table
+	t         records
 	text      []byte
+	scratch   []consteval.Part
 	interned  intern.Set
 }
 
@@ -101,22 +104,20 @@ func Build(tree *ast.File, src string, table *names.Table) *Table {
 	b.src, b.names = src, table
 	b.top, b.local = consteval.New(src, table), consteval.New(src, table)
 	b.walk(tree.Program())
-	l := b.t.layout()
-	l.text = uint32(len(b.text))
-	t := &Table{version: tree.Version, mode: tree.Mode}
-	l.cut(t, l.pack(b.t.records(), b.text))
-	return t
+	l := b.t.layout(b.text)
+	return l.table(l.pack(b.t.sections(), b.text), tree.Version, tree.Mode)
 }
 
 func (b *builder) release() {
 	b.interned.Reset()
 	b.src, b.names, b.scope = token.TextNone, nil, nil
 	b.top, b.local = consteval.Evaluator{}, consteval.Evaluator{}
-	b.t = Table{
+	b.t = records{
 		classes: b.t.classes[:0], members: b.t.members[:0], params: b.t.params[:0], functions: b.t.functions[:0],
 		constants: b.t.constants[:0], includes: b.t.includes[:0], aliases: b.t.aliases[:0], parts: b.t.parts[:0], names: b.t.names[:0],
 	}
-	b.text = b.text[:0]
+	clear(b.scratch[:cap(b.scratch)])
+	b.text, b.scratch = b.text[:0], b.scratch[:0]
 	builders.Put(b)
 }
 
@@ -140,10 +141,6 @@ func (b *builder) visitTop(n ast.Node) bool {
 
 func (b *builder) visit(n ast.Node) bool {
 	kind := n.Kind()
-	if decl, ok := ClassDeclOf(n); ok {
-		b.class(decl)
-		return true
-	}
 	switch kind {
 	case ast.KindInclude:
 		b.include(ast.Narrow[ast.Include](n))
@@ -156,6 +153,10 @@ func (b *builder) visit(n ast.Node) bool {
 	case ast.KindForeach:
 		b.loop(ast.Narrow[ast.Foreach](n))
 		return false
+	default:
+		if read := classDecls[kind]; read != nil {
+			b.class(read(n))
+		}
 	}
 	return true
 }
@@ -196,7 +197,7 @@ func (b *builder) visitCall(n ast.Node) bool {
 }
 
 func (b *builder) internString(s string) text {
-	return b.internFrom(len(b.text), append(b.text, s...))
+	return b.internFrom(len(b.text), append(packed.Reserve(b.text, len(s)), s...))
 }
 
 func (b *builder) internFrom(start int, appended []byte) text {
@@ -222,7 +223,7 @@ func (b *builder) resolved(n ast.Name) string {
 
 func (b *builder) addName(n ast.Name) {
 	if !n.IsNil() {
-		b.t.names = append(b.t.names, b.internString(b.resolved(n)))
+		b.t.names = append(packed.Reserve(b.t.names, 1), b.internString(b.resolved(n)))
 	}
 }
 
@@ -250,7 +251,7 @@ func (b *builder) class(p ClassDecl) {
 	r.extends = b.since(first, len(b.t.names))
 	r.implements = b.nameList(p.Implements)
 	r.members, r.traits = b.members(p.Members)
-	b.t.classes = append(b.t.classes, r)
+	b.t.classes = append(packed.Reserve(b.t.classes, 1), r)
 }
 
 var visibilities = [token.NumKinds]Visibility{token.Public: Public + 1, token.Protected: Protected + 1, token.Private: Private + 1}
@@ -303,7 +304,7 @@ func (b *builder) members(ms ast.Nodes[ast.Member]) (list, list) {
 			b.classConst(ast.Narrow[ast.ClassConst](m))
 		case ast.KindEnumCase:
 			c := ast.Narrow[ast.EnumCase](m)
-			b.t.members = append(b.t.members, memberRecord{kind: Case, name: b.identifier(c.Name()), span: c.Span(), nameSpan: c.Name().Span(), doc: c.Doc(), value: spanOf(c.Value())})
+			b.t.members = append(packed.Reserve(b.t.members, 1), memberRecord{kind: Case, name: b.identifier(c.Name()), span: c.Span(), nameSpan: c.Name().Span(), doc: c.Doc(), value: spanOf(c.Value())})
 		case ast.KindTraitUse:
 			b.nameList(ast.Narrow[ast.TraitUse](m).Traits())
 		}
@@ -338,7 +339,7 @@ func (b *builder) method(m ast.Method) {
 		flags |= ByRef
 	}
 	params := b.params(m.Params())
-	b.t.members = append(b.t.members, memberRecord{
+	b.t.members = append(packed.Reserve(b.t.members, 1), memberRecord{
 		kind: Method, name: b.identifier(m.Name()), typ: b.typeText(m.ReturnType()), params: params,
 		span: m.Span(), nameSpan: m.Name().Span(), doc: m.Doc(), visibility: vis, setVisibility: set, flags: flags,
 	})
@@ -350,7 +351,7 @@ func (b *builder) method(m ast.Method) {
 			continue
 		}
 		vis, set, flags := Modifiers(p.Modifiers())
-		b.t.members = append(b.t.members, memberRecord{
+		b.t.members = append(packed.Reserve(b.t.members, 1), memberRecord{
 			kind: Property, name: b.variable(p.Var()), typ: b.typeText(p.Type()), span: p.Span(), nameSpan: spanOf(p.Var().Expr()),
 			doc: p.Doc(), value: spanOf(p.Default()), visibility: vis, setVisibility: set, flags: flags | Promoted,
 		})
@@ -373,7 +374,7 @@ func (b *builder) params(ps ast.Nodes[ast.Param]) list {
 		if !p.Default().IsNil() {
 			flags |= Optional
 		}
-		b.t.params = append(b.t.params, paramRecord{name: b.variable(p.Var()), typ: b.typeText(p.Type()), span: p.Span(), value: spanOf(p.Default()), visibility: vis, flags: flags})
+		b.t.params = append(packed.Reserve(b.t.params, 1), paramRecord{name: b.variable(p.Var()), typ: b.typeText(p.Type()), span: p.Span(), value: spanOf(p.Default()), visibility: vis, flags: flags})
 	}
 	return b.since(first, len(b.t.params))
 }
@@ -382,7 +383,7 @@ func (b *builder) property(p ast.Property) {
 	vis, set, flags := Modifiers(p.Modifiers())
 	typ := b.typeText(p.Type())
 	for _, item := range p.Items().All() {
-		b.t.members = append(b.t.members, memberRecord{
+		b.t.members = append(packed.Reserve(b.t.members, 1), memberRecord{
 			kind: Property, name: b.variable(item.Var()), typ: typ, span: p.Span(), nameSpan: spanOf(item.Var().Expr()),
 			doc: p.Doc(), value: spanOf(item.Default()), visibility: vis, setVisibility: set, flags: flags,
 		})
@@ -393,7 +394,7 @@ func (b *builder) classConst(c ast.ClassConst) {
 	vis, set, flags := Modifiers(c.Modifiers())
 	typ := b.typeText(c.Type())
 	for _, item := range c.Items().All() {
-		b.t.members = append(b.t.members, memberRecord{
+		b.t.members = append(packed.Reserve(b.t.members, 1), memberRecord{
 			kind: Constant, name: b.identifier(item.Name()), typ: typ, span: c.Span(), nameSpan: item.Name().Span(),
 			doc: c.Doc(), value: spanOf(item.Value()), visibility: vis, setVisibility: set, flags: flags,
 		})
@@ -409,7 +410,7 @@ func (b *builder) function(f ast.FunctionDecl) {
 		flags |= ByRef
 	}
 	params := b.params(f.Params())
-	b.t.functions = append(b.t.functions, functionRecord{
+	b.t.functions = append(packed.Reserve(b.t.functions, 1), functionRecord{
 		name: b.declared(f.Name()), typ: b.typeText(f.ReturnType()), params: params,
 		span: f.Span(), nameSpan: f.Name().Span(), doc: f.Doc(), flags: flags,
 	})
@@ -420,7 +421,7 @@ func (b *builder) constants(c ast.Const) {
 		if item.IsNil() || item.Name().IsNil() {
 			continue
 		}
-		b.t.constants = append(b.t.constants, constantRecord{
+		b.t.constants = append(packed.Reserve(b.t.constants, 1), constantRecord{
 			name: b.declared(item.Name()), span: c.Span(), nameSpan: item.Name().Span(), doc: c.Doc(), value: spanOf(item.Value()), parts: b.valueParts(item.Value()),
 		})
 	}
@@ -435,7 +436,8 @@ func (b *builder) call(c ast.Call) {
 	if !ok {
 		return
 	}
-	if decl := calls[strings.ToLower(r.Effective())]; decl != nil && c.Args().Args().Len() >= pairArgs {
+	var buf [callBuffer]byte
+	if decl := calls[string(token.AppendLowerASCII(buf[:0], r.Effective()))]; decl != nil && c.Args().Args().Len() >= pairArgs {
 		decl(b, c)
 	}
 }
@@ -455,7 +457,7 @@ func (b *builder) define(c ast.Call) {
 		return
 	}
 	args := c.Args().Args()
-	b.t.constants = append(b.t.constants, constantRecord{
+	b.t.constants = append(packed.Reserve(b.t.constants, 1), constantRecord{
 		name: b.internString(name), span: c.Span(), nameSpan: args.At(0).Value().Span(), value: spanOf(args.At(1).Value()),
 		parts: b.valueParts(args.At(1).Value()),
 	})
@@ -470,7 +472,7 @@ func (b *builder) classAlias(c ast.Call) {
 	if !ok {
 		return
 	}
-	b.t.aliases = append(b.t.aliases, aliasRecord{name: b.internString(alias), original: b.internString(original), span: c.Span()})
+	b.t.aliases = append(packed.Reserve(b.t.aliases, 1), aliasRecord{name: b.internString(alias), original: b.internString(original), span: c.Span()})
 }
 
 func (b *builder) include(inc ast.Include) {
@@ -481,7 +483,7 @@ func (b *builder) include(inc ast.Include) {
 		r.path = b.internString(p)
 		r.parts = b.parts(v)
 	}
-	b.t.includes = append(b.t.includes, r)
+	b.t.includes = append(packed.Reserve(b.t.includes, 1), r)
 }
 
 func (b *builder) valueParts(e ast.Expr) list {
@@ -493,13 +495,14 @@ func (b *builder) valueParts(e ast.Expr) list {
 }
 
 func (b *builder) parts(v consteval.Value) list {
-	parts, ok := v.Parts()
+	parts, ok := v.AppendParts(b.scratch[:0])
+	b.scratch = parts
 	if !ok {
 		return list{}
 	}
 	first := len(b.t.parts)
 	for _, p := range parts {
-		b.t.parts = append(b.t.parts, partRecord{text: b.internString(p.Text), kind: p.Kind})
+		b.t.parts = append(packed.Reserve(b.t.parts, 1), partRecord{text: b.internString(p.Text), kind: p.Kind})
 	}
 	return b.since(first, len(b.t.parts))
 }
@@ -549,11 +552,7 @@ func (b *builder) writeType(dst []byte, t ast.Type) []byte {
 		if r, ok := b.names.Lookup(name.ID()); ok {
 			return append(append(dst, token.CharBackslash), r.Name...)
 		}
-		text := name.Span().Text(b.src)
-		for i := range len(text) {
-			dst = append(dst, token.LowerASCII(text[i]))
-		}
-		return dst
+		return token.AppendLowerASCII(dst, name.Span().Text(b.src))
 	case ast.KindNullableType:
 		return b.writeType(append(dst, token.CharQuestion), ast.Narrow[ast.NullableType](t).Inner())
 	case ast.KindUnionType:

@@ -1,12 +1,10 @@
 package project
 
 import (
-	"slices"
-	"sort"
-	"unsafe"
+	"hash/maphash"
 
-	"github.com/stubbedev/php-parser-go/hostfs"
 	"github.com/stubbedev/php-parser-go/lexer"
+	"github.com/stubbedev/php-parser-go/symbols"
 	"github.com/stubbedev/php-parser-go/token"
 )
 
@@ -35,56 +33,106 @@ func (k keyFold) foldedLength(name string) int {
 
 func (k keyFold) appendKey(dst []byte, name string) []byte {
 	upTo := k.foldedLength(name)
-	for i := range upTo {
-		dst = append(dst, token.LowerASCII(name[i]))
-	}
-	return append(dst, name[upTo:]...)
+	return append(token.AppendLowerASCII(dst, name[:upTo]), name[upTo:]...)
 }
 
-func (k keyFold) key(name string) string {
-	var keys keyBlock
-	return keys.add(k, name)
+func (k keyFold) key(name string) string { return string(k.appendKey(nil, name)) }
+
+func (k keyFold) equal(a, b string) bool {
+	upTo := k.foldedLength(a)
+	return len(a) == len(b) && upTo == k.foldedLength(b) && token.EqualFoldASCII(a[:upTo], b[:upTo]) && a[upTo:] == b[upTo:]
 }
 
-type keyBlock []byte
+type fileID uint32
 
-func (b *keyBlock) add(k keyFold, name string) string {
-	start := len(*b)
-	*b = k.appendKey(*b, name)
-	key := (*b)[start:]
-	return unsafe.String(unsafe.SliceData(key), len(key)) //nolint:gosec // a key block is only appended to, so the bytes of a key never change
+type entryRef uint32
+
+const endOfList entryRef = 0
+
+type declEntry struct {
+	file   fileID
+	symbol uint32
+	next   entryRef
 }
 
 type declared[S named] struct {
-	fold  keyFold
-	decls map[string][]Decl[S]
+	fold    keyFold
+	seed    maphash.Seed
+	symbol  func(*symbols.Table, uint32) S
+	heads   map[uint64]entryRef
+	entries []declEntry
+	free    entryRef
 }
 
-func newDeclared[S named](fold keyFold) declared[S] {
-	return declared[S]{fold: fold, decls: map[string][]Decl[S]{}}
+func newDeclared[S named](fold keyFold, seed maphash.Seed, symbol func(*symbols.Table, uint32) S) declared[S] {
+	return declared[S]{fold: fold, seed: seed, symbol: symbol, heads: map[uint64]entryRef{}}
 }
 
-func (d declared[S]) add(keys *keyBlock, decl Decl[S]) {
-	key := keys.add(d.fold, decl.Symbol.Name())
-	list := d.decls[key]
-	at := sort.Search(len(list), func(i int) bool { return list[i].Path > decl.Path })
-	d.decls[key] = slices.Insert(list, at, decl)
-}
-
-func (d declared[S]) remove(s S, path string) {
+func (d *declared[S]) hash(name string) uint64 {
 	var buf [keyBuffer]byte
-	key := d.fold.appendKey(buf[:0], s.Name())
-	list := slices.DeleteFunc(d.decls[string(key)], func(x Decl[S]) bool { return hostfs.Same(x.Path, path) })
-	if len(list) == 0 {
-		delete(d.decls, string(key))
+	return maphash.Bytes(d.seed, d.fold.appendKey(buf[:0], name))
+}
+
+func (d *declared[S]) entry(r entryRef) *declEntry { return &d.entries[r-1] }
+
+func (d *declared[S]) alloc(e declEntry) entryRef {
+	if d.free == endOfList {
+		d.entries = append(d.entries, e)
+		return entryRef(len(d.entries))
+	}
+	r := d.free
+	d.free = d.entry(r).next
+	*d.entry(r) = e
+	return r
+}
+
+func (d *declared[S]) add(files []indexed, file fileID, symbol uint32, name string) {
+	h, path := d.hash(name), files[file].path
+	prev, next := endOfList, d.heads[h]
+	for next != endOfList && files[d.entry(next).file].path <= path {
+		prev, next = next, d.entry(next).next
+	}
+	r := d.alloc(declEntry{file: file, symbol: symbol, next: next})
+	if prev == endOfList {
+		d.heads[h] = r
 		return
 	}
-	d.decls[string(key)] = list
+	d.entry(prev).next = r
 }
 
-func (d declared[S]) sorted(name string) []Decl[S] {
-	var buf [keyBuffer]byte
-	return d.decls[string(d.fold.appendKey(buf[:0], name))]
+func (d *declared[S]) remove(file fileID, name string) {
+	h := d.hash(name)
+	head, prev := d.heads[h], endOfList
+	for r := head; r != endOfList; {
+		e := d.entry(r)
+		next := e.next
+		switch {
+		case e.file != file:
+			prev = r
+		case prev == endOfList:
+			head = next
+		default:
+			d.entry(prev).next = next
+		}
+		if e.file == file {
+			e.next, d.free = d.free, r
+		}
+		r = next
+	}
+	if head == endOfList {
+		delete(d.heads, h)
+		return
+	}
+	d.heads[h] = head
 }
 
-func (d declared[S]) all(name string) []Decl[S] { return slices.Clone(d.sorted(name)) }
+func (d *declared[S]) appendMatches(dst []Decl[S], files []indexed, name string) []Decl[S] {
+	for r := d.heads[d.hash(name)]; r != endOfList; r = d.entry(r).next {
+		e := d.entry(r)
+		f := files[e.file]
+		if s := d.symbol(f.table, e.symbol); d.fold.equal(s.Name(), name) {
+			dst = append(dst, Decl[S]{f.path, s})
+		}
+	}
+	return dst
+}

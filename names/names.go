@@ -67,7 +67,8 @@ type resolver struct {
 	entries  []entry
 	text     []byte
 	interned intern.Set
-	buffers
+	out      []byte
+	key      []byte
 }
 
 var resolvers = sync.Pool{New: func() any { return &resolver{interned: intern.New()} }}
@@ -224,8 +225,7 @@ func (r *resolver) relocate(prev *Table, moved ast.Relocation) {
 		if e.role == Import {
 			continue
 		}
-		r.out = append(r.out[:0], prev.text[e.at:e.at+e.length]...)
-		r.add(moved.ID(e.id), e.symbol, e.role, e.fallback)
+		r.add(moved.ID(e.id), e.symbol, e.role, e.fallback, resolution{tail: prev.text[e.at : e.at+e.length]})
 	}
 }
 
@@ -309,8 +309,7 @@ func (r *resolver) declare(id ast.Identifier, sym Symbol) {
 		return
 	}
 	span := id.Span()
-	r.out = r.scoped.qualify(r.scopes.at(span.Start), r.out[:0], span.Text(r.src))
-	r.add(id.ID(), sym, Declaration, false)
+	r.add(id.ID(), sym, Declaration, false, r.scoped.qualify(r.scopes.at(span.Start), span.Text(r.src)))
 }
 
 func isQualified(k token.Kind) bool {
@@ -346,8 +345,8 @@ func (r *resolver) reference(name ast.Name, sym Symbol) {
 
 func (r *resolver) resolveText(name ast.Name, text string, sym Symbol) {
 	ref := reference{text: text, form: name.Token(), sym: sym, at: name.Span().Start}
-	fallback := r.resolve(r.scoped, r.scopes.at(ref.at), ref)
-	r.add(name.ID(), sym, Reference, fallback)
+	res, fallback := r.scoped.resolve(r.scopes.at(ref.at), ref)
+	r.add(name.ID(), sym, Reference, fallback, res)
 }
 
 func (r *resolver) isBuiltinType(text string) bool {
@@ -360,13 +359,21 @@ func (r *resolver) isOneOf(text string, words map[string]struct{}) bool {
 	return ok
 }
 
-func (r *resolver) add(id ast.NodeID, sym Symbol, role Role, fallback bool) {
-	if len(r.out) == 0 {
+func (r *resolver) add(id ast.NodeID, sym Symbol, role Role, fallback bool, res resolution) {
+	start := len(r.text)
+	r.text = res.appendTo(packed.Reserve(r.text, len(res.head)+1+len(res.tail)))
+	length := uint32(len(r.text) - start)
+	if length == 0 {
 		return
 	}
 	var at uint32
-	r.text, at = r.interned.Dedupe(append(r.text, r.out...), len(r.text))
-	r.record(id, sym, role, fallback, span{at, uint32(len(r.out))})
+	r.text, at = r.interned.Dedupe(r.text, start)
+	r.record(id, sym, role, fallback, span{at, length})
+}
+
+func (r *resolver) aliasKey(alias string, sym Symbol) []byte {
+	r.key = appendKey(r.key[:0], alias, sym)
+	return r.key
 }
 
 func (r *resolver) remember() span {
@@ -377,7 +384,7 @@ func (r *resolver) remember() span {
 }
 
 func (r *resolver) record(id ast.NodeID, sym Symbol, role Role, fallback bool, name span) {
-	r.entries = append(r.entries, entry{id: id, at: name.at, length: name.length, symbol: sym, role: role, fallback: fallback})
+	r.entries = append(packed.Reserve(r.entries, 1), entry{id: id, at: name.at, length: name.length, symbol: sym, role: role, fallback: fallback})
 }
 
 func (r *resolver) canonical(text string) string {

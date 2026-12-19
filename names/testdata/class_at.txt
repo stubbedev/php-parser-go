@@ -1,11 +1,11 @@
-# A class name, the text in the class source at whose offset it is written, then the class it resolves to.
-`C` `/** after` `B\C`
-`c` `/** after` `B\C`
-`C` `/** first` `A\C`
-`F` `/** after` `D\E`
-`F\G` `/** after` `D\E\G`
-`\X` `/** after` `X`
-`namespace\Y` `/** after` `A\Y`
-`Z` `/** after` `A\Z`
-`C` `/** braced` `H\C`
-`C` `<?php` `C`
+# A class name, the text in the class source at whose offset it is written, the class it resolves to, and how many allocations resolving it may take.
+`C` `/** after` `B\C` 0
+`c` `/** after` `B\C` 0
+`C` `/** first` `A\C` 1
+`F` `/** after` `D\E` 0
+`F\G` `/** after` `D\E\G` 1
+`\X` `/** after` `X` 0
+`namespace\Y` `/** after` `A\Y` 1
+`Z` `/** after` `A\Z` 1
+`C` `/** braced` `H\C` 1
+`C` `<?php` `C` 0

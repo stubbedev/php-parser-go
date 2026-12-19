@@ -69,24 +69,47 @@ func (h *header) checksum() uint32 {
 
 func (h *header) intact() bool { return h.sum == h.checksum() }
 
-func (l layout) size() int {
-	return packed.Size[classRecord](l.classes) + packed.Size[memberRecord](l.members) + packed.Size[paramRecord](l.params) +
-		packed.Size[functionRecord](l.functions) + packed.Size[constantRecord](l.constants) + packed.Size[includeRecord](l.includes) + packed.Size[aliasRecord](l.aliases) + packed.Size[partRecord](l.parts) +
-		packed.Size[text](l.names) + int(l.text)
+func (l *layout) membersAt() int { return packed.Size[classRecord](l.classes) }
+
+func (l *layout) paramsAt() int { return l.membersAt() + packed.Size[memberRecord](l.members) }
+
+func (l *layout) functionsAt() int { return l.paramsAt() + packed.Size[paramRecord](l.params) }
+
+func (l *layout) constantsAt() int { return l.functionsAt() + packed.Size[functionRecord](l.functions) }
+
+func (l *layout) includesAt() int { return l.constantsAt() + packed.Size[constantRecord](l.constants) }
+
+func (l *layout) aliasesAt() int { return l.includesAt() + packed.Size[includeRecord](l.includes) }
+
+func (l *layout) partsAt() int { return l.aliasesAt() + packed.Size[aliasRecord](l.aliases) }
+
+func (l *layout) namesAt() int { return l.partsAt() + packed.Size[partRecord](l.parts) }
+
+func (l *layout) textAt() int { return l.namesAt() + packed.Size[text](l.names) }
+
+func (l layout) size() int { return l.textAt() + int(l.text) }
+
+func (r *records) layout(text []byte) layout {
+	return layout{
+		classes:   uint32(len(r.classes)),
+		members:   uint32(len(r.members)),
+		params:    uint32(len(r.params)),
+		functions: uint32(len(r.functions)),
+		constants: uint32(len(r.constants)),
+		includes:  uint32(len(r.includes)),
+		aliases:   uint32(len(r.aliases)),
+		parts:     uint32(len(r.parts)),
+		names:     uint32(len(r.names)),
+		text:      uint32(len(text)),
+	}
 }
 
-func (t *Table) layout() layout {
-	return layout{
-		classes:   uint32(len(t.classes)),
-		members:   uint32(len(t.members)),
-		params:    uint32(len(t.params)),
-		functions: uint32(len(t.functions)),
-		constants: uint32(len(t.constants)),
-		includes:  uint32(len(t.includes)),
-		aliases:   uint32(len(t.aliases)),
-		parts:     uint32(len(t.parts)),
-		names:     uint32(len(t.names)),
-		text:      uint32(len(t.text)),
+const numRecords = 9
+
+func (r *records) sections() [numRecords][]byte {
+	return [numRecords][]byte{
+		packed.Bytes(r.classes), packed.Bytes(r.members), packed.Bytes(r.params), packed.Bytes(r.functions),
+		packed.Bytes(r.constants), packed.Bytes(r.includes), packed.Bytes(r.aliases), packed.Bytes(r.parts), packed.Bytes(r.names),
 	}
 }
 
@@ -100,42 +123,29 @@ func (l layout) pack(records [numRecords][]byte, text []byte) []byte {
 	return body
 }
 
-func (l layout) cut(t *Table, body []byte) {
-	body = packed.Cut(&t.classes, body, l.classes)
-	body = packed.Cut(&t.members, body, l.members)
-	body = packed.Cut(&t.params, body, l.params)
-	body = packed.Cut(&t.functions, body, l.functions)
-	body = packed.Cut(&t.constants, body, l.constants)
-	body = packed.Cut(&t.includes, body, l.includes)
-	body = packed.Cut(&t.aliases, body, l.aliases)
-	body = packed.Cut(&t.parts, body, l.parts)
-	body = packed.Cut(&t.names, body, l.names)
-	t.text = packed.Text(body)
-}
-
-const numRecords = 9
-
-func (t *Table) records() [numRecords][]byte {
-	return [numRecords][]byte{
-		packed.Bytes(t.classes), packed.Bytes(t.members), packed.Bytes(t.params), packed.Bytes(t.functions),
-		packed.Bytes(t.constants), packed.Bytes(t.includes), packed.Bytes(t.aliases), packed.Bytes(t.parts), packed.Bytes(t.names),
+func (l layout) table(body []byte, version token.Version, mode lexer.Mode) *Table {
+	t := &Table{layout: l, version: version, mode: mode, text: packed.Text(body[l.textAt():])}
+	if len(body) > 0 {
+		t.block = unsafe.Pointer(unsafe.SliceData(body)) //nolint:gosec // the table keeps the block alive and reads it only as the layout cut it
 	}
+	return t
 }
 
 func (t *Table) Encode(w io.Writer, src string) error {
-	h := header{Header: tableFormat.Header(cache.Source{Text: src, Version: t.version, Mode: t.mode}), layout: t.layout()}
+	h := header{Header: tableFormat.Header(cache.Source{Text: src, Version: t.version, Mode: t.mode}), layout: t.layout}
 	records := t.records()
-	sections := append(records[:], packed.TextBytes(t.text))
+	parts := records.sections()
+	sections := append(parts[:], packed.TextBytes(t.text))
 	for _, s := range sections {
 		h.body = crc32.Update(h.body, cache.Castagnoli, s)
 	}
 	h.sum = h.checksum()
 	if _, err := w.Write(h.bytes()); err != nil {
-		return fmt.Errorf(errEncoding, len(t.classes), err)
+		return fmt.Errorf(errEncoding, t.layout.classes, err)
 	}
 	for _, s := range sections {
 		if _, err := w.Write(s); err != nil {
-			return fmt.Errorf(errEncoding, len(t.classes), err)
+			return fmt.Errorf(errEncoding, t.layout.classes, err)
 		}
 	}
 	return nil
@@ -156,7 +166,5 @@ func Decode(r io.Reader, src string, version token.Version, mode lexer.Mode) (*T
 	if crc32.Checksum(body, cache.Castagnoli) != h.body {
 		return nil, fmt.Errorf(errBodyChecksum, ErrCorrupt)
 	}
-	t := &Table{version: version, mode: mode}
-	h.cut(t, body)
-	return t, nil
+	return h.table(body, version, mode), nil
 }

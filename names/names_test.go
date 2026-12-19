@@ -20,6 +20,8 @@ import (
 const (
 	resolveCases    = "resolve.txt"
 	classAtCases    = "class_at.txt"
+	classAllocRuns  = 100
+	errClassAllocs  = "Class(%s, %d) allocates %v times, want at most %d"
 	namespaceCases  = "namespace_at.txt"
 	resolveTag      = "resolve"
 	wantTag         = "want"
@@ -115,10 +117,13 @@ func TestClassResolvesWhereItIsWritten(t *testing.T) {
 	tree, err := parser.Parse(classSource, token.Latest)
 	tree = treetest.Keep(t, tree, err)
 	table := names.Resolve(tree, classSource)
-	for _, c := range casefile.Fixed(t, classAtCases, 3) {
-		name, at, want := c[0], uint32(strings.Index(classSource, c[1])), c[2]
+	for _, c := range casefile.Fixed(t, classAtCases, 4) {
+		name, at, want, allocs := c[0], uint32(strings.Index(classSource, c[1])), c[2], casefile.Int(t, c[3])
 		if got := table.Class(name, at); got != want {
 			t.Errorf(errClassAt, name, at, got, want)
+		}
+		if got := testing.AllocsPerRun(classAllocRuns, func() { table.Class(name, at) }); got > float64(allocs) {
+			t.Errorf(errClassAllocs, name, at, got, allocs)
 		}
 	}
 }

@@ -343,9 +343,70 @@ func Walk[V View[V]](n V, enter func(Node) bool) {
 	walk(n.base().Node(), enter)
 }
 
+const walkDepth = 128
+
+type walkFrame struct {
+	at   uint32
+	item uint32
+	kind Kind
+	slot uint8
+}
+
+func frameOf(n node) walkFrame {
+	r := n.rec()
+	f := walkFrame{at: r.data, kind: r.kind}
+	runtime.KeepAlive(n.f)
+	return f
+}
+
+func (f *File) nextChild(fr *walkFrame) NodeID {
+	lay := &kindLayouts[fr.kind]
+	for int(fr.slot) < len(lay.slots) {
+		s, w := lay.slots[fr.slot], fr.at
+		if !lay.inline {
+			if s == slotSpan {
+				fr.at += 2
+				fr.slot++
+				continue
+			}
+			w = f.word(fr.at)
+		}
+		if s == slotNodes {
+			for count := f.word(w); fr.item < count; {
+				fr.item++
+				if id := f.word(w + fr.item); id != 0 {
+					return NodeID(id)
+				}
+			}
+			fr.item = 0
+		}
+		fr.slot++
+		if !lay.inline {
+			fr.at++
+		}
+		if s == slotChild && w != 0 {
+			return NodeID(w)
+		}
+	}
+	return 0
+}
+
 func walk(n Node, enter func(Node) bool) {
 	if !enter(n) {
 		return
 	}
-	Children(n, func(c Node) { walk(c, enter) })
+	f := n.f
+	var frames [walkDepth]walkFrame
+	stack := append(frames[:0], frameOf(n.node))
+	for len(stack) > 0 {
+		id := f.nextChild(&stack[len(stack)-1])
+		if id == 0 {
+			stack = stack[:len(stack)-1]
+			continue
+		}
+		c := node{f, id}
+		if enter(c.Node()) {
+			stack = append(stack, frameOf(c))
+		}
+	}
 }
