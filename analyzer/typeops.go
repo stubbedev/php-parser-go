@@ -89,33 +89,36 @@ func (a *Analyzer) without(t types.Type, k types.Kind) types.Type {
 
 func (a *Analyzer) keyValue(t types.Type) (types.Type, types.Type) {
 	ar := a.arena
-	var keys, values []types.Type
+	mark := len(a.typeBuf)
+	defer func() { a.typeBuf = a.typeBuf[:mark] }()
+	pair := func(k, v types.Type) { a.typeBuf = append(a.typeBuf, types.Type{}, k, v) }
 	for i := range t.NumAtoms() {
 		atom := t.Atom(i)
 		switch atom.Kind() {
 		case types.KindArray, types.KindIterable:
-			keys, values = append(keys, atom.Key()), append(values, atom.Value())
+			pair(atom.Key(), atom.Value())
 		case types.KindList:
-			keys, values = append(keys, ar.IntRange(types.Range{HasMin: true})), append(values, atom.Value())
+			pair(ar.IntRange(types.Range{HasMin: true}), atom.Value())
 		case types.KindShape:
 			for j := range atom.Len() {
 				item := atom.At(j)
-				keys, values = append(keys, item.Key()), append(values, item.Value())
+				pair(item.Key(), item.Value())
 			}
 			if atom.Unsealed() {
-				keys, values = append(keys, a.orArrayKey(atom.Key())), append(values, a.orMixed(atom.Value()))
+				pair(a.orArrayKey(atom.Key()), a.orMixed(atom.Value()))
 			}
 		case types.KindNamed:
-			k, v := a.traversed(atom)
-			keys, values = append(keys, k), append(values, v)
+			pair(a.traversed(atom))
 		default:
-			keys, values = append(keys, ar.Mixed(types.MixedAny)), append(values, ar.Mixed(types.MixedAny))
+			pair(ar.Mixed(types.MixedAny), ar.Mixed(types.MixedAny))
 		}
 	}
-	if len(keys) == 0 {
+	entries := len(a.typeBuf) - mark
+	if entries == 0 {
 		return ar.Never(), ar.Never()
 	}
-	return ar.Union(keys...), ar.Union(values...)
+	key := ar.Union(a.entryColumn(mark, entries, entryKey)...)
+	return key, ar.Union(a.entryColumn(mark, entries, entryValue)...)
 }
 
 func (a *Analyzer) traversed(named types.Type) (types.Type, types.Type) {
@@ -146,7 +149,7 @@ func (a *Analyzer) accepts(declared, given types.Type) acceptance {
 	if a.check.Contains(declared, given) {
 		return acceptsAll
 	}
-	declared, given = a.mixedArgsErased(declared), a.lenient(given)
+	given = a.lenient(given)
 	if a.strict&StrictNulls == 0 && given.IsUnion() {
 		given = a.without(given, types.KindNull)
 	}
@@ -187,20 +190,6 @@ func (a *Analyzer) templateBounds(t types.Type) types.Type {
 
 func isTemplate(t types.Type) bool { return t.Kind() == types.KindTemplate }
 
-func (a *Analyzer) mixedArgsErased(t types.Type) types.Type {
-	return a.arena.Map(t, func(atom types.Type) (types.Type, bool) {
-		if atom.Kind() != types.KindNamed || atom.Len() == 0 {
-			return types.Type{}, false
-		}
-		for i := range atom.Len() {
-			if arg := atom.At(i); arg.Kind() != types.KindMixed || arg.Mixed() != types.MixedAny {
-				return types.Type{}, false
-			}
-		}
-		return a.arena.Named(atom.Class(), atom.Late()), true
-	})
-}
-
 func (a *Analyzer) covered(declared, atom types.Type) bool {
 	if !declared.IsUnion() {
 		return false
@@ -217,8 +206,10 @@ func (a *Analyzer) lenient(t types.Type) types.Type {
 		case atom.Kind() == types.KindNamed && atom.Len() > 0:
 			return a.lenientArgs(atom)
 		case atom.Kind() == types.KindCallable:
-			return a.arena.Callable(types.CallableSpec{
-				Form: atom.Form(), Pure: atom.Pure(), Signature: true, Params: elems(atom), Return: a.lenient(atom.Return()),
+			return a.withElems(atom, func(params []types.Type) types.Type {
+				return a.arena.Callable(types.CallableSpec{
+					Form: atom.Form(), Pure: atom.Pure(), Signature: true, Params: params, Return: a.lenient(atom.Return()),
+				})
 			}), true
 		}
 		return types.Type{}, false
@@ -254,12 +245,13 @@ func (a *Analyzer) lenientArgs(named types.Type) (types.Type, bool) {
 	return a.arena.Named(named.Class(), named.Late(), a.typeBuf[mark:]...), true
 }
 
-func elems(t types.Type) []types.Type {
-	out := make([]types.Type, t.Len())
-	for i := range out {
-		out[i] = t.At(i)
+func (a *Analyzer) withElems(t types.Type, build func([]types.Type) types.Type) types.Type {
+	mark := len(a.typeBuf)
+	defer func() { a.typeBuf = a.typeBuf[:mark] }()
+	for i := range t.Len() {
+		a.typeBuf = append(a.typeBuf, t.At(i))
 	}
-	return out
+	return build(a.typeBuf[mark:])
 }
 
 func (a *Analyzer) looseCallables(t types.Type) types.Type {

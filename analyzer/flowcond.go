@@ -147,7 +147,7 @@ func (a *Analyzer) exact(t types.Type) types.Type {
 		if atom.Kind() != types.KindNamed || atom.Late() == types.Exact {
 			return types.Type{}, false
 		}
-		return a.arena.Named(atom.Class(), types.Exact, elems(atom)...), true
+		return a.withElems(atom, func(args []types.Type) types.Type { return a.arena.Named(atom.Class(), types.Exact, args...) }), true
 	})
 }
 

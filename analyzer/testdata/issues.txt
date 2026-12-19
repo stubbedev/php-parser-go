@@ -24,3 +24,4 @@ app.php:202:13 invalid-argument argument $pairs of App\numbers expects App\Pairs
 app.php:207:5 non-existent-method method object::undeclared() does not exist
 app.php:214:10 non-existent-property property object::$field does not exist
 app.php:223:9 invalid-return-statement App\Typed::ints returns $this(App\Typed<T>), declared App\Typed<int>
+keywordclass.php:19:29 invalid-argument argument $message of App\Sales\Messages::addMessage expects string, \string given

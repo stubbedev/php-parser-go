@@ -1,6 +1,7 @@
 package analyzer
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/stubbedev/php-parser-go/ast"
@@ -46,7 +47,7 @@ type callee struct {
 	params   []parameter
 	returns  types.Type
 	receiver types.Type
-	class    types.Mapping
+	class    codex.Class
 	extra    bool
 }
 
@@ -148,7 +149,7 @@ func (a *Analyzer) boundThis(d declared, i int, name string, prior []argument) t
 		return types.Type{}
 	}
 	if d.kind != FunctionCall && !d.receiver.IsNil() {
-		c.class = d.class.Binding(a.arena, d.receiver)
+		c.class = d.class
 	}
 	var binds []bound
 	for j, arg := range prior {
@@ -289,10 +290,8 @@ func (a *Analyzer) conditionals(t types.Type, c callee, matched []pairing, binds
 		case types.KindTemplate:
 			if raw := rawBound(binds, subject); !raw.IsNil() {
 				subject = raw
-			} else if c.class != nil {
-				if v, ok := c.class(subject); ok {
-					subject = v
-				}
+			} else if v, ok := a.classArg(c, subject); ok {
+				subject = v
 			}
 		}
 		then, otherwise := a.conditionals(atom.Then(), c, matched, binds), a.conditionals(atom.Else(), c, matched, binds)
@@ -519,10 +518,8 @@ func (a *Analyzer) bind(t types.Type, binds []bound, c callee) types.Type {
 					return b.value, true
 				}
 			}
-			if c.class != nil {
-				if v, ok := c.class(atom); ok {
-					return v, true
-				}
+			if v, ok := a.classArg(c, atom); ok {
+				return v, true
 			}
 			if bound := atom.Bound(); !bound.IsNil() {
 				return bound, true
@@ -535,6 +532,13 @@ func (a *Analyzer) bind(t types.Type, binds []bound, c callee) types.Type {
 		}
 		return types.Type{}, false
 	})
+}
+
+func (a *Analyzer) classArg(c callee, atom types.Type) (types.Type, bool) {
+	if c.class == (codex.Class{}) {
+		return types.Type{}, false
+	}
+	return c.class.Bind(a.arena, c.receiver, atom)
 }
 
 func (a *Analyzer) lateBound(atom types.Type, binds []bound, c callee) types.Type {
@@ -561,36 +565,26 @@ type signatureKey struct {
 }
 
 func (a *Analyzer) lookupParams(k codex.Class, look codex.Lookup) []parameter {
-	key := signatureKey{k.Name(), look.Name()}
-	if params, ok := a.signatures[key]; ok {
-		return params
-	}
-	m := look.Member()
-	params := make([]parameter, m.NumParams())
-	for i := range params {
-		p := m.Param(i)
-		params[i] = parameter{
-			name: p.Name(), typ: a.decided(a.arena.Import(p.Native()), look.ParamType(a.arena, i), p.Default()), out: p.Out(), def: p.Default(),
-			flags: p.Flags(),
-		}
-	}
-	a.signatures[key] = params
-	return params
+	return a.cachedParams(signatureKey{k.Name(), look.Name()}, look.Member(), func(i int) types.Type { return look.ParamType(a.arena, i) })
 }
 
 func (a *Analyzer) memberParams(m codex.Member) []parameter {
-	key := signatureKey{name: m.Name()}
+	return a.cachedParams(signatureKey{name: m.Name()}, m, func(i int) types.Type { return a.arena.Import(m.Param(i).Type()) })
+}
+
+func (a *Analyzer) cachedParams(key signatureKey, m codex.Member, typeOf func(int) types.Type) []parameter {
 	if params, ok := a.signatures[key]; ok {
 		return params
 	}
-	params := make([]parameter, m.NumParams())
-	for i := range params {
+	mark := len(a.signed)
+	for i := range m.NumParams() {
 		p := m.Param(i)
-		params[i] = parameter{
-			name: p.Name(), typ: a.decided(a.arena.Import(p.Native()), a.arena.Import(p.Type()), p.Default()), out: p.Out(), def: p.Default(),
+		a.signed = append(a.signed, parameter{
+			name: p.Name(), typ: a.decided(a.arena.Import(p.Native()), typeOf(i), p.Default()), out: p.Out(), def: p.Default(),
 			flags: p.Flags(),
-		}
+		})
 	}
+	params := slices.Clip(a.signed[mark:])
 	a.signatures[key] = params
 	return params
 }
@@ -989,7 +983,7 @@ func (a *Analyzer) callLookup(kind CallKind, k codex.Class, look codex.Lookup, r
 	params := a.lookupParams(k, look)
 	c := callee{
 		subject: subject{class: k.Name(), name: look.Name()}, params: params, returns: look.Type(a.arena),
-		receiver: receiver, class: k.Binding(a.arena, receiver), extra: look.Member().Body()&codex.ReadsArguments != 0,
+		receiver: receiver, class: k, extra: look.Member().Body()&codex.ReadsArguments != 0,
 	}
 	t, _ := a.invoke(c, args, at)
 	if a.hooks.returns.methods == nil {
@@ -1103,11 +1097,7 @@ func (a *Analyzer) property(k codex.Class, receiver types.Type, name string, at 
 
 func (a *Analyzer) propertyType(k codex.Class, look codex.Lookup, receiver types.Type) types.Type {
 	t := look.Type(a.arena)
-	c := callee{receiver: receiver}
-	if types.HasTemplate(t) {
-		c.class = k.Binding(a.arena, receiver)
-	}
-	return a.bind(t, nil, c)
+	return a.bind(t, nil, callee{receiver: receiver, class: k})
 }
 
 func (a *Analyzer) writeProperty(k codex.Class, receiver types.Type, x access) (types.Type, bool) {

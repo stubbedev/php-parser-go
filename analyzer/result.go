@@ -39,13 +39,31 @@ func (in *inspection) expr(e ast.Expr, t types.Type) {
 }
 
 func (in *inspection) stmt(st ast.Stmt, s *scope) {
-	first := uint32(len(in.vars))
-	for _, v := range s.vars {
-		if !v.path {
-			in.vars = append(in.vars, Variable{Name: v.name, Type: in.arena.Import(v.typ), Possibly: v.maybe})
-		}
+	end := uint32(len(in.vars))
+	first, shared := end, uint32(0)
+	if n := len(in.scopes); n > 0 && in.scopes[n-1].last == end {
+		first = in.scopes[n-1].first
 	}
-	in.scopes = append(in.scopes, statementScope{stmt: st.ID(), first: first, last: uint32(len(in.vars))})
+	for _, v := range s.vars {
+		if v.path {
+			continue
+		}
+		item := Variable{Name: v.name, Type: in.arena.Import(v.typ), Possibly: v.maybe}
+		if first+shared < end {
+			if in.vars[first+shared] == item {
+				shared++
+				continue
+			}
+			in.vars = append(in.vars, in.vars[first:first+shared]...)
+			first, end = end, end+shared
+		}
+		in.vars = append(in.vars, item)
+	}
+	last := uint32(len(in.vars))
+	if first+shared < end {
+		last = first + shared
+	}
+	in.scopes = append(in.scopes, statementScope{stmt: st.ID(), first: first, last: last})
 }
 
 func (in *inspection) finish() {

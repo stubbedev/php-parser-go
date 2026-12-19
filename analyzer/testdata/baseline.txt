@@ -24,3 +24,4 @@
 1 null-method-call "app.php" "method name() called on null"
 1 possibly-null-method-call "app.php" "method name() called on App\\Owner|null, which might be null"
 1 invalid-method-call "app.php" "method name() called on int"
+1 invalid-argument "keywordclass.php" "argument $message of App\\Sales\\Messages::addMessage expects string, \\string given"

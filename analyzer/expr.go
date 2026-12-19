@@ -317,9 +317,9 @@ func (a *Analyzer) destructure(target ast.Expr, value types.Type, s *scope) {
 
 func (a *Analyzer) array(arr ast.Array, s *scope) types.Type {
 	ar := a.arena
-	items := make([]types.Type, 0, arr.Items().Len())
-	var keys, values []types.Type
-	next, shaped, implicit := int64(0), true, true
+	mark := len(a.typeBuf)
+	defer func() { a.typeBuf = a.typeBuf[:mark] }()
+	next, shaped, implicit, items := int64(0), true, true, 0
 	for _, item := range arr.Items().All() {
 		if item.IsNil() {
 			continue
@@ -328,7 +328,7 @@ func (a *Analyzer) array(arr ast.Array, s *scope) types.Type {
 		if item.Unpack() {
 			shaped, implicit = false, implicit && a.allOf(value, func(t types.Type) bool { return t.IsList() })
 			k, v := a.keyValue(value)
-			keys, values = append(keys, k), append(values, v)
+			a.typeBuf = append(a.typeBuf, types.Type{}, k, v)
 			continue
 		}
 		key := ar.IntLit(next)
@@ -340,20 +340,38 @@ func (a *Analyzer) array(arr ast.Array, s *scope) types.Type {
 		} else if key.Kind() != types.KindStringLit {
 			shaped = false
 		}
-		keys, values = append(keys, a.orMixed(key)), append(values, value)
-		items = append(items, ar.ShapeItem(key, value, false))
+		a.typeBuf = append(a.typeBuf, ar.ShapeItem(key, value, false), a.orMixed(key), value)
+		items++
 	}
+	entries := len(a.typeBuf) - mark
 	if shaped {
-		return ar.Shape(types.ShapeSpec{Items: items, List: isList(items) && len(items) > 0})
+		shape := a.entryColumn(mark, entries, entryItem)
+		return ar.Shape(types.ShapeSpec{Items: shape, List: isList(shape) && len(shape) > 0})
 	}
 	size := types.MaybeEmpty
-	if len(items) > 0 {
+	if items > 0 {
 		size = types.NonEmptySize
 	}
 	if implicit {
-		return ar.List(a.orMixed(ar.Union(values...)), size)
+		return ar.List(a.orMixed(ar.Union(a.entryColumn(mark, entries, entryValue)...)), size)
 	}
-	return ar.Array(a.orMixed(ar.Union(keys...)), a.orMixed(ar.Union(values...)), size)
+	key := a.orMixed(ar.Union(a.entryColumn(mark, entries, entryKey)...))
+	return ar.Array(key, a.orMixed(ar.Union(a.entryColumn(mark, entries, entryValue)...)), size)
+}
+
+const (
+	entryItem = iota
+	entryKey
+	entryValue
+	arrayEntry
+)
+
+func (a *Analyzer) entryColumn(mark, n, column int) []types.Type {
+	end := len(a.typeBuf)
+	for at := mark + column; at < mark+n; at += arrayEntry {
+		a.typeBuf = append(a.typeBuf, a.typeBuf[at])
+	}
+	return a.typeBuf[end:]
 }
 
 func isList(items []types.Type) bool {
@@ -529,31 +547,32 @@ func (a *Analyzer) dimFetch(d ast.ArrayDimFetch, s *scope) types.Type {
 	if array.IsNil() {
 		return types.Type{}
 	}
-	var parts []types.Type
+	mark := len(a.typeBuf)
+	defer func() { a.typeBuf = a.typeBuf[:mark] }()
 	for i := range array.NumAtoms() {
 		atom := array.Atom(i)
 		switch atom.Kind() {
 		case types.KindShape:
 			cast := a.arena.CastKey(key)
 			if found, ok := shapeItem(atom, cast); ok {
-				parts = append(parts, found)
+				a.typeBuf = append(a.typeBuf, found)
 				continue
 			}
 			if literalKey(cast) && !atom.Unsealed() {
 				continue
 			}
 			_, v := a.keyValue(atom)
-			parts = append(parts, v)
+			a.typeBuf = append(a.typeBuf, v)
 		case types.KindArray, types.KindList, types.KindIterable:
 			_, v := a.keyValue(atom)
-			parts = append(parts, v)
+			a.typeBuf = append(a.typeBuf, v)
 		case types.KindString, types.KindStringLit:
-			parts = append(parts, a.arena.String(0))
+			a.typeBuf = append(a.typeBuf, a.arena.String(0))
 		default:
 			return types.Type{}
 		}
 	}
-	return a.arena.Union(parts...)
+	return a.arena.Union(a.typeBuf[mark:]...)
 }
 
 func shapeItem(shape, key types.Type) (types.Type, bool) {
@@ -602,6 +621,8 @@ func (a *Analyzer) closure(c ast.Closure, s *scope) types.Type {
 			s.set(variableName(use.Var(), a.src.Text), types.Type{})
 		}
 	}
+	mark := len(a.typeBuf)
+	defer func() { a.typeBuf = a.typeBuf[:mark] }()
 	params := a.signature(c.Params(), inner)
 	returns := a.native(c.ReturnType())
 	f := a.fn
@@ -618,6 +639,8 @@ func (a *Analyzer) arrow(f ast.ArrowFunction, s *scope) types.Type {
 	if bound && !f.Static() {
 		inner.set(thisVariable, this)
 	}
+	mark := len(a.typeBuf)
+	defer func() { a.typeBuf = a.typeBuf[:mark] }()
 	params := a.signature(f.Params(), inner)
 	returns := a.native(f.ReturnType())
 	if returns.IsNil() {
@@ -630,16 +653,16 @@ func (a *Analyzer) arrow(f ast.ArrowFunction, s *scope) types.Type {
 }
 
 func (a *Analyzer) signature(ps ast.Nodes[ast.Param], s *scope) []types.Type {
-	out := make([]types.Type, 0, ps.Len())
+	mark := len(a.typeBuf)
 	for _, p := range ps.All() {
 		t := a.native(p.Type())
 		name := variableName(p.Var(), a.src.Text)
 		s.set(name, a.paramType(t, variadic(p)))
-		out = append(out, a.arena.Param(types.ParamSpec{
+		a.typeBuf = append(a.typeBuf, a.arena.Param(types.ParamSpec{
 			Type: a.orMixed(t), Name: name, ByRef: p.ByRef(), Variadic: p.Variadic(), Optional: !p.Default().IsNil() || p.Variadic(),
 		}))
 	}
-	return out
+	return a.typeBuf[mark:len(a.typeBuf):len(a.typeBuf)]
 }
 
 func (a *Analyzer) native(t ast.Type) types.Type {

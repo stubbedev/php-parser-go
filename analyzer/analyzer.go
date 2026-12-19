@@ -64,6 +64,7 @@ type Analyzer struct {
 	expanded   map[types.Type]types.Type
 	asserting  map[ast.NodeID]asserting
 	signatures map[signatureKey][]parameter
+	signed     []parameter
 }
 
 type function struct {
@@ -121,6 +122,7 @@ func (a *Analyzer) run(in Input) {
 	clear(a.expanded)
 	clear(a.asserting)
 	clear(a.signatures)
+	a.signed = a.signed[:0]
 	a.pragmas.parse(in.Tree, in.Src)
 	a.strictTypes = a.declaresStrictTypes(in.Tree, in.Src)
 	for i := range in.Scan.Issues() {
