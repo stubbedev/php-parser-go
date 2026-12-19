@@ -1,0 +1,13 @@
+ProphecyTest.php:18 $clock = $this->prophesize(Clock::class) => Prophecy\Prophecy\ObjectProphecy<App\Clock>
+ProphecyTest.php:19 $method = $clock->now() => Prophecy\Prophecy\MethodProphecy
+ProphecyTest.php:20 $stubbed = $clock->now()->willReturn(5)->shouldBeCalled() => Prophecy\Prophecy\MethodProphecy
+ProphecyTest.php:21 $revealed = $clock->reveal() => App\Clock
+ProphecyTest.php:22 $due = (new Scheduler($clock->reveal()))->due(3) => bool
+ProphecyTest.php:23 $time = $revealed->now() => int
+ProphecyTest.php:24 $both = $clock->willImplement(Timer::class) => Prophecy\Prophecy\ObjectProphecy<App\Clock&App\Timer>
+ProphecyTest.php:25 $elapsed = $both->reveal()->elapsed() => int
+ProphecyTest.php:26 $extended = $this->prophesize(Clock::class)->willExtend(Scheduler::class)->reveal() => App\Clock&App\Scheduler
+ProphecyTest.php:27 $anything = $this->prophesize() => Prophecy\Prophecy\ObjectProphecy
+ProphecyTest.php:28 $prophet = (new Prophet())->prophesize(Timer::class) => Prophecy\Prophecy\ObjectProphecy<App\Timer>
+ProphecyTest.php:29 $timer = $prophet->reveal() => App\Timer
+ProphecyTest.php:30 $argument = $prophet->elapsed(Argument::any())->shouldHaveBeenCalled() => Prophecy\Prophecy\MethodProphecy

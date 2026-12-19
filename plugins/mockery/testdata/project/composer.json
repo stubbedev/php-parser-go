@@ -1,0 +1,1 @@
+{"autoload": {"psr-4": {"App\\": "src/", "Mockery\\": "vendor/mockery/mockery/library/Mockery/", "Illuminate\\": "vendor/laravel/framework/src/Illuminate/"}, "classmap": ["vendor/mockery/mockery/library/Mockery.php"], "files": ["vendor/mockery/mockery/library/helpers.php"]}, "autoload-dev": {"psr-4": {"Tests\\": "tests/"}}}

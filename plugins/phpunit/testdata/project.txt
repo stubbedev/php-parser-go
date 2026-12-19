@@ -1,0 +1,54 @@
+AssertsTest.php:17 $instance = $value => App\Invoice
+AssertsTest.php:19 $present = $invoice => App\Invoice
+AssertsTest.php:21 $notInstance = $key => int|string
+AssertsTest.php:27 $string = $a => string
+AssertsTest.php:29 $int = $b => int
+AssertsTest.php:31 $float = $c => float
+AssertsTest.php:33 $bool = $d => bool
+AssertsTest.php:35 $array = $e => array
+AssertsTest.php:37 $numeric = $f => numeric
+AssertsTest.php:39 $scalar = $g => scalar
+AssertsTest.php:41 $object = $h => object
+AssertsTest.php:47 $callable = $a => callable
+AssertsTest.php:49 $iterable = $b => iterable
+AssertsTest.php:51 $list = $c => list
+AssertsTest.php:53 $resource = $d => resource
+AssertsTest.php:55 $notString = $e => int
+AssertsTest.php:57 $notInt = $f => string|null
+AssertsTest.php:63 $true = $a => true
+AssertsTest.php:65 $false = $b => false
+AssertsTest.php:67 $notTrue = $c => false|null
+AssertsTest.php:69 $notFalse = $d => true|null
+AssertsTest.php:71 $null = $e => null
+AssertsTest.php:73 $same = $f => 5
+AssertsTest.php:75 $notSame = $g => int|string
+AssertsTest.php:81 $empty = $a => ''|'0'|null
+AssertsTest.php:83 $notEmpty = $b => non-falsy-string
+AssertsTest.php:85 $nonEmptyArray = $c => non-empty-array
+AssertsTest.php:91 $internal = $a => string
+AssertsTest.php:93 $notInternal = $b => string
+AssertsTest.php:95 $instances = $c => iterable<mixed, App\Invoice>
+AssertsTest.php:97 $equals = $d => mixed
+AssertsTest.php:103 $fnInstance = $a => App\Invoice
+AssertsTest.php:105 $fnString = $b => string
+AssertsTest.php:107 $fnPresent = $c => App\Invoice
+MocksTest.php:16 $invoices = $this->createMock(Invoices::class) => PHPUnit\Framework\MockObject\MockObject&App\Invoices
+MocksTest.php:17 $clock = $this->createStub(Clock::class) => PHPUnit\Framework\MockObject\Stub&App\Clock
+MocksTest.php:18 $configured = $this->createConfiguredMock(Clock::class, ['now' => 1]) => PHPUnit\Framework\MockObject\MockObject&App\Clock
+MocksTest.php:19 $partial = $this->createPartialMock(Invoice::class, ['total']) => PHPUnit\Framework\MockObject\MockObject&App\Invoice
+MocksTest.php:20 $both = $this->createMockForIntersectionOfInterfaces([Invoices::class, Clock::class]) => PHPUnit\Framework\MockObject\MockObject&App\Invoices&App\Clock
+MocksTest.php:21 $abstract = $this->getMockForAbstractClass(Gateway::class) => PHPUnit\Framework\MockObject\MockObject&App\Gateway
+MocksTest.php:22 $built = $this->getMockBuilder(Invoices::class)->disableOriginalConstructor()->onlyMethods(['find'])->setConstructorArgs([])->getMock() => PHPUnit\Framework\MockObject\MockObject&App\Invoices
+MocksTest.php:23 $builder = $this->getMockBuilder(Gateway::class) => PHPUnit\Framework\MockObject\MockBuilder<App\Gateway>
+MocksTest.php:24 $chained = $builder->disableOriginalConstructor() => PHPUnit\Framework\MockObject\MockBuilder<App\Gateway>
+MocksTest.php:25 $gateway = $chained->getMockForAbstractClass() => PHPUnit\Framework\MockObject\MockObject&App\Gateway
+MocksTest.php:26 $stubbed = $invoices->method('find')->with(1)->willReturn(new Invoice(5)) => PHPUnit\Framework\MockObject\Builder\InvocationMocker
+MocksTest.php:27 $expected = $invoices->expects($this->once()) => PHPUnit\Framework\MockObject\Builder\InvocationMocker
+MocksTest.php:28 $billing = new Billing($invoices, $clock) => App\Billing
+MocksTest.php:29 $total = $partial->total() => int
+MocksTest.php:30 $now = $configured->now() => int
+MocksTest.php:31 $charged = $abstract->charge(new Invoice(1)) && $gateway->charge(new Invoice(2)) => bool
+MocksTest.php:32 $found = $built->find(1) => App\Invoice|null
+MocksTest.php:33 $either = $both->now() => int
+MocksTest.php:34 $static = self::createStub(Invoices::class) => PHPUnit\Framework\MockObject\Stub&App\Invoices
+MocksTest.php:35 $unknown = $this->createMock($this->name()) => PHPUnit\Framework\MockObject\MockObject

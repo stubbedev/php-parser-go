@@ -37,6 +37,10 @@ go get github.com/stubbedev/php-parser-go
 | `codex` | `codex.Scan` reads a file's classes, functions and constants with their types; `codex.Codebase` follows inheritance, templates and members across a project |
 | `analyzer` | `analyzer.New(codebase, config).File` checks function bodies for type errors as PHPStan and Psalm do, at their levels |
 | `plugins/magento` | Magento 2's generated factories, proxies and extension attributes, ObjectManager and DataObject magic, as bitexpert/phpstan-magento does |
+| `plugins/phpunit` | PHPUnit's mocks, stubs and assertions, as phpstan-phpunit does |
+| `plugins/mockery` | Mockery's mocks and expectations, as phpstan-mockery does |
+| `plugins/prophecy` | Prophecy's object prophecies, as phpstan-prophecy does |
+| `plugins/assert` | Narrowing after webmozart/assert and beberlei/assert checks |
 | `hostfs` | Reads absolute host paths, Windows drives and shares included, through an `fs.FS`, and compares them as the host does |
 
 Positions are byte offsets into the source (`ast.Span{Start, End}`), so
@@ -513,6 +517,23 @@ lacks, under `generated/code`, to index like any other file.
 `magento.Extensions(codebase, app)` types `ObjectManager::get` and
 `create` by their class argument and its preference, and the magic
 `getX`, `setX`, `unsX` and `hasX` methods of `DataObject` subclasses.
+
+`phpunit.Extensions(codebase)`, `mockery.Extensions(codebase)`,
+`prophecy.Extensions(codebase)` and `assert.Extensions(codebase)` give the
+analyzer what these libraries do at run time, whether or not the
+installed version annotates its methods. Build one set per `Analyzer`.
+`createMock(X::class)` and its relatives are `MockObject&X`, `createStub`
+is `Stub&X`, and `getMockBuilder(X::class)` keeps `X` through its chained
+calls to `getMock()`. PHPUnit's `assert*` methods and functions narrow
+the checked value. `Mockery::mock()`, `spy()`, `namedMock()` and
+Laravel's `$this->mock()` are `MockInterface&X` from `X::class`, `'A, B'`,
+`'X[method]'`, `alias:` and `overload:` arguments, and `shouldReceive()`,
+`allows()` and `expects()` lead to an `Expectation`.
+`prophesize(X::class)` is `ObjectProphecy<X>`, `reveal()` is `X`, and the
+prophesied class's methods are `MethodProphecy`. webmozart/assert's
+`Assert::*` and beberlei/assert's `Assertion::*` checks, with their
+`nullOr*`, `all*` and `allNullOr*` forms, narrow the asserted value.
+Data providers, `@covers` and `Assert::that()` chains are not checked.
 
 ## Doc comments
 

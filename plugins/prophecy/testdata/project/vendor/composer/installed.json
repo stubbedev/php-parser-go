@@ -1,0 +1,1 @@
+{"packages": [{"name": "phpspec/prophecy", "install-path": "../phpspec/prophecy"}, {"name": "phpspec/prophecy-phpunit", "install-path": "../phpspec/prophecy-phpunit"}]}

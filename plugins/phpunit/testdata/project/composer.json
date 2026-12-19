@@ -1,0 +1,1 @@
+{"autoload": {"psr-4": {"App\\": "src/", "PHPUnit\\": "vendor/phpunit/phpunit/src/"}, "files": ["vendor/phpunit/phpunit/src/Framework/Assert/Functions.php"]}, "autoload-dev": {"psr-4": {"Tests\\": "tests/"}}}

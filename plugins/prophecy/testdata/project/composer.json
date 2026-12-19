@@ -1,0 +1,1 @@
+{"autoload": {"psr-4": {"App\\": "src/", "Prophecy\\": "vendor/phpspec/prophecy/src/Prophecy/", "Prophecy\\PhpUnit\\": "vendor/phpspec/prophecy-phpunit/src/"}}, "autoload-dev": {"psr-4": {"Tests\\": "tests/"}}}

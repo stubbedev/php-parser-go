@@ -1,0 +1,1 @@
+{"autoload": {"psr-4": {"App\\": "src/", "Webmozart\\Assert\\": "vendor/webmozart/assert/src/", "Assert\\": "vendor/beberlei/assert/lib/Assert/"}}}

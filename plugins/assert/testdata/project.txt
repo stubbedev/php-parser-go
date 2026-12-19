@@ -1,0 +1,61 @@
+BeberleiChecks.php:12 $string = $a => string
+BeberleiChecks.php:14 $int = $b => int
+BeberleiChecks.php:16 $object = $c => object
+BeberleiChecks.php:18 $objectOrClass = $d => class-string|object
+BeberleiChecks.php:20 $traversable = $e => Traversable
+BeberleiChecks.php:22 $json = $f => string
+BeberleiChecks.php:24 $notBlank = $g => non-empty-mixed
+BeberleiChecks.php:26 $notNull = $h => string
+BeberleiChecks.php:28 $noContent = $i => empty
+BeberleiChecks.php:34 $instance = $a => App\Widget
+BeberleiChecks.php:36 $notInstance = $b => int|App\Thing
+BeberleiChecks.php:38 $subclass = $c => class-string<App\Thing>|App\Thing
+BeberleiChecks.php:40 $choice = $d => 1|2
+BeberleiChecks.php:46 $nullOrString = $a => string|null
+BeberleiChecks.php:48 $allInt = $b => iterable<mixed, int>
+BeberleiChecks.php:50 $nullOrInstance = $c => App\Widget|null
+BeberleiChecks.php:52 $allNotNull = $d => mixed
+WebmozartChecks.php:12 $string = $a => string
+WebmozartChecks.php:14 $nonEmptyString = $b => non-empty-string
+WebmozartChecks.php:16 $int = $c => int
+WebmozartChecks.php:18 $positive = $d => int<1, max>
+WebmozartChecks.php:20 $natural = $e => int<0, max>
+WebmozartChecks.php:22 $float = $f => float
+WebmozartChecks.php:24 $numeric = $g => numeric
+WebmozartChecks.php:26 $bool = $h => bool
+WebmozartChecks.php:28 $scalar = $i => scalar
+WebmozartChecks.php:34 $object = $a => object
+WebmozartChecks.php:36 $callable = $b => callable
+WebmozartChecks.php:38 $array = $c => array
+WebmozartChecks.php:40 $iterable = $d => iterable
+WebmozartChecks.php:42 $list = $e => list
+WebmozartChecks.php:44 $nonEmptyList = $f => non-empty-list
+WebmozartChecks.php:46 $map = $g => array<string, mixed>
+WebmozartChecks.php:48 $countable = $h => Countable|array
+WebmozartChecks.php:50 $accessible = $i => ArrayAccess|array
+WebmozartChecks.php:56 $true = $a => true
+WebmozartChecks.php:58 $false = $b => false
+WebmozartChecks.php:60 $null = $c => null
+WebmozartChecks.php:62 $notFalse = $d => string
+WebmozartChecks.php:64 $notNull = $e => App\Widget
+WebmozartChecks.php:66 $notEmpty = $f => non-falsy-string
+WebmozartChecks.php:68 $key = $g => array-key
+WebmozartChecks.php:70 $class = $h => class-string
+WebmozartChecks.php:72 $interface = $i => interface-string
+WebmozartChecks.php:78 $instance = $a => App\Widget
+WebmozartChecks.php:80 $notInstance = $b => int|App\Thing
+WebmozartChecks.php:82 $anyInstance = $c => App\Widget|Countable
+WebmozartChecks.php:84 $aOf = $d => class-string<App\Widget>|App\Widget
+WebmozartChecks.php:86 $implements = $e => class-string<App\Thing>|App\Thing
+WebmozartChecks.php:92 $same = $a => 'x'
+WebmozartChecks.php:94 $notSame = $b => int|string
+WebmozartChecks.php:96 $oneOf = $c => 3|'a'|'b'
+WebmozartChecks.php:98 $minLength = $d => non-empty-string
+WebmozartChecks.php:100 $lengthBetween = $e => string
+WebmozartChecks.php:102 $minCount = $f => non-empty-array
+WebmozartChecks.php:108 $nullOrString = $a => string|null
+WebmozartChecks.php:110 $allInt = $b => iterable<mixed, int>
+WebmozartChecks.php:112 $allNullOrInstance = $c => iterable<mixed, App\Widget|null>
+WebmozartChecks.php:114 $allStringArray = $d => array<string>
+WebmozartChecks.php:116 $unchanged = $e => mixed
+WebmozartChecks.php:118 $email = $e => mixed
