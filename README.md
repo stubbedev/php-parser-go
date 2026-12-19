@@ -135,6 +135,16 @@ values. A table needs no tree: `Table.Encode` and `symbols.Decode` store it
 in the same kind of checked binary form as a tree, so an index of a whole
 project loads without parsing it.
 
+A table is walked by index without allocating: `NumClasses`/`ClassAt`,
+`NumFunctions`/`FunctionAt`, `NumConstants`/`ConstantAt`,
+`NumIncludes`/`IncludeAt` and `NumAliases`/`AliasAt` on the table,
+`NumMembers`/`MemberAt`, `NumExtends`/`ExtendsAt`,
+`NumImplements`/`ImplementsAt` and `NumTraits`/`TraitAt` on a class, and
+`NumParams`/`ParamAt` on a method or function. Indexes count from 0
+within their owner, and one past the end panics. A `define()` that only
+runs while the constant is undefined, inside `if (!defined('X'))` or
+after `defined('X') ||`, has the `Guarded` flag.
+
 ## Projects
 
 PHP finds a class by loading a file that declares it, so a project's
@@ -143,8 +153,11 @@ names are tied together by its declarations, not by its framework.
 qualified name to the files that declare it. `Class`, `Function` and
 `Constant` pick the declaration PHP would load: PHP's own (see
 `builtins`), else the file Composer's autoloader reaches for a class,
-else the earliest file in Composer's `files` list, else the only
-declaring file. A name made by `class_alias()` leads to the original
+else the earliest file in Composer's `files` list, else the declaration
+that runs first from the scripts `SetLoadOrder` names (`index.php` for
+WordPress), following their includes where they occur, else the only
+declaration that runs unconditionally: a `define()` guarded by
+`!defined()` only provides a default. A name made by `class_alias()` leads to the original
 class. `ConstantValue` gives the string a constant holds once the files
 it depends on are known. `Includes` and `IncludedBy` follow `require` and
 `include` between files the way PHP resolves them: constants from other
@@ -154,6 +167,13 @@ project root, where CLI scripts such as `bin/console` are run, and other
 relative paths try Composer's include paths, the working directory and
 then the including file's dir. `Set` and `Remove` keep the index current
 as files change.
+
+`composer.Autoload` takes rules at run time the way a framework calls
+Composer's `ClassLoader`: `AddPSR4(prefix, dirs...)` and
+`AddClassMap(class, file)`, for example Drupal's `Drupal\{module}\` to
+`modules/{module}/src`. `Candidates`, `ClassesAt` and the index see the
+added rules; like `SetLoadOrder`, they change the index the way `Set`
+does.
 
 Paths are absolute native paths (`/srv/app` or `C:\app`), and files are
 read through an `fs.FS` that names them as `hostfs.Name` does;
@@ -458,8 +478,24 @@ arguments or the receiver of such calls in a condition; a
 `ClosureThisExtension` gives the `$this` of a closure passed to such a call; a
 `MethodsExtension` and a `PropertiesExtension` supply the methods and
 properties a class has at run time, given the class, the receiver's type
-and the name in a `MemberAccess`. Without extensions the analysis pays
-nothing for them.
+and the name in a `MemberAccess`; a `PropertyTypeExtension` refines the
+type of declared properties for a receiver; a `GlobalsExtension` types
+`global $x`; a `ContractExtension` marks functions that implement an
+outside contract, so their unused parameters are not reported; a
+`SelfOutExtension` gives a receiver's type after a call, alongside
+`@phpstan-self-out`. A `Call` carries argument names and the enclosing
+class and function. Plugins register their own issue codes with
+`analyzer.RegisterCode` at package initialization; a hook reports one
+through `Call.Report`, and it follows levels, severities, suppression
+comments and baselines like a built-in code. Without extensions the
+analysis pays nothing for them.
+
+A method a class lacks resolves through extensions, then `@mixin`, then
+`__call` or `__callStatic` with their declared return type. Members
+found on one part of an intersection bind `static` to the whole
+intersection, and `$obj[...]` on `ArrayAccess` goes through `offsetGet`
+and `offsetSet`. `Codebase.SupplyClasses` supplies the source of classes
+the index does not know, such as generated ones, on demand.
 
 ```go
 a := analyzer.New(cb, analyzer.Configure(analyzer.DefaultLevel))
