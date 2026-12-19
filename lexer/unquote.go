@@ -3,6 +3,8 @@ package lexer
 import (
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf16"
 
 	"github.com/stubbedev/php-parser-go/token"
 )
@@ -17,6 +19,11 @@ const (
 	escapeHex            = 'x'
 	escapeUnicode        = 'u'
 	maxOctalEscapeDigits = 3
+	octalDigitBits       = 3
+	utf8ThreeByteLead    = 0xE0
+	utf8Continuation     = 0x80
+	utf8ContinuationMask = 0x3F
+	utf8ContinuationBits = 6
 )
 
 var doubleQuotedEscapes = map[byte]byte{
@@ -56,7 +63,11 @@ func Unquote(lit string) (string, bool) {
 			i++
 			continue
 		}
-		if n, width := escapedNumber(body[i+1:]); width > 0 {
+		n, width, valid := escapedNumber(body[i+1:])
+		if !valid {
+			return "", false
+		}
+		if width > 0 {
 			out.WriteString(n)
 			i += width
 			continue
@@ -81,32 +92,44 @@ func singleQuotedValue(body string) string {
 	return out.String()
 }
 
-func escapedNumber(s string) (string, int) {
+func escapedNumber(s string) (string, int, bool) {
 	switch {
 	case isOctalDigit(s[0]):
-		end := 1
+		var v byte
+		end := 0
 		for end < len(s) && end < maxOctalEscapeDigits && isOctalDigit(s[end]) {
+			v = v<<octalDigitBits | (s[end] - token.CharDigitZero)
 			end++
 		}
-		v, _ := strconv.ParseUint(s[:end], baseOctal, 16)
-		return string([]byte{byte(v)}), end
+		return string([]byte{v}), end, true
 	case s[0] == escapeHex && len(s) > 1 && isHexDigit(s[1]):
 		end := 2
 		if end < len(s) && isHexDigit(s[end]) {
 			end++
 		}
 		v, _ := strconv.ParseUint(s[1:end], baseHex, 8)
-		return string([]byte{byte(v)}), end
-	case s[0] == escapeUnicode && len(s) > 2 && s[1] == token.CharLeftBrace:
-		close := strings.IndexByte(s, token.CharRightBrace)
-		if close < 0 {
-			return "", 0
-		}
-		v, err := strconv.ParseUint(s[2:close], baseHex, 32)
-		if err != nil {
-			return "", 0
-		}
-		return string(rune(v)), close + 1
+		return string([]byte{byte(v)}), end, true
+	case s[0] == escapeUnicode && len(s) > 1 && s[1] == token.CharLeftBrace:
+		return codepoint(s)
 	}
-	return "", 0
+	return "", 0, true
+}
+
+func codepoint(s string) (string, int, bool) {
+	closing := strings.IndexByte(s, token.CharRightBrace)
+	if closing < 0 {
+		return "", 0, false
+	}
+	v, err := strconv.ParseUint(s[2:closing], baseHex, 32)
+	if err != nil || v > unicode.MaxRune {
+		return "", 0, false
+	}
+	if utf16.IsSurrogate(rune(v)) {
+		return string([]byte{
+			utf8ThreeByteLead | byte(v>>(2*utf8ContinuationBits)),
+			utf8Continuation | byte(v>>utf8ContinuationBits)&utf8ContinuationMask,
+			utf8Continuation | byte(v)&utf8ContinuationMask,
+		}), closing + 1, true
+	}
+	return string(rune(v)), closing + 1, true
 }
