@@ -1,0 +1,201 @@
+package codex_test
+
+import (
+	"flag"
+	"fmt"
+	"iter"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/stubbedev/php-parser-go/codex"
+	"github.com/stubbedev/php-parser-go/internal/treetest"
+	"github.com/stubbedev/php-parser-go/names"
+	"github.com/stubbedev/php-parser-go/parser"
+	"github.com/stubbedev/php-parser-go/symbols"
+	"github.com/stubbedev/php-parser-go/token"
+	"github.com/stubbedev/php-parser-go/types"
+)
+
+const (
+	updateFlag   = "update"
+	updateUsage  = "rewrite the golden files from the current output"
+	scanDir      = "testdata/scan"
+	sourceGlob   = "*.php"
+	goldenExt    = ".txt"
+	sourceExt    = ".php"
+	newline      = "\n"
+	listSep      = ", "
+	flagSep      = ","
+	indent       = "  "
+	errMismatch  = "%s differs from %s:\n%s"
+	errGlob      = "no sources in %s"
+	lineClass    = "%s %s [%s] doc=%s parent=%q interfaces=%v traits=%v backing=%s"
+	lineTemplate = "%stemplate %s of %s = %s variance=%d"
+	lineInherit  = "%sinherit %d %s<%s>"
+	lineAlias    = "%salias %s = %s"
+	lineMixin    = "%smixin %s"
+	lineAdapt    = "%sadapt %s::%s as %q insteadof %v visibility=%s changes=%v"
+	lineMember   = "%s%s %s %s/%s [%s] doc=%s origin=%d native=%s doc-type=%s value=%s self-out=%s throws=%s"
+	lineParam    = "%sparam $%s [%s] native=%s doc-type=%s out=%s default=%s"
+	lineAssert   = "%sassert %d %s %s negated=%v"
+	lineFunction = "function"
+	lineConstant = "const %s value=%s doc-type=%s"
+	lineIssue    = "issue %q: %s"
+	textNone     = "-"
+	diffLine     = "line %d:\n got %s\nwant %s\n"
+	diffLength   = "got %d lines, want %d\n"
+)
+
+var update = flag.Bool(updateFlag, false, updateUsage)
+
+var (
+	flagNames    = [...]string{flagAbstract, flagFinal, flagReadonly, flagStatic, flagByRef, flagVariadic, flagPromoted, flagOptional}
+	docFlagNames = [...]string{docDeprecated, docInternal, docFinal, docImmutable, docReadonly, docPure}
+)
+
+const (
+	flagAbstract  = "abstract"
+	flagFinal     = "final"
+	flagReadonly  = "readonly"
+	flagStatic    = "static"
+	flagByRef     = "byref"
+	flagVariadic  = "variadic"
+	flagPromoted  = "promoted"
+	flagOptional  = "optional"
+	docDeprecated = "deprecated"
+	docInternal   = "internal"
+	docFinal      = "final"
+	docImmutable  = "immutable"
+	docReadonly   = "readonly"
+	docPure       = "pure"
+)
+
+func setNames(set uint16, words []string) string {
+	var out []string
+	for i, w := range words {
+		if set&(1<<i) != 0 {
+			out = append(out, w)
+		}
+	}
+	return strings.Join(out, flagSep)
+}
+
+func show(t types.Type) string {
+	if t.IsNil() {
+		return textNone
+	}
+	return t.String()
+}
+
+func shows(ts iter.Seq[types.Type]) string {
+	var out []string
+	for t := range ts {
+		out = append(out, show(t))
+	}
+	return strings.Join(out, listSep)
+}
+
+func scan(tb testing.TB, src string) *codex.File {
+	tb.Helper()
+	tree, err := parser.Parse(src, token.Latest)
+	tree = treetest.Keep(tb, tree, err)
+	return codex.Scan(tree, src, names.Resolve(tree, src))
+}
+
+func describe(f *codex.File, src string) []string {
+	flags := func(fl symbols.Flags) string { return setNames(uint16(fl), flagNames[:]) }
+	docs := func(d codex.DocFlags) string { return setNames(uint16(d), docFlagNames[:]) }
+	var lines []string
+	add := func(format string, args ...any) { lines = append(lines, fmt.Sprintf(format, args...)) }
+	member := func(prefix, kind string, m codex.Member) {
+		add(lineMember, prefix, kind, m.Name(), m.Visibility(), m.SetVisibility(), flags(m.Flags()), docs(m.Doc()), m.Origin(),
+			show(m.Native()), show(m.DocType()), show(m.Value()), show(m.SelfOut()), shows(m.Throws()))
+		for t := range m.Templates() {
+			add(lineTemplate, prefix+indent, t.Name(), show(t.Bound()), show(t.Default()), t.Variance())
+		}
+		for p := range m.Params() {
+			add(lineParam, prefix+indent, p.Name(), flags(p.Flags()), show(p.Native()), show(p.DocType()), show(p.Out()), show(p.Default()))
+		}
+		for a := range m.Assertions() {
+			add(lineAssert, prefix+indent, a.Kind(), a.Target(), show(a.Type()), a.Negated())
+		}
+	}
+	for c := range f.Classes() {
+		add(lineClass, c.Kind(), c.Name(), flags(c.Flags()), docs(c.Doc()), c.Parent(), slices.Collect(c.Interfaces()),
+			slices.Collect(c.Traits()), show(c.Backing()))
+		for t := range c.Templates() {
+			add(lineTemplate, indent, t.Name(), show(t.Bound()), show(t.Default()), t.Variance())
+		}
+		for h := range c.Inherits() {
+			add(lineInherit, indent, h.Kind(), h.Name(), shows(h.Args()))
+		}
+		for a := range c.Aliases() {
+			add(lineAlias, indent, a.Name(), show(a.Type()))
+		}
+		for m := range c.Mixins() {
+			add(lineMixin, indent, show(m))
+		}
+		for a := range c.Adaptations() {
+			v, changes := a.Visibility()
+			add(lineAdapt, indent, a.Trait(), a.Method(), a.Alias(), slices.Collect(a.InsteadOf()), v, changes)
+		}
+		for m := range c.Members() {
+			member(indent, m.Kind().String(), m)
+		}
+	}
+	for fn := range f.Functions() {
+		member(token.TextNone, lineFunction, fn)
+	}
+	for c := range f.Constants() {
+		add(lineConstant, c.Name(), show(c.Value()), show(c.DocType()))
+	}
+	for i := range f.Issues() {
+		add(lineIssue, i.Span().Text(src), i.Message())
+	}
+	return lines
+}
+
+func TestScan(t *testing.T) {
+	sources, err := filepath.Glob(filepath.Join(scanDir, sourceGlob))
+	if err != nil || len(sources) == 0 {
+		t.Fatalf(errGlob, scanDir)
+	}
+	for _, path := range sources {
+		src, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := strings.Join(describe(scan(t, string(src)), string(src)), newline) + newline
+		golden := strings.TrimSuffix(path, sourceExt) + goldenExt
+		if *update {
+			if err := os.WriteFile(golden, []byte(got), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		want, err := os.ReadFile(golden)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != string(want) {
+			t.Errorf(errMismatch, path, golden, diff(got, string(want)))
+		}
+	}
+}
+
+func diff(got, want string) string {
+	g, w := strings.Split(got, newline), strings.Split(want, newline)
+	var b strings.Builder
+	for i := range min(len(g), len(w)) {
+		if g[i] != w[i] {
+			fmt.Fprintf(&b, diffLine, i+1, g[i], w[i])
+		}
+	}
+	if len(g) != len(w) {
+		fmt.Fprintf(&b, diffLength, len(g), len(w))
+	}
+	return b.String()
+}

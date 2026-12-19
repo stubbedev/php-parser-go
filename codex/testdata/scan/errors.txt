@@ -1,0 +1,11 @@
+class Broken [] doc= parent="" interfaces=[] traits=[] backing=-
+  method a public/public [] doc= origin=0 native=- doc-type=- value=- self-out=- throws=
+  method b public/public [] doc= origin=0 native=- doc-type=- value=- self-out=- throws=
+    param $x [] native=- doc-type=- out=- default=-
+  method c public/public [] doc= origin=0 native=- doc-type=- value=- self-out=- throws=
+class WrongParent [] doc= parent="" interfaces=[] traits=[] backing=-
+function outside public/public [] doc= origin=0 native=- doc-type=- value=- self-out=- throws=
+issue "": phpdoc: expected ">", found the end of the tag
+issue "list<int, string>": list<int, string>: list takes 1 to 1 type arguments, got 2
+issue "array": array does not name a class
+issue "self": self: self outside a class
