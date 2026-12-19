@@ -1,0 +1,1 @@
+<?php class_alias(\App\User::class, 'UserAlias'); class_alias('UserAlias', 'UserAlias2'); class_alias('Loop1', 'Loop2'); class_alias('Loop2', 'Loop1');

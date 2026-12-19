@@ -1,0 +1,12 @@
+# The sources of the app project, relative to its root, in the order the workspace lists them.
+aliases.php
+helpers.php
+lib/conditional.php
+lib/inc.php
+lib/one.php
+lib/sibling.php
+lib/two.php
+polyfill.php
+src/Misplaced.php
+src/User.php
+stubs.php

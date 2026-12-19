@@ -1,0 +1,1 @@
+<?php namespace N; const LOOP = \LOOP2; define('LOOP2', LOOP . 'x');

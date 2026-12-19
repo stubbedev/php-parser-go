@@ -105,7 +105,7 @@ var keywordTypes = map[string]func(*Arena) Type{
 	phpdoc.KeywordCallableObject:          func(a *Arena) Type { return a.Intersection(a.Object(), a.anyCallable()) },
 	phpdoc.KeywordCallableArray:           func(a *Arena) Type { return a.Intersection(a.anyArray(NonEmptySize), a.anyCallable()) },
 	phpdoc.KeywordEmptyScalar: func(a *Arena) Type {
-		return a.Union(a.False(), a.IntLit(0), a.FloatLit(0), a.StringLit(noText), a.StringLit(falsyDigit))
+		return a.Union(a.False(), a.IntLit(0), a.FloatLit(0), a.StringLit(token.TextNone), a.StringLit(falsyDigit))
 	},
 	phpdoc.KeywordStringAndStringable: func(a *Arena) Type { return a.Union(a.String(0), a.Named(ClassStringable, Exact)) },
 }

@@ -1,0 +1,1 @@
+<?php function helper() {} require_once __DIR__ . '/lib/inc.php'; define('App\Version', 1);

@@ -1,0 +1,1 @@
+<?php if (!function_exists('str_x')) { function str_x() {} } const POLY = 1;

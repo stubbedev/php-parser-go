@@ -3,6 +3,8 @@ package types
 import (
 	"cmp"
 	"strings"
+
+	"github.com/stubbedev/php-parser-go/token"
 )
 
 func Equal(x, y Type) bool {
@@ -143,7 +145,7 @@ func atomTruth(t Type) Truth {
 		return truthOf(t.FloatValue() != 0)
 	case KindStringLit:
 		v := t.Literal()
-		return truthOf(v != noText && v != falsyDigit)
+		return truthOf(v != token.TextNone && v != falsyDigit)
 	case KindString:
 		if t.StringFlags()&NonFalsy != 0 {
 			return AlwaysTruthy

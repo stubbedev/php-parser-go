@@ -15,15 +15,14 @@ import (
 )
 
 const (
-	constructorName = "__construct"
-	pairArgs        = 2
-	currentDir      = token.TextCurrentDir
-	parentDir       = token.TextParentDir
+	pairArgs   = 2
+	currentDir = token.TextCurrentDir
+	parentDir  = token.TextParentDir
 )
 
 var calls = map[string]func(*builder, ast.Call){
-	"define":      (*builder).define,
-	"class_alias": (*builder).classAlias,
+	token.TextDefine:     (*builder).define,
+	token.TextClassAlias: (*builder).classAlias,
 }
 
 var functionScopes = [ast.NumKinds]bool{ast.KindFunctionDecl: true, ast.KindMethod: true, ast.KindClosure: true, ast.KindArrowFunction: true}
@@ -103,7 +102,7 @@ func Build(tree *ast.File, src string, table *names.Table) *Table {
 
 func (b *builder) release() {
 	b.interned.Reset()
-	b.src, b.names, b.scope = "", nil, nil
+	b.src, b.names, b.scope = token.TextNone, nil, nil
 	b.top, b.local = consteval.Evaluator{}, consteval.Evaluator{}
 	b.t = Table{
 		classes: b.t.classes[:0], members: b.t.members[:0], params: b.t.params[:0], functions: b.t.functions[:0],
@@ -328,7 +327,7 @@ func (b *builder) method(m ast.Method) {
 		kind: Method, name: b.identifier(m.Name()), typ: b.typeText(m.ReturnType()), params: params,
 		span: m.Span(), nameSpan: m.Name().Span(), doc: m.Doc(), visibility: vis, setVisibility: set, flags: flags,
 	})
-	if m.Name().IsNil() || !strings.EqualFold(m.Name().Span().Text(b.src), constructorName) {
+	if m.Name().IsNil() || !strings.EqualFold(m.Name().Span().Text(b.src), token.TextConstructor) {
 		return
 	}
 	for _, p := range m.Params().All() {
@@ -429,7 +428,7 @@ func (b *builder) call(c ast.Call) {
 func (b *builder) nameArg(c ast.Call, i int) (string, bool) {
 	v, ok := b.scope.Eval(c.Args().Args().At(i).Value())
 	if !ok {
-		return "", false
+		return token.TextNone, false
 	}
 	s, ok := v.Text()
 	return strings.TrimPrefix(s, string(rune(token.CharBackslash))), ok
@@ -492,21 +491,21 @@ func (b *builder) parts(v consteval.Value) list {
 
 func includePath(v consteval.Value) (PathBase, string) {
 	if v.Kind() == consteval.Composite {
-		return Composite, ""
+		return Composite, token.TextNone
 	}
 	if p, ok := v.Path(); ok {
 		return FromFile, filepath.Clean(p)
 	}
 	s, ok := v.Text()
 	if !ok {
-		return Dynamic, ""
+		return Dynamic, token.TextNone
 	}
 	return PathBaseOf(s), filepath.Clean(s)
 }
 
 func PathBaseOf(s string) PathBase {
 	switch {
-	case s == "":
+	case s == token.TextNone:
 		return FromIncludePath
 	case filepath.IsAbs(s) || os.IsPathSeparator(s[0]):
 		return Absolute
@@ -518,7 +517,7 @@ func PathBaseOf(s string) PathBase {
 
 func under(s, dir string) bool {
 	rest, ok := strings.CutPrefix(s, dir)
-	return ok && rest != "" && os.IsPathSeparator(rest[0])
+	return ok && rest != token.TextNone && os.IsPathSeparator(rest[0])
 }
 
 func (b *builder) typeText(t ast.Type) text {

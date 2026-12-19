@@ -1,0 +1,7 @@
+# The PHP version or latest, the kind of declaration, its name, then the file it is found in or builtin.
+latest class Stringable builtin
+7.4 class Stringable polyfill/Stringable.php
+latest function \STR_CONTAINS builtin
+7.4 function str_contains polyfill/functions.php
+7.4 const PHP_EOL builtin
+latest function app_helper polyfill/functions.php

@@ -10,6 +10,7 @@ import (
 	"github.com/stubbedev/php-parser-go/hostfs"
 	"github.com/stubbedev/php-parser-go/lexer"
 	"github.com/stubbedev/php-parser-go/symbols"
+	"github.com/stubbedev/php-parser-go/token"
 )
 
 type links struct {
@@ -24,15 +25,15 @@ func (x *Index) ConstantValue(name string) (string, bool) {
 func (x *Index) constantValue(name string, seen map[string]bool) (string, bool) {
 	key := foldNamespace.key(name)
 	if seen[key] {
-		return "", false
+		return token.TextNone, false
 	}
 	d, ok := x.Constant(name)
 	if !ok {
-		return "", false
+		return token.TextNone, false
 	}
 	parts := d.Symbol.Parts()
 	if parts == nil {
-		return "", false
+		return token.TextNone, false
 	}
 	seen[key] = true
 	defer delete(seen, key)
@@ -55,7 +56,7 @@ func (x *Index) value(file string, parts []consteval.Part, seen map[string]bool)
 				v, ok = x.constantValue(lexer.LastSegment(p.Text), seen)
 			}
 			if !ok {
-				return "", false
+				return token.TextNone, false
 			}
 			b.WriteString(v)
 		}
@@ -77,7 +78,7 @@ func (x *Index) candidates(file string, inc symbols.IncludeSymbol, workingDirs [
 		return nil
 	}
 	s, ok := x.value(file, parts, map[string]bool{})
-	if !ok || s == "" {
+	if !ok || s == token.TextNone {
 		return nil
 	}
 	join := func(dirs []string) []string {
@@ -102,7 +103,7 @@ func (x *Index) resolve(file string, inc symbols.IncludeSymbol, workingDirs []st
 			return f.path, true
 		}
 	}
-	return "", false
+	return token.TextNone, false
 }
 
 func (x *Index) links() links {

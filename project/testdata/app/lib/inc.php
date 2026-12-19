@@ -1,0 +1,1 @@
+<?php require 'sibling.php'; require './cwd.php'; require $x; require 'missing.php'; function inc() {}

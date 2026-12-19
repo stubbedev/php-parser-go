@@ -1,21 +1,21 @@
-# A type, a tab, and whether its values are always truthy, always falsy or either.
-true	truthy
-false|null	falsy
-0	falsy
-1|2	truthy
-positive-int	truthy
-int	maybe
-int<0, 0>	falsy
-''|'0'	falsy
-'a'	truthy
-non-falsy-string	truthy
-non-empty-string	maybe
-Foo	truthy
-array{}	falsy
-non-empty-list<int>	truthy
-array{a: int}	truthy
-array{a?: int}	maybe
-mixed	maybe
-non-empty-mixed	truthy
-Foo|null	maybe
-0.0	falsy
+# A type, then whether its values are always truthy, always falsy or either.
+true truthy
+false|null falsy
+0 falsy
+1|2 truthy
+positive-int truthy
+int maybe
+"int<0, 0>" falsy
+''|'0' falsy
+'a' truthy
+non-falsy-string truthy
+non-empty-string maybe
+Foo truthy
+array{} falsy
+non-empty-list<int> truthy
+"array{a: int}" truthy
+"array{a?: int}" maybe
+mixed maybe
+non-empty-mixed truthy
+Foo|null maybe
+0.0 falsy

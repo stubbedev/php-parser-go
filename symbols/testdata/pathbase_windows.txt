@@ -1,0 +1,10 @@
+# An include path, then the base it resolves against on Windows.
+C:\x.php absolute
+C:/x.php absolute
+\\server\s\x.php absolute
+/etc/x.php absolute
+\x.php absolute
+.\x.php "from working dir"
+..\x.php "from working dir"
+./x.php "from working dir"
+lib\x.php "from include path"

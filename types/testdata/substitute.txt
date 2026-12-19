@@ -1,13 +1,13 @@
-# A type, a tab, the template T is bound to, a tab, and the result.
-T	int	int
-T|null	int	int|null
-list<T>	string	list<string>
-array<string, T>	int|bool	array<string, bool|int>
-Collection<int, T>	Foo	Collection<int, Foo>
-callable(T): T	int	callable(int): int
-array{a: T, b?: list<T>}	int	array{a: int, b?: list<int>}
-T|int	positive-int	int
-U|T	int	int|U
-key-of<T>	array{a: int}	key-of<array{a: int}>
-(T is int ? string : bool)	int	(int is int ? string : bool)
-int	string	int
+# A type, the template T is bound to, then the result.
+T int int
+T|null int int|null
+list<T> string list<string>
+"array<string, T>" int|bool "array<string, bool|int>"
+"Collection<int, T>" Foo "Collection<int, Foo>"
+"callable(T): T" int "callable(int): int"
+"array{a: T, b?: list<T>}" int "array{a: int, b?: list<int>}"
+T|int positive-int int
+U|T int int|U
+key-of<T> "array{a: int}" "key-of<array{a: int}>"
+"(T is int ? string : bool)" int "(int is int ? string : bool)"
+int string int

@@ -142,7 +142,7 @@ func (r *docReader) all(elems func(func(phpdoc.Type) bool)) ([]Type, error) {
 
 func (r *docReader) self(text string, late Late) (Type, error) {
 	class := r.scope.Self()
-	if class == noText {
+	if class == token.TextNone {
 		return Type{}, fmt.Errorf(errNotInClass, text)
 	}
 	return r.a.Named(class, late), nil
@@ -157,7 +157,7 @@ func (r *docReader) keyword(t phpdoc.Type) (Type, error) {
 		return r.self(word, Static)
 	case token.TextParent:
 		parent := r.scope.Parent()
-		if parent == noText {
+		if parent == token.TextNone {
 			return Type{}, fmt.Errorf(errNotInClass, word)
 		}
 		return r.a.Named(parent, Exact), nil
@@ -430,7 +430,7 @@ func (r *docReader) constFetch(t phpdoc.Type) (Type, error) {
 	name := t.Name().Text()
 	class := t.Class()
 	if class.IsNil() {
-		return r.a.ClassConst(noText, name), nil
+		return r.a.ClassConst(token.TextNone, name), nil
 	}
 	owner, err := r.read(class)
 	if err != nil {

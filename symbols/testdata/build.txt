@@ -1,0 +1,38 @@
+# How the test describes each symbol the table builds from sample.php, in order.
+`class App\User [final] extends [Base\Model] implements [Contracts\Jsonable Contracts\Arrayable] traits [App\HasName Traits\Timestamps] backing "" doc "/** A user. */"`
+`  constant LIMIT public/public [] "int" () = 10`
+`  property instance private/private [static] "?self" () = null`
+`  property name public/private [] "string" () = `
+`  property email public/private [] "string" () = 'x'`
+`  method __construct public/public [] "" (int|string $id [readonly,promoted] = ; ?\Base\Model $rest [variadic,promoted] = ) = `
+`  property id protected/protected [readonly,promoted] "int|string" () = `
+`  property rest private/private [promoted] "?\\Base\\Model" () = `
+`  method find protected/protected [abstract,static,byref] "static" (int $id [] = ; (\Contracts\Jsonable&\Contracts\Arrayable)|null $with [optional] = null) = `
+`interface App\Repo [] extends [Countable Contracts\Arrayable] implements [] traits [] backing "" doc ""`
+`trait App\HasName [] extends [] implements [] traits [] backing "" doc ""`
+`enum App\Status [] extends [] implements [Contracts\Jsonable] traits [] backing "string" doc ""`
+`  case Active public/public [] "" () = 'a'`
+`  constant DEFAULT public/public [] "" () = self::Active`
+`function App\helper [] "void" (array $a [byref] = )`
+`function App\load [] "" ()`
+`const App\VERSION = '1.0' at "VERSION" [text:1.0]`
+`const App\DEBUG = false at "DEBUG" [text:]`
+`const LEGACY = 1 at "'LEGACY'" [text:1]`
+`const App\Other = 2 at "'App\\Other'" [text:2]`
+`const App\FROM_NS = 3 at "__NAMESPACE__ . '\\FROM_NS'" [text:3]`
+`const ABSPATH = __DIR__ . '/' at "'ABSPATH'" [dir:./]`
+`const LOOP_A = $value at "$name" [text:1]`
+`const LOOP_B = $value at "$name" [text:2]`
+`require_once from file "bootstrap.php" at "require_once __DIR__ . '/bootstrap.php'" [dir:bootstrap.php]`
+`include from file "../config/app.php" at "include $root . '/config/app.php'" [dir:../config/app.php]`
+`require from include path "lib/legacy.php" at "require 'lib/legacy.php'" [text:lib/legacy.php]`
+`include_once from working dir "local.php" at "include_once './local.php'" [text:./local.php]`
+`require absolute "/etc/php/shared.php" at "require '/etc/php/shared.php'" [text:/etc/php/shared.php]`
+`require dynamic "" at "require $dynamic" []`
+`require dynamic "" at "require $root . '/x.php'" []`
+`require from file "y.php" at "require dirname(__FILE__) . '/y.php'" [dir:y.php]`
+`require_once composite "" at "require_once ABSPATH . WPINC . '/load.php'" [constant or global:App\ABSPATH constant or global:App\WPINC text:/load.php]`
+`alias Old\Name of App\Model at "class_alias($class, $alias)"`
+`alias Other of App\Other at "class_alias($class, $alias)"`
+`alias LegacyUser of App\User at "class_alias(User::class, 'LegacyUser')"`
+`alias App\Model of Base\Model at "\\class_alias('\\Base\\Model', 'App\\Model', false)"`

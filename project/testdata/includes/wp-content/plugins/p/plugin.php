@@ -1,0 +1,1 @@
+<?php require_once ABSPATH . WPINC . '/load.php'; include './relative.php';

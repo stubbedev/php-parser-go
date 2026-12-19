@@ -59,7 +59,7 @@ func (t Type) AppendTo(b []byte) []byte {
 		return b
 	}
 	k := t.Kind()
-	if w := simpleWords[k]; w != noText {
+	if w := simpleWords[k]; w != token.TextNone {
 		return append(b, w...)
 	}
 	switch k {
@@ -95,7 +95,7 @@ func (t Type) AppendTo(b []byte) []byte {
 	case KindNamed:
 		return t.appendNamed(b)
 	case KindEnumCase, KindClassConst:
-		if class := t.Class(); class != noText {
+		if class := t.Class(); class != token.TextNone {
 			b = append(append(b, class...), token.TextDoubleColon...)
 		}
 		return append(b, t.Name()...)
@@ -339,7 +339,7 @@ func (t Type) appendCallable(b []byte) []byte {
 func (t Type) appendParam(b []byte) []byte {
 	b = t.ParamType().AppendTo(b)
 	name := t.Name()
-	if t.ByRef() || t.Variadic() || name != noText {
+	if t.ByRef() || t.Variadic() || name != token.TextNone {
 		b = append(b, token.CharSpace)
 	}
 	if t.ByRef() {
@@ -348,7 +348,7 @@ func (t Type) appendParam(b []byte) []byte {
 	if t.Variadic() {
 		b = append(b, token.TextEllipsis...)
 	}
-	if name != noText {
+	if name != token.TextNone {
 		b = append(append(b, token.CharDollar), name...)
 	}
 	if t.Optional() {

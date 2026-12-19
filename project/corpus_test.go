@@ -13,6 +13,12 @@ import (
 	"github.com/stubbedev/php-parser-go/token"
 )
 
+const (
+	errAutoloadedFile = "%s: %s, the autoloader loads %s"
+	errFewAutoloaded  = "only %d of %d classes are autoloaded"
+	logCorpus         = "%d files, %d classes, %d autoloaded"
+)
+
 func indexCorpus(tb testing.TB) *project.Index {
 	tb.Helper()
 	fsys := hostfs.OS()
@@ -51,14 +57,14 @@ func TestCorpusClassesResolveToTheAutoloadedFile(t *testing.T) {
 				file = builtins.Path
 			}
 			if got, ok := x.Class(c.Name()); !ok || got.Path != file {
-				t.Errorf("%s: %s, the autoloader loads %s", c.Name(), got.Path, file)
+				t.Errorf(errAutoloadedFile, c.Name(), got.Path, file)
 			}
 		}
 	}
 	if autoloaded < checked/2 {
-		t.Errorf("only %d of %d classes are autoloaded", autoloaded, checked)
+		t.Errorf(errFewAutoloaded, autoloaded, checked)
 	}
-	t.Logf("%d files, %d classes, %d autoloaded", x.Len(), checked, autoloaded)
+	t.Logf(logCorpus, x.Len(), checked, autoloaded)
 }
 
 func BenchmarkIndexCorpus(b *testing.B) {

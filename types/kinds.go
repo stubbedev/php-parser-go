@@ -2,10 +2,7 @@ package types
 
 import "github.com/stubbedev/php-parser-go/token"
 
-const (
-	noText     = ""
-	falsyDigit = string(rune(token.CharDigitZero))
-)
+const falsyDigit = string(rune(token.CharDigitZero))
 
 type Kind uint8
 

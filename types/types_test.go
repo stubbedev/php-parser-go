@@ -1,28 +1,23 @@
 package types_test
 
 import (
-	"bufio"
 	"errors"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/stubbedev/php-parser-go/ast"
+	"github.com/stubbedev/php-parser-go/internal/casefile"
 	"github.com/stubbedev/php-parser-go/phpdoc"
 	"github.com/stubbedev/php-parser-go/token"
 	"github.com/stubbedev/php-parser-go/types"
 )
 
 const (
-	testdata        = "testdata"
 	docCases        = "doc.txt"
 	errorCases      = "errors.txt"
 	containsCases   = "contains.txt"
 	hierarchyFile   = "hierarchy.txt"
-	commentMark     = string(rune(token.CharHash))
-	fieldSep        = string(rune(token.CharTab))
 	returnStart     = "/** @return "
 	returnEnd       = " */"
 	selfClass       = `App\Model`
@@ -37,9 +32,7 @@ const (
 	truthy          = "truthy"
 	falsy           = "falsy"
 	maybe           = "maybe"
-	noText          = ""
 
-	errFields      = "%s: %q has %d fields, want %d"
 	errConvert     = "%s: %v"
 	errGot         = "%s: got %s, want %s"
 	errWantError   = "%s: got error %v, want one starting %q"
@@ -66,32 +59,6 @@ func (s scope) Template(name string) (types.Type, bool) {
 	return s.a.Template(name, templateOwner, types.Type{}), true
 }
 
-func cases(tb testing.TB, name string, fields int) [][]string {
-	tb.Helper()
-	f, err := os.Open(filepath.Join(testdata, name))
-	if err != nil {
-		tb.Fatal(err)
-	}
-	defer f.Close()
-	var out [][]string
-	lines := bufio.NewScanner(f)
-	for lines.Scan() {
-		line := lines.Text()
-		if line == noText || strings.HasPrefix(line, commentMark) {
-			continue
-		}
-		parts := strings.Split(line, fieldSep)
-		if len(parts) != fields {
-			tb.Fatalf(errFields, name, line, len(parts), fields)
-		}
-		out = append(out, parts)
-	}
-	if err := lines.Err(); err != nil {
-		tb.Fatal(err)
-	}
-	return out
-}
-
 func convert(a *types.Arena, src string) (types.Type, error) {
 	comment := returnStart + src + returnEnd
 	var d phpdoc.Doc
@@ -113,7 +80,7 @@ func mustConvert(tb testing.TB, a *types.Arena, src string) types.Type {
 
 func TestFromDoc(t *testing.T) {
 	a := types.NewArena()
-	for _, c := range cases(t, docCases, 2) {
+	for _, c := range casefile.Fixed(t, docCases, 2) {
 		if got := mustConvert(t, a, c[0]).String(); got != c[1] {
 			t.Errorf(errGot, c[0], got, c[1])
 		}
@@ -122,7 +89,7 @@ func TestFromDoc(t *testing.T) {
 
 func TestFromDocErrors(t *testing.T) {
 	a := types.NewArena()
-	for _, c := range cases(t, errorCases, 2) {
+	for _, c := range casefile.Fixed(t, errorCases, 2) {
 		_, err := convert(a, c[0])
 		if err == nil || !strings.HasPrefix(err.Error(), c[1]) {
 			t.Errorf(errWantError, c[0], err, c[1])
@@ -132,7 +99,7 @@ func TestFromDocErrors(t *testing.T) {
 
 func TestPrintedTypesConvertToThemselves(t *testing.T) {
 	a := types.NewArena()
-	for _, c := range cases(t, docCases, 2) {
+	for _, c := range casefile.Fixed(t, docCases, 2) {
 		first := mustConvert(t, a, c[0])
 		if again := mustConvert(t, a, first.String()); !types.Equal(first, again) {
 			t.Errorf(errRoundTrip, c[0], first, again)
@@ -142,7 +109,7 @@ func TestPrintedTypesConvertToThemselves(t *testing.T) {
 
 func TestHashConsing(t *testing.T) {
 	a := types.NewArena()
-	for _, c := range cases(t, docCases, 2) {
+	for _, c := range casefile.Fixed(t, docCases, 2) {
 		first, second := mustConvert(t, a, c[0]), mustConvert(t, a, c[0])
 		if first.ID() != second.ID() {
 			t.Errorf(errBuiltTwice, c[0], first.ID(), second.ID())
@@ -152,7 +119,7 @@ func TestHashConsing(t *testing.T) {
 
 func TestImport(t *testing.T) {
 	from, to := types.NewArena(), types.NewArena()
-	for _, c := range cases(t, docCases, 2) {
+	for _, c := range casefile.Fixed(t, docCases, 2) {
 		original := mustConvert(t, from, c[0])
 		if copied := to.Import(original); copied.Arena() != to || !types.Equal(original, copied) || copied.String() != c[1] {
 			t.Errorf(errImported, c[0], copied)
@@ -196,13 +163,13 @@ func (h hierarchy) Lift(dst *types.Arena, named types.Type, ancestor string) (ty
 
 func TestContains(t *testing.T) {
 	h := hierarchy{}
-	for _, c := range cases(t, hierarchyFile, 2) {
+	for _, c := range casefile.Fixed(t, hierarchyFile, 2) {
 		key := strings.ToLower(c[0])
 		h[key] = append(h[key], c[1])
 	}
 	a := types.NewArena()
 	checker := types.NewChecker(h)
-	for _, c := range cases(t, containsCases, 3) {
+	for _, c := range casefile.Fixed(t, containsCases, 3) {
 		container, input := mustConvert(t, a, c[0]), mustConvert(t, a, c[1])
 		want := c[2] == yes
 		if c[2] != yes && c[2] != no {
@@ -216,7 +183,7 @@ func TestContains(t *testing.T) {
 
 func TestSubstitute(t *testing.T) {
 	a := types.NewArena()
-	for _, c := range cases(t, substituteCases, 3) {
+	for _, c := range casefile.Fixed(t, substituteCases, 3) {
 		bound := mustConvert(t, a, c[1])
 		bind := func(tpl types.Type) (types.Type, bool) { return bound, tpl.Name() == boundTemplate }
 		if got := a.Substitute(mustConvert(t, a, c[0]), bind).String(); got != c[2] {
@@ -229,7 +196,7 @@ var truthNames = [...]string{types.MaybeTruthy: maybe, types.AlwaysTruthy: truth
 
 func TestTruthiness(t *testing.T) {
 	a := types.NewArena()
-	for _, c := range cases(t, truthCases, 2) {
+	for _, c := range casefile.Fixed(t, truthCases, 2) {
 		if got := truthNames[types.Truthiness(mustConvert(t, a, c[0]))]; got != c[1] {
 			t.Errorf(errGot, c[0], got, c[1])
 		}

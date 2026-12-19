@@ -1,0 +1,9 @@
+# An include path, then the base it resolves against on Unix.
+/etc/x.php absolute
+./x.php "from working dir"
+../x.php "from working dir"
+x.php "from include path"
+.x.php "from include path"
+.\x.php "from include path"
+C:\x.php "from include path"
+"" "from include path"

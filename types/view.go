@@ -3,6 +3,8 @@ package types
 import (
 	"iter"
 	"math"
+
+	"github.com/stubbedev/php-parser-go/token"
 )
 
 type Type struct {
@@ -72,7 +74,7 @@ func (t Type) Operator() Operator { return Operator(t.n().aux) }
 
 func (t Type) text() string {
 	if !t.is(textKinds) {
-		return noText
+		return token.TextNone
 	}
 	n := t.n()
 	return t.a.str(n.a, n.b)
@@ -81,7 +83,7 @@ func (t Type) text() string {
 func (t Type) second() string {
 	n := t.n()
 	if !secondKinds.has(n.kind) && n.kind != KindParam {
-		return noText
+		return token.TextNone
 	}
 	return t.a.str(n.c, n.d)
 }
@@ -90,7 +92,7 @@ func (t Type) Literal() string { return t.text() }
 
 func (t Type) Class() string {
 	if t.Kind() == KindTemplate {
-		return noText
+		return token.TextNone
 	}
 	return t.text()
 }
@@ -105,7 +107,7 @@ func (t Type) Name() string {
 
 func (t Type) Owner() string {
 	if t.Kind() != KindTemplate {
-		return noText
+		return token.TextNone
 	}
 	return t.second()
 }

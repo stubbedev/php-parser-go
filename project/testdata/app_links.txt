@@ -1,0 +1,4 @@
+# What is checked, includes or included-by, the file, then the files it includes or is included by.
+"includes of helpers" includes helpers.php lib/inc.php
+"includes of inc" includes lib/inc.php lib/sibling.php
+"included by" included-by lib/inc.php helpers.php

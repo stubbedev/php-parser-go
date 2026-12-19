@@ -20,7 +20,7 @@ const (
 	numClassKinds
 )
 
-var classKindNames = [numClassKinds]string{Class: "class", Interface: "interface", Trait: "trait", Enum: "enum"}
+var classKindNames = [numClassKinds]string{Class: token.TextClass, Interface: token.TextInterface, Trait: token.TextTrait, Enum: token.TextEnum}
 
 func (k ClassKind) String() string { return classKindNames[k] }
 
@@ -34,7 +34,13 @@ const (
 	numMemberKinds
 )
 
-var memberKindNames = [numMemberKinds]string{Method: "method", Property: "property", Constant: "constant", Case: "case"}
+const (
+	nameMethod   = "method"
+	nameProperty = "property"
+	nameConstant = "constant"
+)
+
+var memberKindNames = [numMemberKinds]string{Method: nameMethod, Property: nameProperty, Constant: nameConstant, Case: token.TextCase}
 
 func (k MemberKind) String() string { return memberKindNames[k] }
 
@@ -47,7 +53,7 @@ const (
 	numVisibilities
 )
 
-var visibilityNames = [numVisibilities]string{Public: "public", Protected: "protected", Private: "private"}
+var visibilityNames = [numVisibilities]string{Public: token.TextPublic, Protected: token.TextProtected, Private: token.TextPrivate}
 
 func (v Visibility) String() string { return visibilityNames[v] }
 
@@ -63,8 +69,17 @@ const (
 	numPathBases
 )
 
+const (
+	nameDynamic         = "dynamic"
+	nameFromFile        = "from file"
+	nameFromWorkingDir  = "from working dir"
+	nameFromIncludePath = "from include path"
+	nameAbsolute        = "absolute"
+	nameComposite       = "composite"
+)
+
 var pathBaseNames = [numPathBases]string{
-	Dynamic: "dynamic", FromFile: "from file", FromWorkingDir: "from working dir", FromIncludePath: "from include path", Absolute: "absolute", Composite: "composite",
+	Dynamic: nameDynamic, FromFile: nameFromFile, FromWorkingDir: nameFromWorkingDir, FromIncludePath: nameFromIncludePath, Absolute: nameAbsolute, Composite: nameComposite,
 }
 
 func (b PathBase) String() string { return pathBaseNames[b] }

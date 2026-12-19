@@ -1,0 +1,1 @@
+<?php function str_contains($h, $n) {} const PHP_EOL = "\n"; function app_helper() {}

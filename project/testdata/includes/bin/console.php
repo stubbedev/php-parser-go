@@ -1,0 +1,1 @@
+<?php require './config/console.php'; require './bin/helper.php';

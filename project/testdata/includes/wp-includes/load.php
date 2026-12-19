@@ -1,0 +1,1 @@
+<?php function wp_load() {}

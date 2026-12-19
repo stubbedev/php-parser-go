@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/stubbedev/php-parser-go/lexer"
+	"github.com/stubbedev/php-parser-go/token"
 )
 
 type Hierarchy interface {
@@ -227,10 +228,10 @@ func stringIn(want StringFlags, x Type) bool {
 
 func literalFlags(v string) StringFlags {
 	f := Literal
-	if v != noText {
+	if v != token.TextNone {
 		f |= NonEmpty
 	}
-	if v != noText && v != falsyDigit {
+	if v != token.TextNone && v != falsyDigit {
 		f |= NonFalsy
 	}
 	if lexer.IsNumeric(v) {

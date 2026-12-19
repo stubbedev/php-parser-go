@@ -1,0 +1,19 @@
+# What is looked up, the kind of declaration, its name, then the file it is found in or none.
+"class" class App\User src/User.php
+"class folded" class \app\USER src/User.php
+"misplaced class" class App\Other src/Misplaced.php
+"duplicate class" class Dup none
+"conditional class" class Cond lib/conditional.php
+"alias" class UserAlias src/User.php
+"alias of alias" class UserAlias2 src/User.php
+"alias cycle" class Loop1 none
+"missing class" class Nope none
+"excluded class" class Cached none
+"vendor outside the autoloader" class Pkg none
+"polyfilled function" function str_x polyfill.php
+"function" function \helper helpers.php
+"included function" function INC lib/inc.php
+"defined constant" const App\Version helpers.php
+"constant namespace folds" const app\Version helpers.php
+"constant name does not" const App\VERSION none
+"global constant" const POLY polyfill.php

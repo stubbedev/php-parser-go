@@ -128,14 +128,14 @@ func (x *Index) Len() int { return len(x.files) }
 
 func (x *Index) AutoloadFile(class string) (string, bool) {
 	if x.autoload == nil {
-		return "", false
+		return token.TextNone, false
 	}
 	for candidate := range x.autoload.Candidates(strings.TrimPrefix(class, classSeparator)) {
 		if f, ok := x.indexed(candidate); ok {
 			return f.path, true
 		}
 	}
-	return "", false
+	return token.TextNone, false
 }
 
 func choose[S any](decls []Decl[S], autoloaded string, loadOrder map[string]int) (Decl[S], bool) {
@@ -177,7 +177,7 @@ func (x *Index) class(name string, seen map[string]bool) (Decl[symbols.ClassSymb
 		file, _ := x.AutoloadFile(name)
 		return choose(decls, file, x.loadOrder)
 	}
-	alias, ok := choose(x.aliases.all(name), "", x.loadOrder)
+	alias, ok := choose(x.aliases.all(name), token.TextNone, x.loadOrder)
 	if !ok {
 		return Decl[symbols.ClassSymbol]{}, false
 	}
@@ -198,7 +198,7 @@ func (x *Index) Functions(name string) []Decl[symbols.FunctionSymbol] {
 }
 
 func (x *Index) Function(name string) (Decl[symbols.FunctionSymbol], bool) {
-	return choose(x.Functions(name), "", x.loadOrder)
+	return choose(x.Functions(name), token.TextNone, x.loadOrder)
 }
 
 func (x *Index) Constants(name string) []Decl[symbols.ConstantSymbol] {
@@ -206,5 +206,5 @@ func (x *Index) Constants(name string) []Decl[symbols.ConstantSymbol] {
 }
 
 func (x *Index) Constant(name string) (Decl[symbols.ConstantSymbol], bool) {
-	return choose(x.Constants(name), "", x.loadOrder)
+	return choose(x.Constants(name), token.TextNone, x.loadOrder)
 }

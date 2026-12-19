@@ -1,0 +1,1 @@
+<?php function str_x() {}

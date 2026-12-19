@@ -1,5 +1,5 @@
-# A doc type that does not convert, a tab, and the start of the error.
-int<a, 5>	int<a, 5>: int range bound a
-list<int, string>	list<int, string>: list takes 1 to 1 type arguments, got 2
-int-mask	int-mask: unknown type keyword
-$x	$x: variable $x is not a type
+# A doc type that does not convert, then the start of the error.
+"int<a, 5>" "int<a, 5>: int range bound a"
+"list<int, string>" "list<int, string>: list takes 1 to 1 type arguments, got 2"
+int-mask "int-mask: unknown type keyword"
+$x "$x: variable $x is not a type"

@@ -1,0 +1,6 @@
+# What is checked, includes or included-by, the file, then the files it includes or is included by.
+"config" includes wp-config.php wp-settings.php
+"settings" includes wp-settings.php wp-includes/load.php relative.php lib/pear/from-include-path.php
+"plugin" includes wp-content/plugins/p/plugin.php wp-includes/load.php wp-content/plugins/p/relative.php
+"run from the project root" includes bin/console.php config/console.php bin/helper.php
+"load included by" included-by wp-includes/load.php wp-content/plugins/p/plugin.php wp-settings.php

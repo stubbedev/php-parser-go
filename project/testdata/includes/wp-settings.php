@@ -1,0 +1,1 @@
+<?php define('WPINC', 'wp-includes'); require ABSPATH . WPINC . '/load.php'; require_once './relative.php'; require 'from-include-path.php'; require LOOP . '/x.php';
