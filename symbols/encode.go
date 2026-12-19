@@ -11,6 +11,7 @@ import (
 	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/consteval"
 	"github.com/stubbedev/php-parser-go/internal/cache"
+	"github.com/stubbedev/php-parser-go/internal/packed"
 	"github.com/stubbedev/php-parser-go/lexer"
 	"github.com/stubbedev/php-parser-go/token"
 )
@@ -21,7 +22,6 @@ const (
 	encodingName   = "symbol table"
 	headerSize     = int(unsafe.Sizeof(header{}))
 	headerSummed   = int(unsafe.Offsetof(header{}.sum))
-	wordSize       = int(unsafe.Sizeof(uint32(0)))
 )
 
 var (
@@ -61,10 +61,7 @@ type header struct {
 	sum  uint32
 }
 
-//nolint:gosec // The header is written and read as its own bytes.
-func (h *header) bytes() []byte {
-	return unsafe.Slice((*byte)(unsafe.Pointer(h)), headerSize)
-}
+func (h *header) bytes() []byte { return packed.Of(h) }
 
 func (h *header) checksum() uint32 {
 	return crc32.Checksum(h.bytes()[:headerSummed], cache.Castagnoli)
@@ -72,15 +69,10 @@ func (h *header) checksum() uint32 {
 
 func (h *header) intact() bool { return h.sum == h.checksum() }
 
-func sizeOf[T any](n uint32) int {
-	var zero T
-	return int(unsafe.Sizeof(zero)) * int(n)
-}
-
 func (l layout) size() int {
-	return sizeOf[classRecord](l.classes) + sizeOf[memberRecord](l.members) + sizeOf[paramRecord](l.params) +
-		sizeOf[functionRecord](l.functions) + sizeOf[constantRecord](l.constants) + sizeOf[includeRecord](l.includes) + sizeOf[aliasRecord](l.aliases) + sizeOf[partRecord](l.parts) +
-		sizeOf[text](l.names) + int(l.text)
+	return packed.Size[classRecord](l.classes) + packed.Size[memberRecord](l.members) + packed.Size[paramRecord](l.params) +
+		packed.Size[functionRecord](l.functions) + packed.Size[constantRecord](l.constants) + packed.Size[includeRecord](l.includes) + packed.Size[aliasRecord](l.aliases) + packed.Size[partRecord](l.parts) +
+		packed.Size[text](l.names) + int(l.text)
 }
 
 func (t *Table) layout() layout {
@@ -98,15 +90,8 @@ func (t *Table) layout() layout {
 	}
 }
 
-//nolint:gosec // The body is a block of 4-byte words, the alignment of every record.
-func (l layout) block() []byte {
-	size := l.size()
-	words := make([]uint32, (size+wordSize-1)/wordSize)
-	return unsafe.Slice((*byte)(unsafe.Pointer(unsafe.SliceData(words))), size)
-}
-
 func (l layout) pack(records [numRecords][]byte, text []byte) []byte {
-	body := l.block()
+	body := packed.Block(l.size())
 	at := 0
 	for _, s := range records {
 		at += copy(body[at:], s)
@@ -115,55 +100,32 @@ func (l layout) pack(records [numRecords][]byte, text []byte) []byte {
 	return body
 }
 
-//nolint:gosec // The text section is the tail of the body.
 func (l layout) cut(t *Table, body []byte) {
-	body = cut(&t.classes, body, l.classes)
-	body = cut(&t.members, body, l.members)
-	body = cut(&t.params, body, l.params)
-	body = cut(&t.functions, body, l.functions)
-	body = cut(&t.constants, body, l.constants)
-	body = cut(&t.includes, body, l.includes)
-	body = cut(&t.aliases, body, l.aliases)
-	body = cut(&t.parts, body, l.parts)
-	body = cut(&t.names, body, l.names)
-	if len(body) > 0 {
-		t.text = unsafe.String(unsafe.SliceData(body), len(body))
-	}
-}
-
-//nolint:gosec // Records hold only fixed-size integers and are stored as their bytes.
-func bytesOf[T any](s []T) []byte {
-	if len(s) == 0 {
-		return nil
-	}
-	return unsafe.Slice((*byte)(unsafe.Pointer(unsafe.SliceData(s))), sizeOf[T](uint32(len(s))))
-}
-
-//nolint:gosec // The body is one 4-byte aligned block holding the records as written.
-func cut[T any](dst *[]T, body []byte, n uint32) []byte {
-	size := sizeOf[T](n)
-	if n > 0 {
-		*dst = unsafe.Slice((*T)(unsafe.Pointer(unsafe.SliceData(body))), n)
-	}
-	return body[size:]
+	body = packed.Cut(&t.classes, body, l.classes)
+	body = packed.Cut(&t.members, body, l.members)
+	body = packed.Cut(&t.params, body, l.params)
+	body = packed.Cut(&t.functions, body, l.functions)
+	body = packed.Cut(&t.constants, body, l.constants)
+	body = packed.Cut(&t.includes, body, l.includes)
+	body = packed.Cut(&t.aliases, body, l.aliases)
+	body = packed.Cut(&t.parts, body, l.parts)
+	body = packed.Cut(&t.names, body, l.names)
+	t.text = packed.Text(body)
 }
 
 const numRecords = 9
 
 func (t *Table) records() [numRecords][]byte {
 	return [numRecords][]byte{
-		bytesOf(t.classes), bytesOf(t.members), bytesOf(t.params), bytesOf(t.functions),
-		bytesOf(t.constants), bytesOf(t.includes), bytesOf(t.aliases), bytesOf(t.parts), bytesOf(t.names),
+		packed.Bytes(t.classes), packed.Bytes(t.members), packed.Bytes(t.params), packed.Bytes(t.functions),
+		packed.Bytes(t.constants), packed.Bytes(t.includes), packed.Bytes(t.aliases), packed.Bytes(t.parts), packed.Bytes(t.names),
 	}
 }
-
-//nolint:gosec // The text is only written out, never changed.
-func (t *Table) textBytes() []byte { return unsafe.Slice(unsafe.StringData(t.text), len(t.text)) }
 
 func (t *Table) Encode(w io.Writer, src string) error {
 	h := header{Header: tableFormat.Header(cache.Source{Text: src, Version: t.version, Mode: t.mode}), layout: t.layout()}
 	records := t.records()
-	sections := append(records[:], t.textBytes())
+	sections := append(records[:], packed.TextBytes(t.text))
 	for _, s := range sections {
 		h.body = crc32.Update(h.body, cache.Castagnoli, s)
 	}
@@ -187,7 +149,7 @@ func Decode(r io.Reader, src string, version token.Version, mode lexer.Mode) (*T
 	if err := h.Check(tableFormat, cache.Source{Text: src, Version: version, Mode: mode}, h.intact); err != nil {
 		return nil, err
 	}
-	body := h.block()
+	body := packed.Block(h.size())
 	if err := cache.ReadFull(r, body); err != nil {
 		return nil, fmt.Errorf(errDecodingBody, len(body), err)
 	}

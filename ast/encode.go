@@ -12,6 +12,7 @@ import (
 	"unsafe"
 
 	"github.com/stubbedev/php-parser-go/internal/cache"
+	"github.com/stubbedev/php-parser-go/internal/packed"
 	"github.com/stubbedev/php-parser-go/lexer"
 	"github.com/stubbedev/php-parser-go/token"
 )
@@ -65,10 +66,7 @@ type header struct {
 	_        uint32
 }
 
-//nolint:gosec // The header is written and read as its own bytes.
-func (h *header) bytes() []byte {
-	return unsafe.Slice((*byte)(unsafe.Pointer(h)), headerSize)
-}
+func (h *header) bytes() []byte { return packed.Of(h) }
 
 func (h *header) checksum() uint32 {
 	return crc32.Checksum(h.bytes()[:headerSummed], cache.Castagnoli)
