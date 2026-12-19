@@ -1,7 +1,9 @@
 package names
 
 import (
+	"bytes"
 	"cmp"
+	"hash/maphash"
 	"slices"
 	"strings"
 	"sync"
@@ -75,15 +77,17 @@ type resolver struct {
 	src      string
 	version  token.Version
 	scopes   scopes
+	imports  []importAt
+	scoped   view
 	claimed  []uint64
 	entries  []entry
 	text     []byte
-	interned map[string]uint32
-	shape    []byte
+	interned map[uint64]uint32
+	seed     maphash.Seed
 	buffers
 }
 
-var resolvers = sync.Pool{New: func() any { return &resolver{interned: map[string]uint32{}} }}
+var resolvers = sync.Pool{New: func() any { return &resolver{interned: map[uint64]uint32{}, seed: maphash.MakeSeed()} }}
 
 func Resolve(tree *ast.File, src string) *Table {
 	return Update(nil, tree, src, nil)
@@ -94,19 +98,21 @@ func Update(prev *Table, tree *ast.File, src string, reused []ast.Relocation) *T
 	defer r.release()
 	r.tree, r.src, r.version = tree, src, tree.Version
 	r.readScopes(tree.Program())
-	if prev == nil || prev.shape != string(r.shape) {
+	if prev == nil || prev.shape() != r.scoped.text {
 		reused = nil
 	}
 	r.scan(prev, reused)
 	slices.SortFunc(r.entries, func(a, b entry) int { return cmp.Compare(a.id, b.id) })
-	return &Table{entries: slices.Clone(r.entries), text: string(r.text), scopes: slices.Clone(r.scopes), shape: string(r.shape)}
+	return &Table{
+		entries: slices.Clone(r.entries), text: string(r.text), scopes: slices.Clone(r.scopes),
+		imports: slices.Clone(r.imports), shapeLength: uint32(len(r.scoped.text)),
+	}
 }
 
 func (r *resolver) release() {
-	clear(r.scopes)
 	clear(r.interned)
-	r.tree, r.src = nil, ""
-	r.scopes, r.claimed, r.entries, r.text, r.shape = r.scopes[:0], r.claimed[:0], r.entries[:0], r.text[:0], r.shape[:0]
+	r.tree, r.src, r.scoped = nil, "", view{}
+	r.scopes, r.imports, r.claimed, r.entries, r.text = r.scopes[:0], r.imports[:0], r.claimed[:0], r.entries[:0], r.text[:0]
 	resolvers.Put(r)
 }
 
@@ -115,11 +121,27 @@ func (r *resolver) readScopes(program ast.Program) {
 	for _, s := range program.Stmts().All() {
 		r.topLevel(s)
 	}
+	r.closeScope()
+	r.scoped = view{string(r.text), r.imports}
+	for _, sc := range r.scopes {
+		slices.SortStableFunc(r.imports[sc.imports.at:sc.imports.at+sc.imports.length], byKey(r.scoped.text))
+	}
 }
 
 func (r *resolver) open(start uint32, namespace string) {
-	r.scopes = append(r.scopes, scope{start: start, namespace: strings.Clone(namespace)})
-	r.shape = append(append(r.shape, namespace...), fieldEnd)
+	if len(r.scopes) > 0 {
+		r.closeScope()
+	}
+	at := len(r.text)
+	r.text = append(append(r.text, namespace...), fieldEnd)
+	r.scopes = append(r.scopes, scope{
+		start: start, namespace: span{uint32(at), uint32(len(namespace))}, imports: span{at: uint32(len(r.imports))},
+	})
+}
+
+func (r *resolver) closeScope() {
+	sc := &r.scopes[len(r.scopes)-1]
+	sc.imports.length = uint32(len(r.imports)) - sc.imports.at
 }
 
 func (r *resolver) topLevel(s ast.Stmt) {
@@ -148,30 +170,30 @@ func (r *resolver) use(u ast.Use) {
 	if p := u.Prefix(); !p.IsNil() {
 		prefix = strings.TrimPrefix(r.canonical(p.Span().Text(r.src)), string(separator))
 	}
-	sc := &r.scopes[len(r.scopes)-1]
 	for _, item := range u.Items().All() {
 		if item.IsNil() || item.Name().IsNil() {
 			continue
 		}
 		name := item.Name()
 		sym := importSymbol(item.Token())
-		target := strings.Clone(strings.TrimPrefix(r.canonical(name.Span().Text(r.src)), string(separator)))
+		r.out = r.out[:0]
 		if prefix != "" {
-			target = prefix + string(separator) + target
+			r.out = append(append(r.out, prefix...), separator)
 		}
-		alias := lexer.LastSegment(target)
+		r.out = append(r.out, strings.TrimPrefix(r.canonical(name.Span().Text(r.src)), string(separator))...)
+		r.text = append(r.text, byte(sym))
+		key := len(r.text)
 		if a := item.Alias(); !a.IsNil() {
-			alias = a.Span().Text(r.src)
+			r.text = appendKey(r.text, a.Span().Text(r.src), sym)
+		} else {
+			r.text = appendKey(r.text, r.out[bytes.LastIndexByte(r.out, separator)+1:], sym)
 		}
-		if sc.imports[sym] == nil {
-			sc.imports[sym] = map[string][]importAt{}
-		}
-		key := string(r.aliasKey(alias, sym))
-		sc.imports[sym][key] = append(sc.imports[sym][key], importAt{target, u.Span().End})
-		r.shape = append(append(append(append(r.shape, byte(sym)), key...), fieldEnd), target...)
-		r.shape = append(r.shape, fieldEnd)
-		r.out = append(r.out[:0], target...)
-		r.add(name.ID(), sym, Import, false)
+		keyLength := len(r.text) - key
+		r.text = append(r.text, fieldEnd)
+		target := r.remember(maphash.Bytes(r.seed, r.out))
+		r.text = append(r.text, fieldEnd)
+		r.imports = append(r.imports, importAt{symbol: sym, key: span{uint32(key), uint32(keyLength)}, target: target, at: u.Span().End})
+		r.record(name.ID(), sym, Import, false, target)
 	}
 }
 
@@ -295,7 +317,7 @@ func (r *resolver) declare(id ast.Identifier, sym Symbol) {
 		return
 	}
 	span := id.Span()
-	r.out = r.scopes.at(span.Start).qualify(r.out[:0], span.Text(r.src))
+	r.out = r.scoped.qualify(r.scopes.at(span.Start), r.out[:0], span.Text(r.src))
 	r.add(id.ID(), sym, Declaration, false)
 }
 
@@ -332,7 +354,7 @@ func (r *resolver) reference(name ast.Name, sym Symbol) {
 
 func (r *resolver) resolveText(name ast.Name, text string, sym Symbol) {
 	ref := reference{text: text, form: name.Token(), sym: sym, at: name.Span().Start}
-	fallback := r.resolve(r.scopes.at(ref.at), ref)
+	fallback := r.resolve(r.scoped, r.scopes.at(ref.at), ref)
 	r.add(name.ID(), sym, Reference, fallback)
 }
 
@@ -350,13 +372,25 @@ func (r *resolver) add(id ast.NodeID, sym Symbol, role Role, fallback bool) {
 	if len(r.out) == 0 {
 		return
 	}
-	at, ok := r.interned[string(r.out)]
-	if !ok {
-		at = uint32(len(r.text))
-		r.text = append(r.text, r.out...)
-		r.interned[string(r.out)] = at
+	hash := maphash.Bytes(r.seed, r.out)
+	at, ok := r.interned[hash]
+	if !ok || !bytes.Equal(r.text[at:min(int(at)+len(r.out), len(r.text))], r.out) {
+		at = r.remember(hash).at
 	}
-	r.entries = append(r.entries, entry{id: id, at: at, length: uint32(len(r.out)), symbol: sym, role: role, fallback: fallback})
+	r.record(id, sym, role, fallback, span{at, uint32(len(r.out))})
+}
+
+func (r *resolver) remember(hash uint64) span {
+	at := uint32(len(r.text))
+	r.text = append(r.text, r.out...)
+	if _, taken := r.interned[hash]; !taken {
+		r.interned[hash] = at
+	}
+	return span{at, uint32(len(r.out))}
+}
+
+func (r *resolver) record(id ast.NodeID, sym Symbol, role Role, fallback bool, name span) {
+	r.entries = append(r.entries, entry{id: id, at: name.at, length: name.length, symbol: sym, role: role, fallback: fallback})
 }
 
 func (r *resolver) canonical(text string) string {

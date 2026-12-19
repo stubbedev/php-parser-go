@@ -43,11 +43,14 @@ func (r Resolved) Effective() string {
 }
 
 type Table struct {
-	entries []entry
-	text    string
-	scopes  scopes
-	shape   string
+	entries     []entry
+	text        string
+	scopes      scopes
+	imports     []importAt
+	shapeLength uint32
 }
+
+func (t *Table) shape() string { return t.text[:t.shapeLength] }
 
 type entry struct {
 	id       ast.NodeID
