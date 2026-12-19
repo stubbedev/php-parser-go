@@ -62,7 +62,7 @@ func namedType(a *types.Arena, name ast.Name, src Source) (types.Type, bool) {
 	if r, ok := src.Names.Lookup(name.ID()); ok {
 		return a.Class(r.Name), true
 	}
-	if ref, ok := classNamed(name, src); ok {
+	if ref, ok := ClassNamed(name, src); ok {
 		return a.Named(ref.Name, ref.Late), true
 	}
 	return a.Keyword(strings.ToLower(name.Span().Text(src.Text)))

@@ -33,10 +33,7 @@ func (s *scanner) valueType(e ast.Expr) types.Type {
 	case ast.KindInterpolatedString:
 		return a.String(0)
 	case ast.KindMagicConst:
-		if ast.Narrow[ast.MagicConst](e).Token() == token.LineConst {
-			return a.IntRange(types.Range{Min: 1, HasMin: true})
-		}
-		return a.String(0)
+		return MagicConstType(a, ast.Narrow[ast.MagicConst](e).Token())
 	case ast.KindConstFetch:
 		return s.constFetch(ast.Narrow[ast.ConstFetch](e))
 	case ast.KindClassConstFetch:
@@ -53,6 +50,13 @@ func (s *scanner) valueType(e ast.Expr) types.Type {
 		}
 	}
 	return types.Type{}
+}
+
+func MagicConstType(a *types.Arena, k token.Kind) types.Type {
+	if k == token.LineConst {
+		return a.IntRange(types.Range{Min: 1, HasMin: true})
+	}
+	return a.String(0)
 }
 
 func LiteralType(a *types.Arena, lit ast.Literal, src string) types.Type {
@@ -110,15 +114,15 @@ type ClassRef struct {
 
 func ClassOf(e ast.Expr, src Source) (ClassRef, bool) {
 	if fetch, ok := ast.As[ast.ConstFetch](e); ok {
-		return classNamed(fetch.Name(), src)
+		return ClassNamed(fetch.Name(), src)
 	}
 	if name, ok := ast.As[ast.Name](e); ok {
-		return classNamed(name, src)
+		return ClassNamed(name, src)
 	}
 	return ClassRef{}, false
 }
 
-func classNamed(name ast.Name, src Source) (ClassRef, bool) {
+func ClassNamed(name ast.Name, src Source) (ClassRef, bool) {
 	if r, ok := src.Names.Lookup(name.ID()); ok {
 		return ClassRef{Name: r.Name}, true
 	}

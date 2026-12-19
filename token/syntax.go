@@ -233,6 +233,9 @@ const (
 const (
 	TextConstructor        = "__construct"
 	TextInvoke             = "__invoke"
+	TextCall               = "__call"
+	TextCallStatic         = "__callStatic"
+	TextGet                = "__get"
 	TextDefine             = "define"
 	TextClassAlias         = "class_alias"
 	TextDirname            = "dirname"
