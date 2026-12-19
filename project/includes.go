@@ -22,7 +22,7 @@ func (x *Index) ConstantValue(name string) (string, bool) {
 }
 
 func (x *Index) constantValue(name string, seen map[string]bool) (string, bool) {
-	key := constantKey(name)
+	key := foldNamespace.key(name)
 	if seen[key] {
 		return "", false
 	}

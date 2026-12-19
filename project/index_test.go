@@ -271,3 +271,21 @@ func TestBuiltinsWinOverPolyfills(t *testing.T) {
 		}
 	}
 }
+
+func TestLongNamesFoldLikeShortOnes(t *testing.T) {
+	namespace := strings.Repeat(`Segment\`, 40)
+	fsys := rooted(fstest.MapFS{"long.php": file(`<?php namespace ` + namespace + `Last; class Long {} const VALUE = 1;`)})
+	x := project.New(nil, token.Latest)
+	if err := x.Parse(fsys, abs("long.php")); err != nil {
+		t.Fatal(err)
+	}
+	class := namespace + `Last\Long`
+	constant := strings.ToLower(namespace) + `last\VALUE`
+	if pathOf(x.Class(strings.ToUpper(class))) != "long.php" || pathOf(x.Constant(constant)) != "long.php" {
+		t.Errorf("a %d-byte class or constant name was not found", len(class))
+	}
+	x.Remove(abs("long.php")[0])
+	if pathOf(x.Class(class)) != "none" || pathOf(x.Constant(constant)) != "none" {
+		t.Error("a long name outlived its file")
+	}
+}
