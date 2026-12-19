@@ -34,6 +34,9 @@ const (
 	nameSelfOut               = "self-out"
 	nameThisOut               = "this-out"
 	nameDeprecated            = "deprecated"
+	nameInternal              = "internal"
+	nameImmutable             = "immutable"
+	namePure                  = "pure"
 
 	prefixPsalm   = "psalm-"
 	prefixPHPStan = "phpstan-"

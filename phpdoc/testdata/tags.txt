@@ -24,3 +24,8 @@
 "@phpstan-self-out self<T>" `self-out prefix=2 type=self<T>`
 "@deprecated since 2.0" `deprecated desc="since 2.0"`
 "@ORM\\Column(type=\"string\")" `other desc="(type=\"string\")"`
+"@internal" `internal`
+"@final" `final`
+"@psalm-immutable" `immutable prefix=1`
+"@readonly" `readonly`
+"@phpstan-pure" `pure prefix=2`

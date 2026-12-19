@@ -1,5 +1,7 @@
 package phpdoc
 
+import "github.com/stubbedev/php-parser-go/token"
+
 type TypeKind uint8
 
 const (
@@ -143,6 +145,11 @@ const (
 	TagParamOut
 	TagSelfOut
 	TagDeprecated
+	TagInternal
+	TagFinal
+	TagImmutable
+	TagReadonly
+	TagPure
 	numTagKinds
 )
 
@@ -180,6 +187,11 @@ var tagSpecs = [numTagKinds]tagSpec{
 	TagParamOut:      {nameParamOut, []string{nameParamOut}, (*parser).varTag},
 	TagSelfOut:       {nameSelfOut, []string{nameSelfOut, nameThisOut}, (*parser).typeTag},
 	TagDeprecated:    {nameDeprecated, []string{nameDeprecated}, (*parser).noGrammar},
+	TagInternal:      {nameInternal, []string{nameInternal}, (*parser).noGrammar},
+	TagFinal:         {token.TextFinal, []string{token.TextFinal}, (*parser).noGrammar},
+	TagImmutable:     {nameImmutable, []string{nameImmutable}, (*parser).noGrammar},
+	TagReadonly:      {token.TextReadonly, []string{token.TextReadonly}, (*parser).noGrammar},
+	TagPure:          {namePure, []string{namePure}, (*parser).noGrammar},
 }
 
 var tagNames = func() map[string]tagName {
