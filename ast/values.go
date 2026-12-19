@@ -1,6 +1,8 @@
 package ast
 
 import (
+	"iter"
+
 	"github.com/stubbedev/php-parser-go/lexer"
 	"github.com/stubbedev/php-parser-go/token"
 )
@@ -12,6 +14,25 @@ func (f *File) ReturnedArray() (Array, bool) {
 		}
 	}
 	return Array{}, false
+}
+
+func (p Program) TopLevel() iter.Seq[Stmt] {
+	return func(yield func(Stmt) bool) {
+		for _, s := range p.Stmts().All() {
+			ns, ok := As[Namespace](s)
+			if !ok || !ns.Braced() {
+				if !yield(s) {
+					return
+				}
+				continue
+			}
+			for _, inner := range ns.Stmts().All() {
+				if !yield(inner) {
+					return
+				}
+			}
+		}
+	}
 }
 
 func StringValue(e Expr, src string) (string, bool) {

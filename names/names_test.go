@@ -196,6 +196,18 @@ func TestClassResolvesWhereItIsWritten(t *testing.T) {
 	}
 }
 
+func TestNamespaceAt(t *testing.T) {
+	const src = "<?php\nnamespace A\\B;\n$x;\nnamespace C { $y; }\nnamespace { $z; }\n"
+	tree, err := parser.Parse(src, token.Latest)
+	tree = treetest.Keep(t, tree, err)
+	table := names.Resolve(tree, src)
+	for _, c := range []struct{ at, want string }{{"<?php", ""}, {"$x", "A\\B"}, {"$y", "C"}, {"$z", ""}} {
+		if got := table.Namespace(uint32(strings.Index(src, c.at))); got != c.want {
+			t.Errorf("namespace at %s: %q, want %q", c.at, got, c.want)
+		}
+	}
+}
+
 func TestLookupFindsEveryEntry(t *testing.T) {
 	const src = `<?php namespace N; use A\B; new B; f(); C;`
 	tree, err := parser.Parse(src, token.Latest)

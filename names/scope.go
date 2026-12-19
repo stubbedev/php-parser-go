@@ -110,3 +110,5 @@ func (t *Table) Class(name string, at uint32) string {
 	b.resolve(t.scopes.at(at), reference{text: name, form: formOf(name), sym: Class, at: at})
 	return string(b.out)
 }
+
+func (t *Table) Namespace(at uint32) string { return t.scopes.at(at).namespace }
