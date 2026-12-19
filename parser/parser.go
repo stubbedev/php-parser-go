@@ -72,6 +72,7 @@ type workspace struct {
 	b      *ast.Builder
 	tokens *tokenBuffer
 	stmts  []ast.Stmt
+	p      parser
 }
 
 type tokenBuffer struct {
@@ -92,6 +93,7 @@ func takeWorkspace() *workspace {
 func (w *workspace) release(stmts []ast.Stmt) {
 	clear(stmts)
 	w.stmts = stmts[:0]
+	w.p = parser{}
 	workspaces.Put(w)
 }
 
@@ -137,7 +139,8 @@ func run(in input) (*ast.File, error) {
 func (w *workspace) parse(in input, all, toks []lexer.Token, inc *increment) (*ast.File, error) {
 	src, b := in.src, w.b
 	shebang := shebangOf(src, all)
-	p := &parser{src: src, version: in.version, b: b, toks: toks, stmts: w.stmts}
+	w.p = parser{src: src, version: in.version, b: b, toks: toks, stmts: w.stmts}
+	p := &w.p
 	r := reader{p: p, shebang: shebang.End}
 	if inc != nil && inc.from != nil {
 		u := inc.from.unchanged
@@ -161,7 +164,7 @@ func (w *workspace) parse(in input, all, toks []lexer.Token, inc *increment) (*a
 	slices.SortStableFunc(p.errors, func(a, b ast.Error) int { return cmp.Compare(a.Start, b.Start) })
 	root := b.AddProgram(ast.ProgramData{Span: ast.Span{End: uint32(len(src))}, Stmts: ast.NodesOf(b, p.stmts)})
 	file, err := b.Finish(root)
-	w.release(p.stmts)
+	defer w.release(p.stmts)
 	if err != nil {
 		return nil, fmt.Errorf(errParsing, len(src), err)
 	}
