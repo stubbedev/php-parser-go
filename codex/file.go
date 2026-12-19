@@ -147,11 +147,12 @@ type adaptationRecord struct {
 }
 
 type assertRecord struct {
-	target  text
-	typ     types.ID
-	kind    AssertKind
-	negated bool
-	_       [2]uint8
+	target   text
+	typ      types.ID
+	kind     AssertKind
+	negated  bool
+	equality bool
+	_        [1]uint8
 }
 
 type constantRecord struct {
@@ -424,6 +425,7 @@ func (a Assertion) Target() string   { return a.f.str(a.r().target) }
 func (a Assertion) Type() types.Type { return a.f.typ(a.r().typ) }
 func (a Assertion) Kind() AssertKind { return a.r().kind }
 func (a Assertion) Negated() bool    { return a.r().negated }
+func (a Assertion) Equality() bool   { return a.r().equality }
 
 type Constant struct {
 	f *File

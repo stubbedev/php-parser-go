@@ -186,6 +186,7 @@ func (s *scanner) assertions(doc *phpdoc.Doc) list {
 			}
 			s.f.asserts = append(s.f.asserts, assertRecord{
 				target: s.intern(s.variableName(t)), typ: id, kind: k.kind, negated: t.Flags&phpdoc.TagNegated != 0,
+				equality: t.Flags&phpdoc.TagEquality != 0,
 			})
 		}
 	}
