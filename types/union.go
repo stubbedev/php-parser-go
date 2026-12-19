@@ -163,8 +163,8 @@ func (a *Arena) shapeParams(shape Type) (Type, Type) {
 	if key.IsNil() {
 		return a.Never(), a.Never()
 	}
-	if shape.IsList() {
-		key = a.listKey()
+	if shape.IsList() && shape.Unsealed() {
+		key = a.Union(key, a.listKey())
 	}
 	return key, value
 }

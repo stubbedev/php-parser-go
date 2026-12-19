@@ -311,6 +311,9 @@ func (c *Checker) inNamed(y, x Type) bool {
 	}
 	for i := range min(y.Len(), lifted.Len()) {
 		want, got := y.At(i), lifted.At(i)
+		if isMixed(got) {
+			continue
+		}
 		var fits bool
 		switch c.h.Variance(y.Class(), i) {
 		case Covariant:
@@ -529,15 +532,19 @@ func (c *Checker) signatureIn(y, x Type) bool {
 			required++
 		}
 	}
-	if required > y.Len() {
+	if required > y.Len() && !lastVariadic(y) {
 		return false
 	}
-	for i := range y.Len() {
-		got, ok := paramAt(x, i)
+	for i := range max(y.Len(), required) {
+		want, ok := paramAt(y, i)
 		if !ok {
 			return false
 		}
-		if !c.contains(got.ParamType(), y.At(i).ParamType()) {
+		got, ok := paramAt(x, i)
+		if !ok {
+			continue
+		}
+		if !c.contains(got.ParamType(), want.ParamType()) {
 			return false
 		}
 	}
@@ -547,12 +554,17 @@ func (c *Checker) signatureIn(y, x Type) bool {
 	return true
 }
 
+func lastVariadic(callable Type) bool {
+	n := callable.Len()
+	return n > 0 && callable.At(n-1).Variadic()
+}
+
 func paramAt(callable Type, i int) (Type, bool) {
 	if i < callable.Len() {
 		return callable.At(i), true
 	}
-	if n := callable.Len(); n > 0 && callable.At(n-1).Variadic() {
-		return callable.At(n - 1), true
+	if lastVariadic(callable) {
+		return callable.At(callable.Len() - 1), true
 	}
 	return Type{}, false
 }
