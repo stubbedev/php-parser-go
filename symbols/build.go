@@ -3,7 +3,6 @@ package symbols
 import (
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 
@@ -96,20 +95,11 @@ func Build(tree *ast.File, src string, table *names.Table) *Table {
 	b.src, b.names = src, table
 	b.top, b.local = consteval.New(src, table), consteval.New(src, table)
 	b.walk(tree.Program())
-	return &Table{
-		version:   tree.Version,
-		mode:      tree.Mode,
-		classes:   slices.Clone(b.t.classes),
-		members:   slices.Clone(b.t.members),
-		params:    slices.Clone(b.t.params),
-		functions: slices.Clone(b.t.functions),
-		constants: slices.Clone(b.t.constants),
-		includes:  slices.Clone(b.t.includes),
-		aliases:   slices.Clone(b.t.aliases),
-		parts:     slices.Clone(b.t.parts),
-		names:     slices.Clone(b.t.names),
-		text:      string(b.text),
-	}
+	l := b.t.layout()
+	l.text = uint32(len(b.text))
+	t := &Table{version: tree.Version, mode: tree.Mode}
+	l.cut(t, l.pack(b.t.records(), b.text))
+	return t
 }
 
 func (b *builder) release() {

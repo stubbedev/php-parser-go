@@ -41,8 +41,7 @@ var tableFormat = cache.Format{Name: encodingName, Magic: encodingMagic, Number:
 	})
 })}
 
-type header struct {
-	cache.Header
+type layout struct {
 	classes   uint32
 	members   uint32
 	params    uint32
@@ -53,8 +52,13 @@ type header struct {
 	parts     uint32
 	names     uint32
 	text      uint32
-	body      uint32
-	sum       uint32
+}
+
+type header struct {
+	cache.Header
+	layout
+	body uint32
+	sum  uint32
 }
 
 //nolint:gosec // The header is written and read as its own bytes.
@@ -73,10 +77,58 @@ func sizeOf[T any](n uint32) int {
 	return int(unsafe.Sizeof(zero)) * int(n)
 }
 
-func (h *header) bodySize() int {
-	return sizeOf[classRecord](h.classes) + sizeOf[memberRecord](h.members) + sizeOf[paramRecord](h.params) +
-		sizeOf[functionRecord](h.functions) + sizeOf[constantRecord](h.constants) + sizeOf[includeRecord](h.includes) + sizeOf[aliasRecord](h.aliases) + sizeOf[partRecord](h.parts) +
-		sizeOf[text](h.names) + int(h.text)
+func (l layout) size() int {
+	return sizeOf[classRecord](l.classes) + sizeOf[memberRecord](l.members) + sizeOf[paramRecord](l.params) +
+		sizeOf[functionRecord](l.functions) + sizeOf[constantRecord](l.constants) + sizeOf[includeRecord](l.includes) + sizeOf[aliasRecord](l.aliases) + sizeOf[partRecord](l.parts) +
+		sizeOf[text](l.names) + int(l.text)
+}
+
+func (t *Table) layout() layout {
+	return layout{
+		classes:   uint32(len(t.classes)),
+		members:   uint32(len(t.members)),
+		params:    uint32(len(t.params)),
+		functions: uint32(len(t.functions)),
+		constants: uint32(len(t.constants)),
+		includes:  uint32(len(t.includes)),
+		aliases:   uint32(len(t.aliases)),
+		parts:     uint32(len(t.parts)),
+		names:     uint32(len(t.names)),
+		text:      uint32(len(t.text)),
+	}
+}
+
+//nolint:gosec // The body is a block of 4-byte words, the alignment of every record.
+func (l layout) block() []byte {
+	size := l.size()
+	words := make([]uint32, (size+wordSize-1)/wordSize)
+	return unsafe.Slice((*byte)(unsafe.Pointer(unsafe.SliceData(words))), size)
+}
+
+func (l layout) pack(records [numRecords][]byte, text []byte) []byte {
+	body := l.block()
+	at := 0
+	for _, s := range records {
+		at += copy(body[at:], s)
+	}
+	copy(body[at:], text)
+	return body
+}
+
+//nolint:gosec // The text section is the tail of the body.
+func (l layout) cut(t *Table, body []byte) {
+	body = cut(&t.classes, body, l.classes)
+	body = cut(&t.members, body, l.members)
+	body = cut(&t.params, body, l.params)
+	body = cut(&t.functions, body, l.functions)
+	body = cut(&t.constants, body, l.constants)
+	body = cut(&t.includes, body, l.includes)
+	body = cut(&t.aliases, body, l.aliases)
+	body = cut(&t.parts, body, l.parts)
+	body = cut(&t.names, body, l.names)
+	if len(body) > 0 {
+		t.text = unsafe.String(unsafe.SliceData(body), len(body))
+	}
 }
 
 //nolint:gosec // Records hold only fixed-size integers and are stored as their bytes.
@@ -96,28 +148,22 @@ func cut[T any](dst *[]T, body []byte, n uint32) []byte {
 	return body[size:]
 }
 
-func (t *Table) sections() [][]byte {
-	return [][]byte{
+const numRecords = 9
+
+func (t *Table) records() [numRecords][]byte {
+	return [numRecords][]byte{
 		bytesOf(t.classes), bytesOf(t.members), bytesOf(t.params), bytesOf(t.functions),
-		bytesOf(t.constants), bytesOf(t.includes), bytesOf(t.aliases), bytesOf(t.parts), bytesOf(t.names), []byte(t.text),
+		bytesOf(t.constants), bytesOf(t.includes), bytesOf(t.aliases), bytesOf(t.parts), bytesOf(t.names),
 	}
 }
 
+//nolint:gosec // The text is only written out, never changed.
+func (t *Table) textBytes() []byte { return unsafe.Slice(unsafe.StringData(t.text), len(t.text)) }
+
 func (t *Table) Encode(w io.Writer, src string) error {
-	h := header{
-		Header:    tableFormat.Header(cache.Source{Text: src, Version: t.version, Mode: t.mode}),
-		classes:   uint32(len(t.classes)),
-		members:   uint32(len(t.members)),
-		params:    uint32(len(t.params)),
-		functions: uint32(len(t.functions)),
-		constants: uint32(len(t.constants)),
-		includes:  uint32(len(t.includes)),
-		aliases:   uint32(len(t.aliases)),
-		parts:     uint32(len(t.parts)),
-		names:     uint32(len(t.names)),
-		text:      uint32(len(t.text)),
-	}
-	sections := t.sections()
+	h := header{Header: tableFormat.Header(cache.Source{Text: src, Version: t.version, Mode: t.mode}), layout: t.layout()}
+	records := t.records()
+	sections := append(records[:], t.textBytes())
 	for _, s := range sections {
 		h.body = crc32.Update(h.body, cache.Castagnoli, s)
 	}
@@ -133,7 +179,6 @@ func (t *Table) Encode(w io.Writer, src string) error {
 	return nil
 }
 
-//nolint:gosec // The text section is the tail of the block read for this table.
 func Decode(r io.Reader, src string, version token.Version, mode lexer.Mode) (*Table, error) {
 	var h header
 	if err := cache.ReadFull(r, h.bytes()); err != nil {
@@ -142,27 +187,14 @@ func Decode(r io.Reader, src string, version token.Version, mode lexer.Mode) (*T
 	if err := h.Check(tableFormat, cache.Source{Text: src, Version: version, Mode: mode}, h.intact); err != nil {
 		return nil, err
 	}
-	size := h.bodySize()
-	words := make([]uint32, (size+wordSize-1)/wordSize)
-	body := unsafe.Slice((*byte)(unsafe.Pointer(unsafe.SliceData(words))), size)
+	body := h.block()
 	if err := cache.ReadFull(r, body); err != nil {
-		return nil, fmt.Errorf(errDecodingBody, size, err)
+		return nil, fmt.Errorf(errDecodingBody, len(body), err)
 	}
 	if crc32.Checksum(body, cache.Castagnoli) != h.body {
 		return nil, fmt.Errorf(errBodyChecksum, ErrCorrupt)
 	}
 	t := &Table{version: version, mode: mode}
-	body = cut(&t.classes, body, h.classes)
-	body = cut(&t.members, body, h.members)
-	body = cut(&t.params, body, h.params)
-	body = cut(&t.functions, body, h.functions)
-	body = cut(&t.constants, body, h.constants)
-	body = cut(&t.includes, body, h.includes)
-	body = cut(&t.aliases, body, h.aliases)
-	body = cut(&t.parts, body, h.parts)
-	body = cut(&t.names, body, h.names)
-	if len(body) > 0 {
-		t.text = unsafe.String(unsafe.SliceData(body), len(body))
-	}
+	h.cut(t, body)
 	return t, nil
 }
