@@ -2,6 +2,7 @@ package hostfs_test
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -27,9 +28,9 @@ func TestOS(t *testing.T) {
 		t.Errorf("IsDir(%q) and IsDir(%q) disagree with the host", dir, file)
 	}
 	var walked []string
-	err = hostfs.WalkDir(hostfs.OS(), dir, func(abs string, _ os.DirEntry, err error) error {
-		walked = append(walked, abs)
-		return err
+	err = hostfs.Walk(hostfs.OS(), dir, func(abs string, _ bool) bool {
+		walked = append(walked, strings.Clone(abs))
+		return true
 	})
 	if err != nil || !slices.Equal(walked, []string{dir, file}) {
 		t.Errorf("walked %q, %v", walked, err)
@@ -76,9 +77,9 @@ func TestReader(t *testing.T) {
 	}
 }
 
-func TestWalkDirMatchesFSWalk(t *testing.T) {
+func TestWalkMatchesFSWalk(t *testing.T) {
 	dir := t.TempDir()
-	files := []string{"a.php", "b/c.php", "b/d/e.php", "b/d/f.php", "skip/x.php", "stop/1.txt", "stop/2.txt", "z.txt"}
+	files := []string{"a.php", "b/c.php", "b/d/e.php", "b/d/f.php", "b/Z.php", "skip/x.php", "z.txt"}
 	mapped := fstest.MapFS{}
 	for _, f := range files {
 		abs := filepath.Join(dir, filepath.FromSlash(f))
@@ -90,19 +91,15 @@ func TestWalkDirMatchesFSWalk(t *testing.T) {
 		}
 		mapped[hostfs.Name(abs)] = &fstest.MapFile{}
 	}
-	walk := func(fsys fs.FS, root string) ([]string, error) {
-		var seen []string
-		err := hostfs.WalkDir(fsys, root, func(abs string, d fs.DirEntry, err error) error {
-			seen = append(seen, abs)
-			switch {
-			case err != nil:
-				return err
-			case d.IsDir() && d.Name() == "skip":
-				return fs.SkipDir
-			case d.Name() == "1.txt":
-				return fs.SkipDir
-			}
-			return nil
+	type visited struct {
+		path string
+		dir  bool
+	}
+	walk := func(fsys fs.FS, root string) ([]visited, error) {
+		var seen []visited
+		err := hostfs.Walk(fsys, root, func(abs string, dir bool) bool {
+			seen = append(seen, visited{strings.Clone(abs), dir})
+			return filepath.Base(abs) != "skip"
 		})
 		return seen, err
 	}
@@ -110,7 +107,57 @@ func TestWalkDirMatchesFSWalk(t *testing.T) {
 		got, gotErr := walk(hostfs.OS(), root)
 		want, wantErr := walk(mapped, root)
 		if !slices.Equal(got, want) || errors.Is(gotErr, fs.ErrNotExist) != errors.Is(wantErr, fs.ErrNotExist) {
-			t.Errorf("WalkDir(%q):\n host %q, %v\n fs   %q, %v", root, got, gotErr, want, wantErr)
+			t.Errorf("Walk(%q):\n host %v, %v\n fs   %v, %v", root, got, gotErr, want, wantErr)
 		}
+	}
+}
+
+func TestWalkVisitsLinksWithoutFollowing(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "real"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "real", "a.php"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "real"), filepath.Join(dir, "link")); err != nil {
+		t.Skipf("no symbolic links here: %v", err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if i := slices.IndexFunc(entries, func(e fs.DirEntry) bool { return e.Name() == "link" }); entries[i].Type()&fs.ModeSymlink == 0 {
+		t.Skip("this system's directory listing does not report symbolic links")
+	}
+	var got []string
+	err = hostfs.Walk(hostfs.OS(), dir, func(abs string, dir bool) bool {
+		got = append(got, fmt.Sprintf("%s %t", filepath.Base(abs), dir))
+		return true
+	})
+	want := []string{filepath.Base(dir) + " true", "link false", "real true", "a.php false"}
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("Walk = %q, %v; want %q", got, err, want)
+	}
+}
+
+func TestReaderPaths(t *testing.T) {
+	long := t.TempDir()
+	for len(long) < 600 {
+		long = filepath.Join(long, strings.Repeat("d", 50))
+	}
+	if err := os.MkdirAll(long, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(long, "a.php")
+	if err := os.WriteFile(file, []byte("<?php"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := hostfs.NewReader(hostfs.OS())
+	if data, err := r.Read(file); err != nil || string(data) != "<?php" {
+		t.Errorf("Read of a %d-byte path = %q, %v", len(file), data, err)
+	}
+	if _, err := r.Read(file + "\x00.txt"); err == nil {
+		t.Error("Read of a path with a NUL byte succeeded")
 	}
 }

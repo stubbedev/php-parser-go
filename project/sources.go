@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"unsafe"
@@ -44,17 +45,19 @@ func (w Workspace) Sources() ([]string, error) {
 	}
 	var files []string
 	walk := func(root string) error {
-		return hostfs.WalkDir(w.FS, root, func(p string, d fs.DirEntry, err error) error {
-			switch {
-			case err != nil:
-				return fmt.Errorf(errWalking, p, err)
-			case skip[hostfs.Key(p)] && d.IsDir():
-				return fs.SkipDir
-			case !skip[hostfs.Key(p)] && !d.IsDir() && hostfs.HasSuffix(p, phpExtension):
-				files = append(files, p)
+		err := hostfs.Walk(w.FS, root, func(p string, dir bool) bool {
+			if skip[hostfs.Key(p)] {
+				return false
 			}
-			return nil
+			if !dir && hostfs.HasSuffix(p, phpExtension) {
+				files = append(files, strings.Clone(p))
+			}
+			return true
 		})
+		if err != nil {
+			return fmt.Errorf(errWalking, root, err)
+		}
+		return nil
 	}
 	if w.Autoload != nil {
 		skip[hostfs.Key(w.Autoload.VendorDir())] = true

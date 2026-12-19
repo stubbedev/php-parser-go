@@ -12,7 +12,7 @@ import (
 const opOpen = "open"
 
 func (r *Reader) readHost(abs string) ([]byte, error) {
-	fd, err := retry(func() (int, error) { return syscall.Open(abs, syscall.O_RDONLY|syscall.O_CLOEXEC, 0) })
+	fd, err := openPath(abs, syscall.O_RDONLY|syscall.O_CLOEXEC)
 	if err != nil {
 		return nil, &fs.PathError{Op: opOpen, Path: abs, Err: err}
 	}
