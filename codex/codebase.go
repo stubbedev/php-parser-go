@@ -45,6 +45,7 @@ type Codebase struct {
 	visiting []string
 	parents  []*class
 	scratch  []resolved
+	owners   []owner
 	checkers sync.Pool
 }
 
@@ -367,11 +368,12 @@ func (c *Codebase) inherit(cl *class, name string) {
 	if len(p.ancestors) == 0 {
 		return
 	}
-	bind := binding(p.decl, cut(cl.args, args))
 	for _, a := range p.ancestors {
 		first := len(cl.args)
 		for _, arg := range cut(p.args, a.args) {
-			cl.args = append(cl.args, cl.ownArena().Map(arg, bind))
+			cl.args = append(cl.args, cl.ownArena().Map(arg, func(atom types.Type) (types.Type, bool) {
+				return p.decl.argOf(cut(cl.args, args), atom)
+			}))
 		}
 		if !cl.addAncestor(a.cls, list{uint32(first), uint32(len(cl.args) - first)}) {
 			cl.args = cl.args[:first]
@@ -442,19 +444,26 @@ func templateArg(t Template, arena func() *types.Arena) types.Type {
 	return arena().Mixed(types.MixedAny)
 }
 
-func binding(owner ClassLike, args []types.Type) types.Mapping {
-	return func(atom types.Type) (types.Type, bool) {
-		if atom.Kind() != types.KindTemplate || !strings.EqualFold(atom.Owner(), owner.Name()) {
-			return types.Type{}, false
-		}
-		for i, t := range cut(owner.f.templates, owner.r().templates) {
-			if i < len(args) && owner.f.str(t.name) == atom.Name() {
-				return args[i], true
-			}
-		}
-		return types.Type{}, false
+func (c ClassLike) argOf(args []types.Type, atom types.Type) (types.Type, bool) {
+	if i, ok := c.templateIndex(atom); ok && i < len(args) {
+		return args[i], true
 	}
+	return types.Type{}, false
 }
+
+func (c ClassLike) templateIndex(atom types.Type) (int, bool) {
+	if atom.Kind() != types.KindTemplate || !strings.EqualFold(atom.Owner(), c.Name()) {
+		return 0, false
+	}
+	for i, t := range cut(c.f.templates, c.r().templates) {
+		if c.f.str(t.name) == atom.Name() {
+			return i, true
+		}
+	}
+	return 0, false
+}
+
+func unbound(types.Type) (types.Type, bool) { return types.Type{}, false }
 
 func compareMember(kind symbols.MemberKind, name string, r *resolved) int {
 	if c := cmp.Compare(r.kind, kind); c != 0 {
@@ -469,8 +478,9 @@ func compareMember(kind symbols.MemberKind, name string, r *resolved) int {
 func compareResolved(a, b resolved) int { return compareMember(b.kind, b.name, &a) }
 
 type memberSet struct {
-	cl  *class
-	out []resolved
+	cl     *class
+	out    []resolved
+	owners []owner
 }
 
 func (s *memberSet) add(r resolved) { s.out = append(s.out, r) }
@@ -491,7 +501,7 @@ func (d directParents) inherited() [2][]*class {
 }
 
 func (c *Codebase) members(cl *class, direct directParents) {
-	set := memberSet{cl: cl, out: c.scratch[:0]}
+	set := memberSet{cl: cl, out: c.scratch[:0], owners: c.owners[:0]}
 	f, own := cl.decl.f, cl.decl.r().members
 	for _, keep := range [...]func(*memberRecord) bool{declaredOnly, pseudoOnly} {
 		for i := own.first; i < own.first+own.count; i++ {
@@ -516,29 +526,40 @@ func (c *Codebase) members(cl *class, direct directParents) {
 	set.out = slices.CompactFunc(set.out, func(a, b resolved) bool { return compareResolved(a, b) == 0 })
 	set.inheritDocs()
 	cl.members = slices.Clone(set.out)
-	c.scratch = set.out[:0]
+	c.scratch, c.owners = set.out[:0], set.owners[:0]
 }
 
 func (s *memberSet) owner(from *class, o owner) owner {
 	return owner(s.cl.ancestorIndex(from.declaring(o).Name()))
 }
 
+func (s *memberSet) mapOwners(from *class) {
+	s.owners = append(s.owners[:0], s.owner(from, ownClass))
+	for i := range from.ancestors {
+		s.owners = append(s.owners, s.owner(from, owner(i)))
+	}
+}
+
+func (s *memberSet) mapped(o owner) owner { return s.owners[o-ownClass] }
+
 func (s *memberSet) addInherited(p *class, keep func(*memberRecord) bool) {
+	s.mapOwners(p)
 	for _, r := range p.members {
 		if !keep(p.memberOf(&r).r()) {
 			continue
 		}
-		r.owner, r.docsOwner = s.owner(p, r.owner), s.owner(p, r.docsOwner)
+		r.owner, r.docsOwner = s.mapped(r.owner), s.mapped(r.docsOwner)
 		s.add(r)
 	}
 }
 
 func (s *memberSet) addTrait(t *class, keep func(*memberRecord) bool) {
+	s.mapOwners(t)
 	for _, r := range t.members {
 		if !keep(t.memberOf(&r).r()) {
 			continue
 		}
-		r.owner, r.docsOwner = s.owner(t, r.owner), s.owner(t, r.docsOwner)
+		r.owner, r.docsOwner = s.mapped(r.owner), s.mapped(r.docsOwner)
 		for a := range s.cl.decl.Adaptations() {
 			if !strings.EqualFold(a.Method(), r.name) || a.Trait() != token.TextNone && !strings.EqualFold(a.Trait(), t.decl.Name()) {
 				continue
@@ -639,15 +660,27 @@ func (k Class) ArgsOf(ancestorName string) ([]types.Type, bool) {
 
 func (k Class) Binding(dst *types.Arena, named types.Type) types.Mapping {
 	decl := k.c.decl
-	args := make([]types.Type, decl.NumTemplates())
-	for i := range args {
-		if i < named.Len() {
-			args[i] = named.At(i)
-		} else {
-			args[i] = templateArg(decl.Template(i), func() *types.Arena { return dst })
-		}
+	if decl.NumTemplates() == 0 {
+		return unbound
 	}
-	return binding(decl, args)
+	return func(atom types.Type) (types.Type, bool) {
+		return decl.boundArg(dst, named, atom)
+	}
+}
+
+func (k Class) Bind(dst *types.Arena, named, atom types.Type) (types.Type, bool) {
+	return k.c.decl.boundArg(dst, named, atom)
+}
+
+func (c ClassLike) boundArg(dst *types.Arena, named, atom types.Type) (types.Type, bool) {
+	i, ok := c.templateIndex(atom)
+	switch {
+	case !ok:
+		return types.Type{}, false
+	case i < named.Len():
+		return named.At(i), true
+	}
+	return templateArg(c.Template(i), func() *types.Arena { return dst }), true
 }
 
 func (k Class) member(kind symbols.MemberKind, name string) (Lookup, bool) {
@@ -690,13 +723,13 @@ func (l Lookup) inClass(dst *types.Arena, t types.Type, o owner) types.Type {
 	}
 	from := l.c.ancestors[o]
 	decl := from.cls.decl
-	bind := binding(decl, cut(l.c.args, from.args))
+	args := cut(l.c.args, from.args)
 	trait := decl.Kind() == symbols.Trait
 	return dst.Map(t, func(atom types.Type) (types.Type, bool) {
 		if atom.Kind() == types.KindNamed && strings.EqualFold(atom.Class(), decl.Name()) && (trait || atom.Late() != types.Exact) {
 			return dst.Named(l.c.decl.Name(), atom.Late()), true
 		}
-		return bind(atom)
+		return decl.argOf(args, atom)
 	})
 }
 
