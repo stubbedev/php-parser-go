@@ -1,0 +1,19 @@
+# A container type, an input type, and whether the container holds every value of the input, with the classes of testdata/project.
+`App\Collection<App\User>` `App\Users` yes
+`App\Collection<object>` `App\Users` yes
+`App\Collection<int>` `App\Users` no
+`App\Base<int, App\User>` `App\Users` yes
+`App\Base<string, App\User>` `App\Users` no
+`App\Base<int, object>` `App\Users` no
+`iterable<int, App\User>` `App\Users` yes
+`iterable<string, App\User>` `App\Users` no
+`Traversable<int, App\User>` `App\Magic` yes
+`App\Users` `App\Base<int, App\User>` no
+`class-string<App\Base>` `App\Users::class` yes
+`class-string<App\Users>` `App\Base::class` no
+`interface-string` `App\Collection::class` yes
+`interface-string` `App\Users::class` no
+callable `App\User` no
+`object{count: int}` `App\Magic` yes
+`object{count: string}` `App\Magic` no
+`object{items: array}` `App\Users` no
