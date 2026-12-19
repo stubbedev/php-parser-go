@@ -229,3 +229,13 @@ const (
 	TextPow              = "**"
 	TextPipe             = "|>"
 )
+
+const (
+	TextConstructor        = "__construct"
+	TextDefine             = "define"
+	TextClassAlias         = "class_alias"
+	TextDirname            = "dirname"
+	TextExtract            = "extract"
+	TextParseStr           = "parse_str"
+	TextDirectorySeparator = "DIRECTORY_SEPARATOR"
+)
