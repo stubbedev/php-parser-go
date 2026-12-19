@@ -195,6 +195,21 @@ func writeNodes[T View[T]](b *Builder, n int, id func(int) NodeID) Nodes[T] {
 	return Nodes[T]{b.file, at}
 }
 
+// View lends use the tree rooted at root in the builder's own memory, which
+// the next tree reuses: the tree is closed once use returns. Then it starts
+// the next tree.
+func (b *Builder) View(root Program, use func(*File)) error {
+	f, err := b.file, b.err
+	defer b.start()
+	defer func() { f.nodes, f.extra, f.docs = nil, nil, nil }()
+	if err != nil {
+		return err
+	}
+	f.root, f.nodes, f.extra, f.docs = root.id, b.nodes, b.extra, b.docs
+	use(f)
+	return nil
+}
+
 func (b *Builder) Finish(root Program) (*File, error) {
 	f, err := b.file, b.err
 	defer b.start()

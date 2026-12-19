@@ -98,15 +98,20 @@ func (f *File) Encode(w io.Writer, src string) error {
 	}
 	buf := make([]byte, headerSize, headerSize+h.diagnosticsSize())
 	buf = appendDiagnostics(buf, f.Errors, f.Warnings)
-	block := f.block()
-	h.body = crc32.Update(crc32.Checksum(buf[headerSize:], cache.Castagnoli), cache.Castagnoli, block)
+	sections := [...][]byte{packed.Bytes(f.nodes), packed.Bytes(f.extra), packed.Bytes(f.docs)}
+	h.body = crc32.Checksum(buf[headerSize:], cache.Castagnoli)
+	for _, section := range sections {
+		h.body = crc32.Update(h.body, cache.Castagnoli, section)
+	}
 	h.sum = h.checksum()
 	copy(buf, h.bytes())
 	if _, err := w.Write(buf); err != nil {
 		return fmt.Errorf(errEncoding, len(f.nodes), err)
 	}
-	if _, err := w.Write(block); err != nil {
-		return fmt.Errorf(errEncoding, len(f.nodes), err)
+	for _, section := range sections {
+		if _, err := w.Write(section); err != nil {
+			return fmt.Errorf(errEncoding, len(f.nodes), err)
+		}
 	}
 	runtime.KeepAlive(f)
 	return nil

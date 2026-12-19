@@ -68,11 +68,13 @@ func (g generated) evaluate(file string, read func(tree *ast.File, src string, t
 	if err != nil {
 		return fmt.Errorf(errReading, name, err)
 	}
-	tree, err := parser.Parse(src, token.Latest)
-	if err != nil {
+	var readErr error
+	if err := parser.Inspect(src, token.Latest, func(tree *ast.File) {
+		readErr = read(tree, src, names.Resolve(tree, src))
+	}); err != nil {
 		return fmt.Errorf(errParsing, name, err)
 	}
-	return errors.Join(read(tree, src, names.Resolve(tree, src)), tree.Close())
+	return readErr
 }
 
 func (g generated) array(file string) (consteval.Value, error) {

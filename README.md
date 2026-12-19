@@ -23,7 +23,7 @@ go get github.com/stubbedev/php-parser-go
 | `lexer` | `lexer.Lex` turns source into tokens covering every byte; `lexer.LexCode` starts inside `<?php`; `lexer.Syntax` relexes only around an edit |
 | `ast` | The syntax tree: node kinds, typed views, byte-offset spans, `ast.Walk`, and line helpers |
 | `cursor` | What an editor's cursor is in: the call argument, array key, name or member access at an offset |
-| `parser` | `parser.Parse` and `parser.ParseCode` build an `*ast.File` from source; `parser.NewDocument` reparses a changing source incrementally |
+| `parser` | `parser.Parse` and `parser.ParseCode` build an `*ast.File` from source; `parser.Inspect` lends one for a single read; `parser.NewDocument` reparses a changing source incrementally |
 | `names` | `names.Resolve` gives the fully qualified name of every class, function and constant name in a tree |
 | `phpdoc` | `Doc.Parse` reads a doc comment into its summary, description and tags, with PHPStan and Psalm types |
 | `symbols` | `symbols.Build` lists the classes, interfaces, traits, enums, members, functions, constants, class aliases and includes of a file |
@@ -261,6 +261,11 @@ methods after it are still members of the class. Constructs PHP accepts but warn
 go to `File.Warnings`. A panic inside the parser is recovered and reported as
 an error in `File.Errors`. `Parse` itself returns an error only when it cannot
 get memory for the tree.
+
+A tree read once and thrown away, as an indexer reads each file, can come
+from `parser.Inspect(src, version, use)` instead: it hands `use` the tree in
+the parser's own memory, without copying it out, and closes it when `use`
+returns.
 
 ## Edits
 

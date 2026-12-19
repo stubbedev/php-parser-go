@@ -108,3 +108,36 @@ func BenchmarkDecode(b *testing.B) {
 		}
 	}
 }
+
+func TestInspectLendsTheTreeParseReturns(t *testing.T) {
+	sources := []string{"#!/usr/bin/env php\n<?php\n/** Doc. */\nfunction f() { return 1; }", "<?php echo ;", "<?php $a = <<<X\n  x\n X;\n"}
+	for _, src := range phpref.ReadAll(t, phpref.Corpus(t)) {
+		sources = append(sources, src)
+	}
+	for _, src := range sources {
+		tree, err := Parse(src, token.Latest)
+		tree = treetest.Keep(t, tree, err)
+		want := encode(t, tree, src)
+		var lent *ast.File
+		err = Inspect(src, token.Latest, func(f *ast.File) {
+			lent = f
+			if got := encode(t, f, src); !bytes.Equal(got, want) {
+				t.Errorf("%.40q: the lent tree encodes differently", src)
+			}
+			if !reflect.DeepEqual(f.Errors, tree.Errors) || !reflect.DeepEqual(f.Warnings, tree.Warnings) || f.Shebang != tree.Shebang {
+				t.Errorf("%.40q: lent %v %v %v, want %v %v %v", src, f.Errors, f.Warnings, f.Shebang, tree.Errors, tree.Warnings, tree.Shebang)
+			}
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		func() {
+			defer func() {
+				if r := recover(); r != ast.ClosedMessage {
+					t.Errorf("%.40q: reading the tree after Inspect returned: %v", src, r)
+				}
+			}()
+			lent.Program().Stmts()
+		}()
+	}
+}
