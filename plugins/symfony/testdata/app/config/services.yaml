@@ -1,0 +1,33 @@
+# Services of the fixture app, read when no compiled container exists.
+parameters:
+    app.locale: 'en'
+    app.limit: 10
+    app.debug: true
+    app.ratio: 1.5
+    app.limits: { daily: 100, hourly: 10 }
+    app.list:
+        - 'a & b'
+        - c
+    app.env: '%env(int:LIMIT)%'
+    app.nothing: ~
+    app.empty: []
+
+services:
+    _defaults:
+        autowire: true
+        autoconfigure: true
+
+    App\:
+        resource: '../src/'
+        exclude:
+            - '../src/Entity/'
+
+    app.mailer:
+        class: App\Service\Mailer
+        public: true
+    app.mail: '@app.mailer'
+    app.clock:
+        class: App\Service\Clock # the clock
+    App\QueryHandler\FindPostHandler:
+        tags:
+            - { name: messenger.message_handler, handles: App\Query\FindPost }

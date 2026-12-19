@@ -1,0 +1,72 @@
+QueryBus.php:15 $post = $this->handle(new FindPost(1)) => App\Entity\Post
+QueryBus.php:16 $sent = $this->handle(new SendEmail('a@b.c')) => bool
+QueryBus.php:17 $urgent = $this->handle(new UrgentEmail()) => null
+QueryBus.php:18 $other = $this->handle(new \stdClass()) => mixed
+ExportCommand.php:23 $target = $input->getArgument('target') => list<string>
+ExportCommand.php:24 $format = $input->getOption('format') => mixed
+GreetCommand.php:21 $name = $input->getArgument('full-name') => string
+GreetCommand.php:22 $place = $input->getArgument('place') => string|null
+GreetCommand.php:23 $extra = $input->getArgument('extra-names') => list<string>
+GreetCommand.php:24 $isLoud = $input->getOption('loud') => bool
+GreetCommand.php:25 $isPolite = $input->getOption('polite') => bool|null
+GreetCommand.php:26 $word = $input->getOption('greeting') => string
+GreetCommand.php:27 $times = $input->getOption('times') => string|null
+GreetCommand.php:28 $labels = $input->getOption('tags') => list<string>
+ImportCommand.php:27 $file = $input->getArgument('file') => string
+ImportCommand.php:28 $limit = $input->getArgument('limit') => 10|string
+ImportCommand.php:29 $tags = $input->getArgument('tags') => list<string>
+ImportCommand.php:30 $command = $input->getArgument('command') => string
+ImportCommand.php:31 $unknown = $input->getArgument('unknown') => mixed
+ImportCommand.php:32 $dryRun = $input->getOption('dry-run') => bool
+ImportCommand.php:33 $format = $input->getOption('format') => mixed
+ImportCommand.php:34 $only = $input->getOption('only') => list<string>
+ImportCommand.php:35 $color = $input->getOption('color') => bool|null
+ImportCommand.php:36 $level = $input->getOption('level') => string|null
+ImportCommand.php:37 $help = $input->getOption('help') => bool
+ImportCommand.php:38 $ansi = $input->getOption('ansi') => bool|null
+BlogController.php:21 $mailer = $this->container->get('app.mailer') => App\Service\Mailer
+BlogController.php:22 $alias = $this->container->get('app.mail') => App\Service\Mailer
+BlogController.php:23 $byClass = $this->container->get(Mailer::class) => App\Service\Mailer
+BlogController.php:24 $clock = $container->get('app.clock') => App\Service\Clock
+BlogController.php:25 $nullable = $container->get('app.clock', ContainerInterface::NULL_ON_INVALID_REFERENCE) => App\Service\Clock|null
+BlogController.php:26 $missing = $container->get('app.missing') => object|null
+BlogController.php:27 $has = $this->container->has('app.mailer') => true
+BlogController.php:28 $hasNot = $this->container->has('app.missing') => false
+BlogController.php:29 $hasClass = $container->has(Clock::class) => false
+BlogController.php:35 $locale = $this->getParameter('app.locale') => string
+BlogController.php:36 $limit = $container->getParameter('app.limit') => int
+BlogController.php:37 $debug = $bag->get('app.debug') => bool
+BlogController.php:38 $ratio = $bag->get('app.ratio') => float
+BlogController.php:39 $limits = $params->get('app.limits') => non-empty-array<string, int>
+BlogController.php:40 $list = $this->getParameter('app.list') => non-empty-list<string>
+BlogController.php:41 $env = $this->getParameter('app.env') => int
+BlogController.php:42 $nothing = $this->getParameter('app.nothing') => null
+BlogController.php:43 $empty = $this->getParameter('app.empty') => array{}
+BlogController.php:44 $unknown = $this->getParameter('app.unknown') => bool|int|float|string|UnitEnum|array|null
+BlogController.php:45 $hasLocale = $container->hasParameter('app.locale') => true
+BlogController.php:46 $hasMissing = $bag->has('app.missing') => false
+BlogController.php:51 $form = $this->createForm(PostType::class) => Symfony\Component\Form\FormInterface<App\Entity\Post|null>
+BlogController.php:52 $handled = $form->handleRequest($request) => Symfony\Component\Form\FormInterface<App\Entity\Post|null>
+BlogController.php:53 $data = $form->getData() => App\Entity\Post|null
+BlogController.php:54 $draft = $this->createForm(DraftType::class)->getData() => App\Entity\Post|null
+BlogController.php:55 $search = $this->createForm(SearchType::class, $post)->getData() => App\Entity\Post
+BlogController.php:56 $plain = $this->createForm(SearchType::class)->getData() => mixed
+BlogController.php:57 $named = $factory->createNamed('post', PostType::class)->getData() => App\Entity\Post|null
+BlogController.php:58 $built = $this->createFormBuilder($post)->add('title')->getForm()->getData() => App\Entity\Post
+BlogController.php:64 $query = $request->query->get('q') => bool|int|float|string|null
+BlogController.php:65 $page = $request->query->get('page', 1) => bool|int|float|string
+BlogController.php:66 $attribute = $request->attributes->get('id') => mixed
+BlogController.php:67 $header = $request->headers->get('referer') => string|null
+BlogController.php:68 $headerDefault = $request->headers->get('accept', 'text/html') => string
+BlogController.php:69 $body = $request->getContent() => string
+BlogController.php:70 $stream = $request->getContent(true) => resource
+BlogController.php:59:14 possibly-null-property-access property $title read on App\Entity\Post|null, which might be null
+Integration.php:16 $envelope = $bus->dispatch(new SendEmail('a')) => Symfony\Component\Messenger\Envelope
+Integration.php:17 $handled = $envelope->last(HandledStamp::class) => Symfony\Component\Messenger\Stamp\HandledStamp|null
+Integration.php:18 $stamps = $envelope->all(HandledStamp::class) => list<Symfony\Component\Messenger\Stamp\HandledStamp>
+Integration.php:19 $event = $events->dispatch(new SendEmail('b')) => App\Message\SendEmail
+Integration.php:20 $one = $serializer->deserialize('{}', Post::class, 'json') => App\Entity\Post
+Integration.php:21 $many = $serializer->deserialize('[]', Post::class . '[]', 'json') => mixed
+Integration.php:22 $denormalized = $denormalizer->denormalize([], Post::class) => App\Entity\Post
+Integration.php:23 $cached = $cache->get('key', fn (): int => 42) => int
+Integration.php:24:10 possibly-null-method-call method getResult() called on Symfony\Component\Messenger\Stamp\HandledStamp|null, which might be null

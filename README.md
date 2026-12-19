@@ -47,6 +47,7 @@ go get github.com/stubbedev/php-parser-go
 | `plugins/wordpress` | WordPress stubs, argument-dependent returns, filters and narrowing, as phpstan-wordpress does |
 | `plugins/doctrine` | Doctrine ORM and ODM repositories, magic finders and query results, as phpstan-doctrine does |
 | `plugins/drupal` | Drupal extension discovery, services, entity storages, queries and fields, as phpstan-drupal does |
+| `plugins/symfony` | Symfony's container, parameters, console input, forms and messenger, as phpstan-symfony does |
 | `hostfs` | Reads absolute host paths, Windows drives and shares included, through an `fs.FS`, and compares them as the host does |
 
 Positions are byte offsets into the source (`ast.Span{Start, End}`), so
@@ -620,6 +621,22 @@ container `get()` by service id, `getStorage()` and its `load()`,
 `loadMultiple()` and `create()` by entity type, entity queries, and
 fields read as properties of content entities; `site.Filter` removes
 unused-parameter issues from hook implementations.
+
+`plugins/symfony` adapts the analyzer to a Symfony app.
+`symfony.Discover(symfony.Project{FS, Autoload, Sources, Container})`
+reads, once per project and without running PHP, the services, aliases,
+parameters and message handlers of the compiled container (`Container`,
+else the `*Container.xml` that `cache:warmup` leaves in
+`var/cache/dev`), or without one `config/services.yaml`; and from the
+app's sources the console arguments and options of `configure()` and
+`#[Argument]`/`#[Option]` parameters, form types' `data_class`, and
+`#[AsMessageHandler]` handlers. `symfony.Extensions(codebase, app)`
+types container and `AbstractController` `get()` by service id,
+parameters by their values, `getArgument()` and `getOption()` by their
+definitions, forms by their data, `HandleTrait::handle()` by the
+handler's return, envelopes' stamps, `dispatch()`, `deserialize()`,
+`denormalize()` and `CacheInterface::get()`, and request bags with
+non-null defaults.
 
 ## Doc comments
 

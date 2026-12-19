@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<container xmlns="http://symfony.com/schema/dic/services">
+  <parameters>
+    <parameter key="app.locale">en</parameter>
+    <parameter key="app.limit">10</parameter>
+    <parameter key="app.debug">true</parameter>
+    <parameter key="app.ratio">1.5</parameter>
+    <parameter key="app.limits" type="collection">
+      <parameter key="daily">100</parameter>
+      <parameter key="hourly">10</parameter>
+    </parameter>
+    <parameter key="app.list" type="collection">
+      <parameter>a &amp; b</parameter>
+      <parameter>c</parameter>
+    </parameter>
+    <parameter key="app.env">%env(int:LIMIT)%</parameter>
+    <parameter key="app.nothing">null</parameter>
+    <parameter key="app.empty" type="collection"/>
+  </parameters>
+  <services>
+    <service id="service_container" class="Symfony\Component\DependencyInjection\ContainerInterface" public="true" synthetic="true"/>
+    <service id="app.mailer" class="App\Service\Mailer" public="true">
+      <argument type="service">
+        <service class="App\Service\Clock"/>
+      </argument>
+    </service>
+    <service id="app.mail" alias="app.mailer" public="true"/>
+    <service id="app.clock" class="App\Service\Clock"/>
+    <service id="app.base" class="App\Service\Mailer" abstract="true"/>
+    <service id="App\QueryHandler\FindPostHandler" class="App\QueryHandler\FindPostHandler">
+      <tag name="messenger.message_handler" handles="App\Query\FindPost"/>
+    </service>
+  </services>
+</container>
