@@ -1,53 +1,171 @@
 package project
 
 import (
-	"iter"
 	"path"
 	"slices"
+	"strings"
 
+	"github.com/stubbedev/php-parser-go/consteval"
+	"github.com/stubbedev/php-parser-go/lexer"
 	"github.com/stubbedev/php-parser-go/symbols"
 )
 
-func target(file string, inc symbols.IncludeSymbol) (string, bool) {
-	switch inc.Base() {
-	case symbols.FromFile, symbols.FromIncludePath:
-		return path.Join(path.Dir(file), inc.Path()), true
+type links struct {
+	out map[string][]string
+	in  map[string][]string
+}
+
+func (x *Index) ConstantValue(name string) (string, bool) {
+	return x.constantValue(strings.TrimPrefix(name, classSeparator), map[string]bool{})
+}
+
+func (x *Index) constantValue(name string, seen map[string]bool) (string, bool) {
+	key := constantKey(name)
+	if seen[key] {
+		return "", false
+	}
+	d, ok := x.Constant(name)
+	if !ok {
+		return "", false
+	}
+	parts := d.Symbol.Parts()
+	if parts == nil {
+		return "", false
+	}
+	seen[key] = true
+	defer delete(seen, key)
+	return x.value(d.Path, parts, seen)
+}
+
+func (x *Index) value(file string, parts []consteval.Part, seen map[string]bool) (string, bool) {
+	var b strings.Builder
+	for _, p := range parts {
+		switch p.Kind {
+		case consteval.PartText:
+			b.WriteString(p.Text)
+		case consteval.PartFile:
+			b.WriteString(file)
+		case consteval.PartDir:
+			b.WriteString(dirJoin(path.Dir(file), p.Text))
+		case consteval.PartConstant, consteval.PartConstantOrGlobal:
+			v, ok := x.constantValue(p.Text, seen)
+			if !ok && p.Kind == consteval.PartConstantOrGlobal {
+				v, ok = x.constantValue(lexer.LastSegment(p.Text), seen)
+			}
+			if !ok {
+				return "", false
+			}
+			b.WriteString(v)
+		}
+	}
+	return b.String(), true
+}
+
+func dirJoin(dir, rel string) string {
+	joined := path.Join(dir, rel)
+	if strings.HasSuffix(rel, pathSeparator) && joined != pathSeparator {
+		joined += pathSeparator
+	}
+	return joined
+}
+
+func (x *Index) candidates(file string, inc symbols.IncludeSymbol, workingDirs []string) []string {
+	parts := inc.Parts()
+	if parts == nil {
+		return nil
+	}
+	s, ok := x.value(file, parts, map[string]bool{})
+	if !ok || s == "" {
+		return nil
+	}
+	join := func(dirs []string) []string {
+		out := make([]string, len(dirs))
+		for i, d := range dirs {
+			out[i] = path.Join(d, s)
+		}
+		return out
+	}
+	switch symbols.PathBaseOf(s) {
 	case symbols.Absolute:
-		return inc.Path(), true
+		return []string{path.Clean(s)}
+	case symbols.FromWorkingDir:
+		return join(workingDirs)
+	}
+	return join(slices.Concat(x.includePaths, workingDirs, []string{path.Dir(file)}))
+}
+
+func (x *Index) resolve(file string, inc symbols.IncludeSymbol, workingDirs []string) (string, bool) {
+	for _, c := range x.candidates(file, inc, workingDirs) {
+		if _, ok := x.tables[c]; ok {
+			return c, true
+		}
 	}
 	return "", false
 }
 
-func targets(file string, t *symbols.Table) iter.Seq[string] {
-	return func(yield func(string) bool) {
-		var seen []string
+func (x *Index) links() links {
+	x.graphLock.Lock()
+	defer x.graphLock.Unlock()
+	if x.graph != nil {
+		return *x.graph
+	}
+	first := x.link(func(string) []string { return nil })
+	dirs := map[string][]string{}
+	g := x.link(func(file string) []string {
+		if d, ok := dirs[file]; ok {
+			return d
+		}
+		d := entryDirs(first.in, file)
+		dirs[file] = d
+		return d
+	})
+	x.graph = &g
+	return g
+}
+
+func (x *Index) link(workingDirs func(file string) []string) links {
+	g := links{out: map[string][]string{}, in: map[string][]string{}}
+	for file, t := range x.tables {
 		for inc := range t.Includes() {
-			to, ok := target(file, inc)
-			if !ok || slices.Contains(seen, to) {
+			to, ok := x.resolve(file, inc, workingDirs(file))
+			if !ok || slices.Contains(g.out[file], to) {
 				continue
 			}
-			seen = append(seen, to)
-			if !yield(to) {
-				return
+			g.out[file] = append(g.out[file], to)
+			g.in[to] = append(g.in[to], file)
+		}
+	}
+	for _, from := range g.in {
+		slices.Sort(from)
+	}
+	return g
+}
+
+func entryDirs(in map[string][]string, file string) []string {
+	seen := map[string]bool{file: true}
+	queue := []string{file}
+	var dirs []string
+	for len(queue) > 0 {
+		f := queue[0]
+		queue = queue[1:]
+		if len(in[f]) == 0 {
+			dirs = append(dirs, path.Dir(f))
+			continue
+		}
+		for _, from := range in[f] {
+			if !seen[from] {
+				seen[from] = true
+				queue = append(queue, from)
 			}
 		}
 	}
+	if len(dirs) == 0 {
+		dirs = append(dirs, path.Dir(file))
+	}
+	slices.Sort(dirs)
+	return slices.Compact(dirs)
 }
 
-func (x *Index) Includes(file string) []string {
-	t, ok := x.tables[file]
-	if !ok {
-		return nil
-	}
-	var found []string
-	for to := range targets(file, t) {
-		if _, ok := x.tables[to]; ok {
-			found = append(found, to)
-		}
-	}
-	return found
-}
+func (x *Index) Includes(file string) []string { return slices.Clone(x.links().out[file]) }
 
-func (x *Index) IncludedBy(file string) []string {
-	return slices.Sorted(slices.Values(x.includedBy[file]))
-}
+func (x *Index) IncludedBy(file string) []string { return slices.Clone(x.links().in[file]) }

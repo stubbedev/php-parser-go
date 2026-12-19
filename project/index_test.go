@@ -202,3 +202,33 @@ func TestVendorOutsideTheProject(t *testing.T) {
 		t.Errorf("Acme\\Thing in %q", d.Path)
 	}
 }
+
+func TestIncludesThroughConstants(t *testing.T) {
+	x, _ := index(t, fstest.MapFS{
+		"composer.json":                     file(`{"include-path": ["lib/pear"]}`),
+		"wp-config.php":                     file(`<?php define('ABSPATH', __DIR__ . '/'); require_once ABSPATH . 'wp-settings.php';`),
+		"wp-settings.php":                   file(`<?php define('WPINC', 'wp-includes'); require ABSPATH . WPINC . '/load.php'; require_once './relative.php'; require 'from-include-path.php'; require LOOP . '/x.php';`),
+		"wp-includes/load.php":              file(`<?php function wp_load() {}`),
+		"relative.php":                      file(`<?php`),
+		"lib/pear/from-include-path.php":    file(`<?php`),
+		"loop.php":                          file(`<?php namespace N; const LOOP = \LOOP2; define('LOOP2', LOOP . 'x');`),
+		"wp-content/plugins/p/plugin.php":   file(`<?php require_once ABSPATH . WPINC . '/load.php'; include './relative.php';`),
+		"wp-content/plugins/p/relative.php": file(`<?php`),
+	}, nil)
+	check := func(what string, got, want []string) {
+		t.Helper()
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: %q, want %q", what, got, want)
+		}
+	}
+	if v, ok := x.ConstantValue("ABSPATH"); !ok || v != projectDir+"/" {
+		t.Errorf("ABSPATH = %q, %t", v, ok)
+	}
+	if v, ok := x.ConstantValue(`N\LOOP`); ok {
+		t.Errorf("a cycle of constants gives %q", v)
+	}
+	check("config", x.Includes(abs("wp-config.php")[0]), abs("wp-settings.php"))
+	check("settings", x.Includes(abs("wp-settings.php")[0]), abs("wp-includes/load.php", "relative.php", "lib/pear/from-include-path.php"))
+	check("plugin", x.Includes(abs("wp-content/plugins/p/plugin.php")[0]), abs("wp-includes/load.php", "wp-content/plugins/p/relative.php"))
+	check("load included by", x.IncludedBy(abs("wp-includes/load.php")[0]), abs("wp-content/plugins/p/plugin.php", "wp-settings.php"))
+}

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/stubbedev/php-parser-go/composer"
 	"github.com/stubbedev/php-parser-go/lexer"
@@ -34,28 +35,30 @@ func (d declared[S]) all(key string) []Decl[S] {
 }
 
 type Index struct {
-	autoload   *composer.Autoload
-	loadOrder  map[string]int
-	tables     map[string]*symbols.Table
-	classes    declared[symbols.ClassSymbol]
-	aliases    declared[symbols.AliasSymbol]
-	functions  declared[symbols.FunctionSymbol]
-	constants  declared[symbols.ConstantSymbol]
-	includedBy map[string][]string
+	autoload     *composer.Autoload
+	loadOrder    map[string]int
+	tables       map[string]*symbols.Table
+	classes      declared[symbols.ClassSymbol]
+	aliases      declared[symbols.AliasSymbol]
+	functions    declared[symbols.FunctionSymbol]
+	constants    declared[symbols.ConstantSymbol]
+	includePaths []string
+	graph        *links
+	graphLock    sync.Mutex
 }
 
 func New(autoload *composer.Autoload) *Index {
 	x := &Index{
-		autoload:   autoload,
-		loadOrder:  map[string]int{},
-		tables:     map[string]*symbols.Table{},
-		classes:    declared[symbols.ClassSymbol]{},
-		aliases:    declared[symbols.AliasSymbol]{},
-		functions:  declared[symbols.FunctionSymbol]{},
-		constants:  declared[symbols.ConstantSymbol]{},
-		includedBy: map[string][]string{},
+		autoload:  autoload,
+		loadOrder: map[string]int{},
+		tables:    map[string]*symbols.Table{},
+		classes:   declared[symbols.ClassSymbol]{},
+		aliases:   declared[symbols.AliasSymbol]{},
+		functions: declared[symbols.FunctionSymbol]{},
+		constants: declared[symbols.ConstantSymbol]{},
 	}
 	if autoload != nil {
+		x.includePaths = autoload.IncludePaths()
 		for i, file := range autoload.Files() {
 			if _, ok := x.loadOrder[file]; !ok {
 				x.loadOrder[file] = i
@@ -93,9 +96,7 @@ func (x *Index) Set(path string, t *symbols.Table) {
 	for c := range t.Constants() {
 		x.constants.add(constantKey(c.Name()), Decl[symbols.ConstantSymbol]{path, c})
 	}
-	for target := range targets(path, t) {
-		x.includedBy[target] = append(x.includedBy[target], path)
-	}
+	x.graph = nil
 }
 
 func (x *Index) Remove(path string) {
@@ -116,14 +117,7 @@ func (x *Index) Remove(path string) {
 	for c := range t.Constants() {
 		x.constants.remove(constantKey(c.Name()), path)
 	}
-	for target := range targets(path, t) {
-		list := slices.DeleteFunc(x.includedBy[target], func(p string) bool { return p == path })
-		if len(list) == 0 {
-			delete(x.includedBy, target)
-			continue
-		}
-		x.includedBy[target] = list
-	}
+	x.graph = nil
 }
 
 func (x *Index) Table(path string) (*symbols.Table, bool) {

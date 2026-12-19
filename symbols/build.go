@@ -466,15 +466,20 @@ func includePath(v consteval.Value) (PathBase, string) {
 		return FromFile, p
 	}
 	s, ok := v.Text()
-	switch {
-	case !ok:
+	if !ok {
 		return Dynamic, ""
-	case strings.HasPrefix(s, rootPrefix):
-		return Absolute, path.Clean(s)
-	case s == currentDir || s == parentDir || strings.HasPrefix(s, currentDirPrefix) || strings.HasPrefix(s, parentDirPrefix):
-		return FromWorkingDir, path.Clean(s)
 	}
-	return FromIncludePath, path.Clean(s)
+	return PathBaseOf(s), path.Clean(s)
+}
+
+func PathBaseOf(s string) PathBase {
+	switch {
+	case strings.HasPrefix(s, rootPrefix):
+		return Absolute
+	case s == currentDir || s == parentDir || strings.HasPrefix(s, currentDirPrefix) || strings.HasPrefix(s, parentDirPrefix):
+		return FromWorkingDir
+	}
+	return FromIncludePath
 }
 
 func (b *builder) typeText(t ast.Type) text {
