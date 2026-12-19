@@ -1,0 +1,4 @@
+# Source with an array offset, then whether the offset is unclosed.
+"<?php\n$a['x'" true
+"<?php\n$a[" true
+"<?php\n$a['x'];" false

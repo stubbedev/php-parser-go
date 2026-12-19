@@ -10,6 +10,8 @@ import (
 	"github.com/stubbedev/php-parser-go/token"
 )
 
+const errLineBreaks = "%s parses differently with %q line breaks: %d nodes, %d errors, %d docs, want %d, %d, %d"
+
 func shape(tb testing.TB, src string) ([]ast.Kind, int, int) {
 	tb.Helper()
 	tree, err := Parse(src, token.Latest)
@@ -31,13 +33,12 @@ func shape(tb testing.TB, src string) ([]ast.Kind, int, int) {
 
 func TestCorpusParsesTheSameWithEveryLineBreak(t *testing.T) {
 	for path, src := range phpref.ReadAll(t, phpref.Corpus(t)) {
-		lf := strings.ReplaceAll(src, "\r\n", "\n")
+		lf := strings.ReplaceAll(src, token.TextCRLF, newline)
 		kinds, errs, docs := shape(t, lf)
-		for _, brk := range []string{"\r\n", "\r"} {
-			gotKinds, gotErrs, gotDocs := shape(t, strings.ReplaceAll(lf, "\n", brk))
+		for _, brk := range []string{token.TextCRLF, carriageReturn} {
+			gotKinds, gotErrs, gotDocs := shape(t, strings.ReplaceAll(lf, newline, brk))
 			if !slices.Equal(gotKinds, kinds) || gotErrs != errs || gotDocs != docs {
-				t.Errorf("%s parses differently with %q line breaks: %d nodes, %d errors, %d docs, want %d, %d, %d",
-					path, brk, len(gotKinds), gotErrs, gotDocs, len(kinds), errs, docs)
+				t.Errorf(errLineBreaks, path, brk, len(gotKinds), gotErrs, gotDocs, len(kinds), errs, docs)
 			}
 		}
 	}

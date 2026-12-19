@@ -1,0 +1,10 @@
+# Source, then the oldest and newest PHP versions that parse it without errors.
+"<?php $a{0}; 'abc'{0}; foo(){0}; ($a){0}; $a->b{0}; Foo::$a{0}; new $a{0};" 7.4 8.3
+"<?php FOO{0}; Foo::BAR{0}; __LINE__{0}; \"a$b\"{0};" 8.0 8.3
+"<?php $a = (real) $b;" 7.4 7.4
+"<?php #[\nfunction g() {}" 7.4 7.4
+"<?php use C \\ D;" 7.4 7.4
+"<?php function match() {} match(1);" 7.4 7.4
+"<?php namespace\\foo(); Foo \\ Bar::x(); \\ /* c */ Foo::x();" 7.4 7.4
+"<?php namespace Foo \\ Bar;" 7.4 7.4
+"<?php /* never closed" 7.4 7.4

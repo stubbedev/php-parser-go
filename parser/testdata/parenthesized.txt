@@ -1,0 +1,4 @@
+# Text of each parenthesized expression in the parenthesized source.
+"1 ? 2 : 3"
+"$d"
+"$f"

@@ -1,0 +1,4 @@
+# Sources ending in a class access without a member.
+"<?php\nFoo::"
+"<?php\nfunction f() {\n    Foo::\n}"
+"<?php\nfoo(Foo::"

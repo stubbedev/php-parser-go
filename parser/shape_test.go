@@ -41,23 +41,64 @@ const shapeScript = `    $span = fn($n) => $n === null ? '_' : $n->getStartFileP
     $t = new PhpParser\NodeTraverser($visitor);
     $t->traverse($stmts);`
 
+const (
+	shapeNil        = "_"
+	shapeSpan       = "%d-%d"
+	shapeAmpersand  = string(rune(token.CharAmpersand))
+	shapeAssign     = string(rune(token.CharEquals))
+	shapeAssignRef  = shapeAssign + shapeAmpersand
+	shapeTernary    = "?:"
+	shapeNot        = string(rune(token.CharBang))
+	shapeNegate     = "u-"
+	shapeUnaryPlus  = "u+"
+	shapeBitwiseNot = string(rune(token.CharTilde))
+	shapeSilence    = string(rune(token.CharAt))
+	shapePreInc     = "++x"
+	shapePreDec     = "--x"
+	shapePostInc    = "x++"
+	shapePostDec    = "x--"
+	shapeCast       = "cast"
+	shapeInstanceOf = token.TextInstanceOf
+	shapeLines      = string(rune(token.CharNewline))
+
+	assignPlus       = "Plus"
+	assignMinus      = "Minus"
+	assignMul        = "Mul"
+	assignDiv        = "Div"
+	assignConcat     = "Concat"
+	assignMod        = "Mod"
+	assignBitwiseAnd = "BitwiseAnd"
+	assignBitwiseOr  = "BitwiseOr"
+	assignBitwiseXor = "BitwiseXor"
+	assignShiftLeft  = "ShiftLeft"
+	assignShiftRight = "ShiftRight"
+	assignCoalesce   = "Coalesce"
+	assignPow        = "Pow"
+
+	programSourcePrefix = "program "
+	minComparedFiles    = 100
+	skipNoNikic         = "nikic/php-parser isn't installed in the corpus"
+	errShapeDiff        = "%s:\n%s"
+	errShapeMismatches  = "%d of %d files have operator trees that differ from nikic/php-parser on PHP %s"
+)
+
 var assignOpNames = map[token.Kind]string{
-	token.PlusEqual: "Plus", token.MinusEqual: "Minus", token.MulEqual: "Mul", token.DivEqual: "Div",
-	token.ConcatEqual: "Concat", token.ModEqual: "Mod", token.AndEqual: "BitwiseAnd", token.OrEqual: "BitwiseOr",
-	token.XorEqual: "BitwiseXor", token.ShiftLeftEqual: "ShiftLeft", token.ShiftRightEqual: "ShiftRight",
-	token.CoalesceEqual: "Coalesce", token.PowEqual: "Pow",
+	token.PlusEqual: assignPlus, token.MinusEqual: assignMinus, token.MulEqual: assignMul, token.DivEqual: assignDiv,
+	token.ConcatEqual: assignConcat, token.ModEqual: assignMod, token.AndEqual: assignBitwiseAnd, token.OrEqual: assignBitwiseOr,
+	token.XorEqual: assignBitwiseXor, token.ShiftLeftEqual: assignShiftLeft, token.ShiftRightEqual: assignShiftRight,
+	token.CoalesceEqual: assignCoalesce, token.PowEqual: assignPow,
 }
 
 var unaryNames = map[token.Kind]string{
-	token.Bang: "!", token.Minus: "u-", token.Plus: "u+", token.Tilde: "~", token.At: "@", token.Increment: "++x", token.Decrement: "--x",
+	token.Bang: shapeNot, token.Minus: shapeNegate, token.Plus: shapeUnaryPlus, token.Tilde: shapeBitwiseNot, token.At: shapeSilence, token.Increment: shapePreInc, token.Decrement: shapePreDec,
 }
 
 func spanOf(n ast.Expr) string {
 	if n.IsNil() {
-		return "_"
+		return shapeNil
 	}
 	b := n.Span()
-	return fmt.Sprintf("%d-%d", b.Start, b.End)
+	return fmt.Sprintf(shapeSpan, b.Start, b.End)
 }
 
 func shapes(file *ast.File) string {
@@ -67,57 +108,57 @@ func shapes(file *ast.File) string {
 		for _, k := range kids {
 			parts = append(parts, spanOf(k))
 		}
-		lines = append(lines, strings.Join(parts, " "))
+		lines = append(lines, strings.Join(parts, space))
 	}
 	ast.Walk(file.Program(), func(n ast.Node) bool {
 		if b, ok := ast.As[ast.Binary](n); ok {
 			op := b.Op().Text()
 			if isAmpersand(b.Op()) {
-				op = "&"
+				op = shapeAmpersand
 			}
 			add(b.Expr(), op, b.Left(), b.Right())
 		}
 		if a, ok := ast.As[ast.Assign](n); ok {
 			switch {
 			case a.ByRef():
-				add(a.Expr(), "=&", a.Target(), a.Value())
+				add(a.Expr(), shapeAssignRef, a.Target(), a.Value())
 			case a.Op() == token.Equals:
-				add(a.Expr(), "=", a.Target(), a.Value())
+				add(a.Expr(), shapeAssign, a.Target(), a.Value())
 			default:
 				add(a.Expr(), assignOpNames[a.Op()], a.Target(), a.Value())
 			}
 		}
 		if t, ok := ast.As[ast.Ternary](n); ok {
-			add(t.Expr(), "?:", t.Cond(), t.Then(), t.Else())
+			add(t.Expr(), shapeTernary, t.Cond(), t.Then(), t.Else())
 		}
 		if u, ok := ast.As[ast.Unary](n); ok {
 			add(u.Expr(), unaryNames[u.Op()], u.Operand())
 		}
 		if p, ok := ast.As[ast.Postfix](n); ok {
-			op := "x++"
+			op := shapePostInc
 			if p.Op() == token.Decrement {
-				op = "x--"
+				op = shapePostDec
 			}
 			add(p.Expr(), op, p.Operand())
 		}
 		if c, ok := ast.As[ast.Cast](n); ok {
-			add(c.Expr(), "cast", c.Operand())
+			add(c.Expr(), shapeCast, c.Operand())
 		}
 		if i, ok := ast.As[ast.InstanceOf](n); ok {
-			add(i.Expr(), "instanceof", i.Operand(), i.Class())
+			add(i.Expr(), shapeInstanceOf, i.Operand(), i.Class())
 		}
 		return true
 	})
 	sort.Strings(lines)
-	return strings.Join(lines, "\n")
+	return strings.Join(lines, shapeLines)
 }
 
 func TestOperatorTreesMatchPHPParser(t *testing.T) {
 	t.Parallel()
 	php := phpref.NikicPHP(t)
 	sources := phpref.ReadAll(t, phpref.Corpus(t))
-	for i, src := range programs {
-		sources["program "+strconv.Itoa(i)] = src
+	for i, src := range programs(t) {
+		sources[programSourcePrefix+strconv.Itoa(i)] = src
 	}
 	for version := token.PHP74; version <= token.Latest; version++ {
 		t.Run(version.String(), func(t *testing.T) {
@@ -140,14 +181,14 @@ func compareShapes(t *testing.T, php phpref.PHP, version token.Version, sources 
 		if got := shapes(file); got != expected {
 			mismatched++
 			if mismatched <= 5 {
-				t.Errorf("%s:\n%s", path, phpref.LineDiff(src, got, expected))
+				t.Errorf(errShapeDiff, path, phpref.LineDiff(src, got, expected))
 			}
 		}
 	}
-	if compared < 100 {
-		t.Skip("nikic/php-parser isn't installed in the corpus")
+	if compared < minComparedFiles {
+		t.Skip(skipNoNikic)
 	}
 	if mismatched > 0 {
-		t.Errorf("%d of %d files have operator trees that differ from nikic/php-parser on PHP %s", mismatched, compared, version)
+		t.Errorf(errShapeMismatches, mismatched, compared, version)
 	}
 }

@@ -1,0 +1,4 @@
+# Sources with attributes that have no target.
+"<?php\n#["
+"<?php\n#[Foo, Ba"
+"<?php\n#[Foo]\n$x = 1;"

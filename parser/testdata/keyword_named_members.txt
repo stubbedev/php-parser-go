@@ -1,0 +1,11 @@
+# Source with a keyword-named member on the next line, PHP version, then the kind of the expression.
+"<?php $this->\n    list;" latest PropertyFetch
+"<?php $this->\n    return;" latest PropertyFetch
+"<?php $this->\n    list = 1;" latest Assign
+"<?php $this->\n    if($x);" latest MethodCall
+"<?php $this->\n    if($x)->y();" latest MethodCall
+"<?php $this->\n    echo('x') . 'y';" latest Binary
+"<?php $this->\n    if($x){0};" 7.4 ArrayDimFetch
+"<?php Foo::\n    class;" latest ClassConstFetch
+"<?php Foo::\n    RETURN;" latest ClassConstFetch
+"<?php $this->return\n    ;" latest PropertyFetch

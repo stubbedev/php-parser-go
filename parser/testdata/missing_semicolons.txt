@@ -1,0 +1,5 @@
+# Source missing a semicolon, the statements to list (program or method), then their kinds.
+"<?php\nuse Foo\\Bar\nclass A { public function f() {} }\nfunction g() {}\n" program "Use ClassDecl FunctionDecl"
+"<?php\nclass C {\n    public function m() {\n        $this->x\n        if ($a) { b(); }\n        return 1;\n    }\n}\n" method "ExprStmt If Return"
+"<?php\n$x =\nfunction f() {}\n$y =\nclass B {}\n$z = 1\nfinal class D {}\n" program "ExprStmt FunctionDecl ExprStmt ClassDecl ExprStmt ClassDecl"
+"<?php\nfoo()\nbar();\n" program "ExprStmt ExprStmt"

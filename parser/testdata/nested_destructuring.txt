@@ -1,0 +1,4 @@
+# Sources destructuring into a nested pattern.
+"<?php [$a, [$b, [$c]]] = $d;"
+"<?php list($a, [$b]) = $d;"
+"<?php foreach ($a as [$b, ['k' => [$c]]]) {}"

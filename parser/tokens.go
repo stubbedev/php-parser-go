@@ -159,7 +159,7 @@ func (p *parser) close(k token.Kind) bool {
 
 func (p *parser) ensureProgress(before int) {
 	if p.pos == before {
-		p.unexpected("")
+		p.unexpected(token.TextNone)
 		p.next()
 	}
 }

@@ -1,0 +1,10 @@
+# Method body with a class access across lines, error count, then the kinds of the body statements.
+# Valid PHP: (Foo::BAR)::baz(), as php -l reads it.
+"echo Foo::\n        BAR::baz();" 0 "Echo"
+"parent::\n        self::m();" 0 "ExprStmt"
+"$x = Foo::\n        Bar::$prop;" 0 "ExprStmt"
+"$x = Foo::\n        Bar::class;" 0 "ExprStmt"
+# Both unfinished, as while typing above another unfinished access.
+"parent::\n        self::" 2 "ExprStmt ExprStmt"
+# self::$x = 1 finishes the second access, as PHP reads it.
+"parent::\n        self::\n        $x = 1;" 1 "ExprStmt ExprStmt"

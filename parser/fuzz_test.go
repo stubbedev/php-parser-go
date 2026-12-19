@@ -7,7 +7,7 @@ import (
 )
 
 func FuzzParse(f *testing.F) {
-	for _, src := range programs {
+	for _, src := range programs(f) {
 		f.Add(src, uint8(token.Latest))
 	}
 	f.Fuzz(func(t *testing.T, src string, minor uint8) {

@@ -1,0 +1,3 @@
+# Sources assigning to a parenthesized variable.
+"<?php ($a) = 1;"
+"<?php [$a] = [1]; ([$b]) = [2];"

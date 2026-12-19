@@ -8,13 +8,22 @@ import (
 	"github.com/stubbedev/php-parser-go/token"
 )
 
+const (
+	benchPHPParser      = "php/parser"
+	benchCleanNewest    = "clean/8.6"
+	benchCleanAny       = "clean/7.4-8.6"
+	benchHalfNewest     = "cut in half/8.6"
+	benchHalfFirst      = "cut in half/7.4-8.6, first parse"
+	benchHalfAfterWhole = "cut in half/7.4-8.6, after the whole file"
+)
+
 func BenchmarkParse(b *testing.B) {
 	sources := phpref.ReadAll(b, phpref.Corpus(b))
 	size := 0
 	for _, src := range sources {
 		size += len(src)
 	}
-	b.Run("php/parser", func(b *testing.B) {
+	b.Run(benchPHPParser, func(b *testing.B) {
 		b.SetBytes(int64(size))
 		b.ReportAllocs()
 		for b.Loop() {
@@ -45,11 +54,11 @@ func BenchmarkGrammarRangeParse(b *testing.B) {
 		inputs   []input
 		grammars func(input) GrammarRange
 	}{
-		{"clean/8.6", clean, func(input) GrammarRange { return OnlyGrammar(token.Latest) }},
-		{"clean/7.4-8.6", clean, func(input) GrammarRange { return AnyGrammar() }},
-		{"cut in half/8.6", typing, func(input) GrammarRange { return OnlyGrammar(token.Latest) }},
-		{"cut in half/7.4-8.6, first parse", typing, func(input) GrammarRange { return AnyGrammar() }},
-		{"cut in half/7.4-8.6, after the whole file", typing, func(in input) GrammarRange { return AnyGrammar().After(in.chosen) }},
+		{benchCleanNewest, clean, func(input) GrammarRange { return OnlyGrammar(token.Latest) }},
+		{benchCleanAny, clean, func(input) GrammarRange { return AnyGrammar() }},
+		{benchHalfNewest, typing, func(input) GrammarRange { return OnlyGrammar(token.Latest) }},
+		{benchHalfFirst, typing, func(input) GrammarRange { return AnyGrammar() }},
+		{benchHalfAfterWhole, typing, func(in input) GrammarRange { return AnyGrammar().After(in.chosen) }},
 	}
 	for _, c := range cases {
 		size := 0

@@ -1,0 +1,4 @@
+# Source, whether its last argument list is unclosed, then the source up to where the list ends.
+"<?php\nf(1, " true "<?php\nf(1, "
+"<?php\nfunction g() {\n    f(1, \n}" true "<?php\nfunction g() {\n    f(1, \n"
+"<?php\nf(1);" false "<?php\nf(1)"

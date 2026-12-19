@@ -8,24 +8,34 @@ import (
 
 	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/internal/phpref"
+	"github.com/stubbedev/php-parser-go/token"
 )
 
-const parseScript = `    try {
+const (
+	parseScript = `    try {
         token_get_all($source, TOKEN_PARSE);
         echo $path, "\tok\n";
     } catch (CompileError $e) {
         echo $path, "\t", $e->getLine(), ": ", str_replace("\n", " ", $e->getMessage()), "\n";
     }`
+	phpParsesClean     = "ok"
+	lineMessage        = "%d: %s"
+	newline            = string(rune(token.CharNewline))
+	carriageReturn     = string(rune(token.CharCarriageReturn))
+	mismatchShown      = 15
+	errMismatch        = "%s\n    PHP: %s\n    us:  %s"
+	errDisagreeWithPHP = "%d of %d sources disagree with PHP %s on syntax errors, first: \n%s"
+)
 
 func lineOf(src string, offset uint32) int {
-	return strings.Count(src[:offset], "\n") + 1
+	return strings.Count(src[:offset], newline) + 1
 }
 
 func describe(src string, errs []ast.Error) string {
 	if len(errs) == 0 {
-		return "ok"
+		return phpParsesClean
 	}
-	return fmt.Sprintf("%d: %s", lineOf(src, errs[0].Start), errs[0].Message)
+	return fmt.Sprintf(lineMessage, lineOf(src, errs[0].Start), errs[0].Message)
 }
 
 func compareWithPHP(t *testing.T, php phpref.PHP, sources map[string]string) {
@@ -34,14 +44,14 @@ func compareWithPHP(t *testing.T, php phpref.PHP, sources map[string]string) {
 	var mismatches []string
 	for name, src := range sources {
 		got := mustParse(t, src, php.Version).Errors
-		phpOK := want[name] == "ok"
+		phpOK := want[name] == phpParsesClean
 		if phpOK != (len(got) == 0) {
-			mismatches = append(mismatches, fmt.Sprintf("%s\n    PHP: %s\n    us:  %s", name, want[name], describe(src, got)))
+			mismatches = append(mismatches, fmt.Sprintf(errMismatch, name, want[name], describe(src, got)))
 		}
 	}
 	sort.Strings(mismatches)
 	if len(mismatches) > 0 {
-		t.Errorf("%d of %d sources disagree with PHP %s on syntax errors, first: \n%s", len(mismatches), len(sources), php.Version, strings.Join(mismatches[:min(15, len(mismatches))], "\n"))
+		t.Errorf(errDisagreeWithPHP, len(mismatches), len(sources), php.Version, strings.Join(mismatches[:min(mismatchShown, len(mismatches))], newline))
 	}
 }
 

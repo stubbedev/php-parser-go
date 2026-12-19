@@ -1,0 +1,4 @@
+# Doc comments of the class members in the doc comment source, in order.
+"/** Before attribute. */"
+"/** After attribute. */"
+"/** Prop. */"

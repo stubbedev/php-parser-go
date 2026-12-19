@@ -63,11 +63,11 @@ func (p *parser) unexpected(detail string) {
 	if !p.reports(span) {
 		return
 	}
-	found, quote, separator := msgEndOfFile, "", ""
+	found, quote, separator := msgEndOfFile, token.TextNone, token.TextNone
 	if t.Kind != eof {
 		found, quote = t.Text(p.src), string(token.CharSingleQuote)
 	}
-	if detail != "" {
+	if detail != token.TextNone {
 		separator = msgDetailSeparator
 	}
 	p.errors = append(p.errors, ast.Error{Span: span, Message: msgSyntaxError + quote + found + quote + separator + detail})

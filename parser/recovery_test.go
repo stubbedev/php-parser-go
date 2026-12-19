@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/stubbedev/php-parser-go/ast"
+	"github.com/stubbedev/php-parser-go/internal/casefile"
 	"github.com/stubbedev/php-parser-go/token"
 )
 
@@ -22,6 +23,9 @@ class A {
 }
 `
 	recoveryMark = "return $a;"
+
+	recoveryEditCases = "recovery_edits.txt"
+	errRecovery       = "%s: methods %v, want %v among them in\n%s"
 )
 
 func methodNames(tb testing.TB, src string) []string {
@@ -48,29 +52,11 @@ func containsInOrder(all, want []string) bool {
 func TestRecoveryKeepsLaterMembers(t *testing.T) {
 	want := methodNames(t, recoveryClass)
 	at := strings.Index(recoveryClass, recoveryMark)
-	for _, c := range []struct{ name, old, new string }{
-		{"missing semicolon", recoveryMark, "return $a"},
-		{"half property fetch", recoveryMark, "$this->"},
-		{"unclosed call", recoveryMark, "$this->f("},
-		{"unclosed if", recoveryMark, "if ($a) {"},
-		{"unclosed while", recoveryMark, "while ($a) { foreach ($a as $b) {"},
-		{"half assignment", recoveryMark, "$b = "},
-		{"missing method brace", recoveryMark + "\n    }", recoveryMark},
-		{"if missing paren", recoveryMark, "if ($a {"},
-		{"unclosed array", recoveryMark, "$b = [1, 2"},
-		{"unclosed match", recoveryMark, "$b = match ($a) {"},
-		{"unclosed closure", recoveryMark, "$f = function () {"},
-		{"unclosed arrow fn", recoveryMark, "$f = fn ($x) => "},
-		{"half foreach", recoveryMark, "foreach ($a as"},
-		{"half new", recoveryMark, "$b = new "},
-		{"half static", recoveryMark, "$b = self::"},
-		{"half member", "    protected function second", "    public function\n    protected function second"},
-		{"half signature", "    protected function second", "    public function x(\n    protected function second"},
-		{"half property", "    protected function second", "    private $\n    protected function second"},
-	} {
-		src := recoveryClass[:at] + strings.Replace(recoveryClass[at:], c.old, c.new, 1)
+	for _, c := range casefile.Fixed(t, recoveryEditCases, 3) {
+		name, old, replacement := c[0], c[1], c[2]
+		src := recoveryClass[:at] + strings.Replace(recoveryClass[at:], old, replacement, 1)
 		if got := methodNames(t, src); !containsInOrder(got, want) {
-			t.Errorf("%s: methods %v, want %v among them in\n%s", c.name, got, want, src)
+			t.Errorf(errRecovery, name, got, want, src)
 		}
 	}
 }

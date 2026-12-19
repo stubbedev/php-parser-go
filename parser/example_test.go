@@ -8,19 +8,25 @@ import (
 	"github.com/stubbedev/php-parser-go/token"
 )
 
+const (
+	exampleSource      = `<?php function greet(string $name): string { return "Hi $name"; }`
+	exampleSyntaxError = "syntax error:"
+	exampleFunction    = token.TextFunction
+)
+
 func Example() {
-	src := `<?php function greet(string $name): string { return "Hi $name"; }`
+	src := exampleSource
 	file, err := parser.Parse(src, token.PHP84)
 	if err != nil {
 		panic(err)
 	}
 	defer file.Close()
 	for _, e := range file.Errors {
-		fmt.Println("syntax error:", e.Message, e.Span)
+		fmt.Println(exampleSyntaxError, e.Message, e.Span)
 	}
 	ast.Walk(file.Program(), func(n ast.Node) bool {
 		if fn, ok := ast.As[ast.FunctionDecl](n); ok {
-			fmt.Println("function", fn.Name().Span().Text(src))
+			fmt.Println(exampleFunction, fn.Name().Span().Text(src))
 		}
 		return true
 	})

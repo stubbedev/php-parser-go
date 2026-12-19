@@ -1,0 +1,5 @@
+# Sources with a string left open 11 bytes in.
+"<?php\n$a = \"x $b\n"
+"<?php\n$a = `x\n"
+"<?php\n$a = <<<EOT\nx\n"
+"<?php\n$a = 'x\n"

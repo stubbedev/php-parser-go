@@ -1,0 +1,6 @@
+# Doc comments of the parameters in the doc comment source, in order.
+"/** Leading. */"
+"/** Trailing with a default. */"
+"/** Trailing. */"
+""
+"/** After attribute. */"

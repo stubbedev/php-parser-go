@@ -1,0 +1,4 @@
+# Source assigning an array, then whether the array is unclosed.
+"<?php\n$a = ['x', " true
+"<?php\n$a = array('x', " true
+"<?php\n$a = ['x'];" false

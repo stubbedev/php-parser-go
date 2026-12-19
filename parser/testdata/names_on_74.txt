@@ -1,0 +1,4 @@
+# Token and text of each name in the PHP 7.4 names source.
+"T_NAME_FULLY_QUALIFIED \\ A \\ B"
+"T_NAME_RELATIVE namespace\\C"
+"T_NAME_QUALIFIED D\\E"

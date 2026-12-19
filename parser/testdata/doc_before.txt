@@ -1,0 +1,2 @@
+# Source with doc comments before a statement, before a closure argument and at the end.
+"<?php\n/** @var Foo $x */\n$x = f(\n    /** @param Bar $b */ // note\n    function ($b) {}\n);\n$y = 1; /** trailing */\n"

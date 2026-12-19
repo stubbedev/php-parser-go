@@ -1,0 +1,10 @@
+# Method body ending in an unfinished member access, PHP version, then the kinds of the body statements.
+"$this->\n        return $x;" latest "ExprStmt Return"
+"$this?->\n        echo 'a';" latest "ExprStmt Echo"
+"$this->\n        if ($x) { y(); }\n        return 1;" latest "ExprStmt If Return"
+"$this->\n        foreach ($a as $b) {}" 8.0 "ExprStmt Foreach"
+"$this->\n        IF ($x) { y(); }" latest "ExprStmt If"
+"$this->\n        try { y(); } finally {}" latest "ExprStmt Try"
+"$this-> // note\n        return $x;" latest "ExprStmt Return"
+"self::\n        return $x;" latest "ExprStmt Return"
+"$this->\n        return $x;" 7.4 "ExprStmt Return"

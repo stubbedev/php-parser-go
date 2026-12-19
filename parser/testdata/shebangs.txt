@@ -1,0 +1,7 @@
+# Source, its shebang, then the inline HTML of its first statement.
+"#!/usr/bin/env php\n<?php echo 1;" "#!/usr/bin/env php\n" ""
+"#!php\r\n<?php echo 1;" "#!php\r\n" ""
+"#!php\n\n<?php echo 1;" "#!php\n" "\n"
+"#!php" "#!php" ""
+" #!php\n<?php echo 1;" "" " #!php\n"
+"<p>\n<?php echo 1;" "" "<p>\n"

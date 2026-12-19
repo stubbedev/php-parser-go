@@ -1,0 +1,13 @@
+# Name, oldest and newest grammar of the range, the grammar chosen before or none, source, then the grammar that parses it and whether it has errors.
+"clean on the newest" 7.4 latest none "<?php #[Marker] class A {}" latest false
+"only PHP 7.4 reads match as a name" 7.4 latest none "<?php function match() {}" 7.4 false
+"the newest grammar without errors wins, not the oldest" 7.4 latest none "<?php class readonly {} function f(int|string $a) {}" 8.0 false
+"a range without 7.4 keeps the newest" 8.0 latest none "<?php function match() {}" latest true
+"one grammar is the only one tried" 8.3 8.3 none "<?php function match() {}" 8.3 true
+"broken on every grammar keeps the newest" 7.4 latest none "<?php function match( {" latest true
+"PHP 7.4's unterminated-comment warning is not clean" 7.4 latest none "<?php /* never closed\nclass A {}" latest true
+"a chosen grammar that parses cleanly is kept" 7.4 latest 8.0 "<?php #[Marker] class A {}" 8.0 false
+"a chosen grammar that fails gives way to a clean newest" 7.4 latest 7.4 "<?php #[Marker]\nclass A { function f(int|string $a) {} }" latest false
+"a chosen grammar that fails is kept when the newest fails too" 7.4 latest 8.1 "<?php class readonly {} function f(int|string $a) {}" 8.1 true
+"a chosen newest grammar that fails is kept" 7.4 latest latest "<?php function match() {}" latest true
+"a choice outside the range is chosen afresh" 8.0 latest 7.4 "<?php class readonly {} function f(int|string $a) {}" 8.0 false
