@@ -1,20 +1,33 @@
 package symbols
 
 import (
+	"path"
 	"slices"
 	"strings"
 	"sync"
 
 	"github.com/stubbedev/php-parser-go/ast"
+	"github.com/stubbedev/php-parser-go/consteval"
 	"github.com/stubbedev/php-parser-go/names"
 	"github.com/stubbedev/php-parser-go/token"
 )
 
 const (
-	constructorName = "__construct"
-	defineName      = "define"
-	defineArgs      = 2
+	constructorName  = "__construct"
+	pairArgs         = 2
+	rootPrefix       = "/"
+	currentDirPrefix = "./"
+	parentDirPrefix  = "../"
+	currentDir       = "."
+	parentDir        = ".."
 )
+
+var calls = map[string]func(*builder, ast.Call){
+	"define":      (*builder).define,
+	"class_alias": (*builder).classAlias,
+}
+
+var functionScopes = [ast.NumKinds]bool{ast.KindFunctionDecl: true, ast.KindMethod: true, ast.KindClosure: true, ast.KindArrowFunction: true}
 
 type classParts struct {
 	kind       ClassKind
@@ -51,19 +64,29 @@ var classDecls = [ast.NumKinds]func(ast.Node) classParts{
 type builder struct {
 	src      string
 	names    *names.Table
+	top      consteval.Evaluator
+	local    consteval.Evaluator
+	scope    *consteval.Evaluator
+	enterTop func(ast.Node) bool
+	enter    func(ast.Node) bool
 	t        Table
 	text     []byte
 	interned map[string]text
 	scratch  []byte
 }
 
-var builders = sync.Pool{New: func() any { return &builder{interned: map[string]text{}} }}
+var builders = sync.Pool{New: func() any {
+	b := &builder{interned: map[string]text{}}
+	b.enterTop, b.enter = b.visitTop, b.visit
+	return b
+}}
 
 func Build(tree *ast.File, src string, table *names.Table) *Table {
 	b := builders.Get().(*builder)
 	defer b.release()
 	b.src, b.names = src, table
-	ast.Walk(tree.Program(), b.visit)
+	b.top, b.local = consteval.New(src, table), consteval.New(src, table)
+	b.walk(tree.Program())
 	return &Table{
 		version:   tree.Version,
 		mode:      tree.Mode,
@@ -72,6 +95,8 @@ func Build(tree *ast.File, src string, table *names.Table) *Table {
 		params:    slices.Clone(b.t.params),
 		functions: slices.Clone(b.t.functions),
 		constants: slices.Clone(b.t.constants),
+		includes:  slices.Clone(b.t.includes),
+		aliases:   slices.Clone(b.t.aliases),
 		names:     slices.Clone(b.t.names),
 		text:      string(b.text),
 	}
@@ -79,27 +104,49 @@ func Build(tree *ast.File, src string, table *names.Table) *Table {
 
 func (b *builder) release() {
 	clear(b.interned)
-	b.src, b.names = "", nil
+	b.src, b.names, b.scope = "", nil, nil
+	b.top, b.local = consteval.Evaluator{}, consteval.Evaluator{}
 	b.t = Table{
-		classes: b.t.classes[:0], members: b.t.members[:0], params: b.t.params[:0],
-		functions: b.t.functions[:0], constants: b.t.constants[:0], names: b.t.names[:0],
+		classes: b.t.classes[:0], members: b.t.members[:0], params: b.t.params[:0], functions: b.t.functions[:0],
+		constants: b.t.constants[:0], includes: b.t.includes[:0], aliases: b.t.aliases[:0], names: b.t.names[:0],
 	}
 	b.text, b.scratch = b.text[:0], b.scratch[:0]
 	builders.Put(b)
 }
 
+func (b *builder) walk(program ast.Program) {
+	for s := range program.TopLevel() {
+		b.scope = &b.top
+		ast.Walk(s, b.enterTop)
+		b.top.Exec(s)
+	}
+}
+
+func (b *builder) visitTop(n ast.Node) bool {
+	if !functionScopes[n.Kind()] {
+		return b.visit(n)
+	}
+	b.scope = &b.local
+	ast.Walk(n, b.enter)
+	b.scope = &b.top
+	return false
+}
+
 func (b *builder) visit(n ast.Node) bool {
-	if parts := classDecls[n.Kind()]; parts != nil {
+	kind := n.Kind()
+	if parts := classDecls[kind]; parts != nil {
 		b.class(parts(n))
 		return true
 	}
-	switch n.Kind() {
+	switch kind {
+	case ast.KindInclude:
+		b.include(ast.Narrow[ast.Include](n))
 	case ast.KindFunctionDecl:
 		b.function(ast.Narrow[ast.FunctionDecl](n))
 	case ast.KindConst:
 		b.constants(ast.Narrow[ast.Const](n))
 	case ast.KindCall:
-		b.define(ast.Narrow[ast.Call](n))
+		b.call(ast.Narrow[ast.Call](n))
 	}
 	return true
 }
@@ -330,26 +377,76 @@ func (b *builder) constants(c ast.Const) {
 	}
 }
 
-func (b *builder) define(call ast.Call) {
-	fetch, ok := ast.As[ast.ConstFetch](call.Callee())
+func (b *builder) call(c ast.Call) {
+	fetch, ok := ast.As[ast.ConstFetch](c.Callee())
 	if !ok {
 		return
 	}
-	if r, ok := b.names.Lookup(fetch.Name().ID()); !ok || !strings.EqualFold(r.Global(), defineName) {
-		return
-	}
-	args := call.Args().Args()
-	if args.Len() < defineArgs {
-		return
-	}
-	name, value := args.At(0).Value(), args.At(1).Value()
-	text, ok := ast.StringValue(name, b.src)
+	r, ok := b.names.Lookup(fetch.Name().ID())
 	if !ok {
 		return
 	}
+	if decl := calls[strings.ToLower(r.Effective())]; decl != nil && c.Args().Args().Len() >= pairArgs {
+		decl(b, c)
+	}
+}
+
+func (b *builder) nameArg(c ast.Call, i int) (string, bool) {
+	v, ok := b.local.Eval(c.Args().Args().At(i).Value())
+	if !ok {
+		return "", false
+	}
+	s, ok := v.Text()
+	return strings.TrimPrefix(s, string(rune(token.CharBackslash))), ok
+}
+
+func (b *builder) define(c ast.Call) {
+	name, ok := b.nameArg(c, 0)
+	if !ok {
+		return
+	}
+	args := c.Args().Args()
 	b.t.constants = append(b.t.constants, constantRecord{
-		name: b.internString(strings.TrimPrefix(text, string(rune(token.CharBackslash)))), span: call.Span(), nameSpan: name.Span(), value: spanOf(value),
+		name: b.internString(name), span: c.Span(), nameSpan: args.At(0).Value().Span(), value: spanOf(args.At(1).Value()),
 	})
+}
+
+func (b *builder) classAlias(c ast.Call) {
+	original, ok := b.nameArg(c, 0)
+	if !ok {
+		return
+	}
+	alias, ok := b.nameArg(c, 1)
+	if !ok {
+		return
+	}
+	b.t.aliases = append(b.t.aliases, aliasRecord{name: b.internString(alias), original: b.internString(original), span: c.Span()})
+}
+
+func (b *builder) include(inc ast.Include) {
+	r := includeRecord{kind: inc.Token(), span: inc.Span()}
+	if v, ok := b.scope.Eval(inc.Operand()); ok {
+		var p string
+		r.base, p = includePath(v)
+		r.path = b.internString(p)
+	}
+	b.t.includes = append(b.t.includes, r)
+}
+
+func includePath(v consteval.Value) (PathBase, string) {
+	if p, ok := v.Path(); ok {
+		return FromFile, p
+	}
+	s, ok := v.Text()
+	switch {
+	case !ok:
+		return Dynamic, ""
+	case strings.HasPrefix(s, rootPrefix):
+		return Absolute, path.Clean(s)
+	case s == currentDir || s == parentDir || strings.HasPrefix(s, currentDirPrefix) || strings.HasPrefix(s, parentDirPrefix):
+		return FromWorkingDir, path.Clean(s)
+	}
+	return FromIncludePath, path.Clean(s)
 }
 
 func (b *builder) typeText(t ast.Type) text {

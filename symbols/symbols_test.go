@@ -62,6 +62,12 @@ func describe(t *symbols.Table, src string) []string {
 	for c := range t.Constants() {
 		lines = append(lines, fmt.Sprintf("const %s = %s at %q", c.Name(), text(src, c.Value()), text(src, c.NameSpan())))
 	}
+	for i := range t.Includes() {
+		lines = append(lines, fmt.Sprintf("%s %s %q at %q", i.Kind().Text(), i.Base(), i.Path(), text(src, i.Span())))
+	}
+	for a := range t.Aliases() {
+		lines = append(lines, fmt.Sprintf("alias %s of %s at %q", a.Name(), a.Original(), text(src, a.Span())))
+	}
 	return lines
 }
 
@@ -94,7 +100,19 @@ function helper(array &$a): void {}
 const VERSION = '1.0', DEBUG = false;
 define('LEGACY', 1);
 \define('App\Other', 2);
+define(__NAMESPACE__ . '\FROM_NS', 3);
+define($dynamic, 4);
 $x = new class {};
+require_once __DIR__ . '/bootstrap.php';
+$root = dirname(__DIR__);
+include $root . '/config/app.php';
+require 'lib/legacy.php';
+include_once './local.php';
+require '/etc/php/shared.php';
+require $dynamic;
+function load() { require $root . '/x.php'; require dirname(__FILE__) . '/y.php'; }
+class_alias(User::class, 'LegacyUser');
+\class_alias('\Base\Model', 'App\Model', false);
 `
 
 func TestBuild(t *testing.T) {
@@ -115,10 +133,22 @@ func TestBuild(t *testing.T) {
 		`  case Active public/public [] "" () = 'a'`,
 		`  constant DEFAULT public/public [] "" () = self::Active`,
 		`function App\helper [] "void" (array $a [byref] = )`,
+		`function App\load [] "" ()`,
 		`const App\VERSION = '1.0' at "VERSION"`,
 		`const App\DEBUG = false at "DEBUG"`,
 		`const LEGACY = 1 at "'LEGACY'"`,
 		`const App\Other = 2 at "'App\\Other'"`,
+		`const App\FROM_NS = 3 at "__NAMESPACE__ . '\\FROM_NS'"`,
+		`require_once from file "bootstrap.php" at "require_once __DIR__ . '/bootstrap.php'"`,
+		`include from file "../config/app.php" at "include $root . '/config/app.php'"`,
+		`require from include path "lib/legacy.php" at "require 'lib/legacy.php'"`,
+		`include_once from working dir "local.php" at "include_once './local.php'"`,
+		`require absolute "/etc/php/shared.php" at "require '/etc/php/shared.php'"`,
+		`require dynamic "" at "require $dynamic"`,
+		`require dynamic "" at "require $root . '/x.php'"`,
+		`require from file "y.php" at "require dirname(__FILE__) . '/y.php'"`,
+		`alias LegacyUser of App\User at "class_alias(User::class, 'LegacyUser')"`,
+		`alias App\Model of Base\Model at "\\class_alias('\\Base\\Model', 'App\\Model', false)"`,
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("got:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))

@@ -50,6 +50,23 @@ var visibilityNames = [numVisibilities]string{Public: "public", Protected: "prot
 
 func (v Visibility) String() string { return visibilityNames[v] }
 
+type PathBase uint8
+
+const (
+	Dynamic PathBase = iota
+	FromFile
+	FromWorkingDir
+	FromIncludePath
+	Absolute
+	numPathBases
+)
+
+var pathBaseNames = [numPathBases]string{
+	Dynamic: "dynamic", FromFile: "from file", FromWorkingDir: "from working dir", FromIncludePath: "from include path", Absolute: "absolute",
+}
+
+func (b PathBase) String() string { return pathBaseNames[b] }
+
 type Flags uint16
 
 const (
@@ -133,6 +150,20 @@ type constantRecord struct {
 	value    ast.Span
 }
 
+type includeRecord struct {
+	path text
+	span ast.Span
+	kind token.Kind
+	base PathBase
+	_    uint8
+}
+
+type aliasRecord struct {
+	name     text
+	original text
+	span     ast.Span
+}
+
 type Table struct {
 	version   token.Version
 	mode      lexer.Mode
@@ -141,6 +172,8 @@ type Table struct {
 	params    []paramRecord
 	functions []functionRecord
 	constants []constantRecord
+	includes  []includeRecord
+	aliases   []aliasRecord
 	names     []text
 	text      string
 }
@@ -187,6 +220,14 @@ func (t *Table) Functions() iter.Seq[FunctionSymbol] {
 
 func (t *Table) Constants() iter.Seq[ConstantSymbol] {
 	return each(len(t.constants), func(i uint32) ConstantSymbol { return ConstantSymbol{t, i} })
+}
+
+func (t *Table) Includes() iter.Seq[IncludeSymbol] {
+	return each(len(t.includes), func(i uint32) IncludeSymbol { return IncludeSymbol{t, i} })
+}
+
+func (t *Table) Aliases() iter.Seq[AliasSymbol] {
+	return each(len(t.aliases), func(i uint32) AliasSymbol { return AliasSymbol{t, i} })
 }
 
 func (t *Table) Class(name string) (ClassSymbol, bool) {
@@ -286,3 +327,26 @@ func (c ConstantSymbol) Span() ast.Span     { return c.r().span }
 func (c ConstantSymbol) NameSpan() ast.Span { return c.r().nameSpan }
 func (c ConstantSymbol) Doc() ast.Span      { return c.r().doc }
 func (c ConstantSymbol) Value() ast.Span    { return c.r().value }
+
+type IncludeSymbol struct {
+	t *Table
+	i uint32
+}
+
+func (s IncludeSymbol) r() *includeRecord { return &s.t.includes[s.i] }
+
+func (s IncludeSymbol) Kind() token.Kind { return s.r().kind }
+func (s IncludeSymbol) Base() PathBase   { return s.r().base }
+func (s IncludeSymbol) Path() string     { return s.t.str(s.r().path) }
+func (s IncludeSymbol) Span() ast.Span   { return s.r().span }
+
+type AliasSymbol struct {
+	t *Table
+	i uint32
+}
+
+func (a AliasSymbol) r() *aliasRecord { return &a.t.aliases[a.i] }
+
+func (a AliasSymbol) Name() string     { return a.t.str(a.r().name) }
+func (a AliasSymbol) Original() string { return a.t.str(a.r().original) }
+func (a AliasSymbol) Span() ast.Span   { return a.r().span }

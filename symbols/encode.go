@@ -14,7 +14,7 @@ import (
 
 const (
 	encodingMagic  = "phpsym\x00\x01"
-	encodingFormat = 1
+	encodingFormat = 2
 	encodingName   = "symbol table"
 	headerSize     = int(unsafe.Sizeof(header{}))
 	headerSummed   = int(unsafe.Offsetof(header{}.sum))
@@ -31,7 +31,8 @@ var tableFormat = cache.Format{Name: encodingName, Magic: encodingMagic, Number:
 		sep := cache.FieldSep
 		fmt.Fprint(w, encodingFormat, sep, headerSize, sep, unsafe.Sizeof(classRecord{}), sep, unsafe.Sizeof(memberRecord{}),
 			sep, unsafe.Sizeof(paramRecord{}), sep, unsafe.Sizeof(functionRecord{}), sep, unsafe.Sizeof(constantRecord{}),
-			sep, unsafe.Sizeof(text{}), sep, classKindNames, sep, memberKindNames, sep, visibilityNames, sep, Optional)
+			sep, unsafe.Sizeof(includeRecord{}), sep, unsafe.Sizeof(aliasRecord{}), sep, unsafe.Sizeof(text{}),
+			sep, classKindNames, sep, memberKindNames, sep, visibilityNames, sep, pathBaseNames, sep, Optional)
 	})
 })}
 
@@ -42,6 +43,8 @@ type header struct {
 	params    uint32
 	functions uint32
 	constants uint32
+	includes  uint32
+	aliases   uint32
 	names     uint32
 	text      uint32
 	body      uint32
@@ -67,7 +70,8 @@ func sizeOf[T any](n uint32) int {
 
 func (h *header) bodySize() int {
 	return sizeOf[classRecord](h.classes) + sizeOf[memberRecord](h.members) + sizeOf[paramRecord](h.params) +
-		sizeOf[functionRecord](h.functions) + sizeOf[constantRecord](h.constants) + sizeOf[text](h.names) + int(h.text)
+		sizeOf[functionRecord](h.functions) + sizeOf[constantRecord](h.constants) + sizeOf[includeRecord](h.includes) + sizeOf[aliasRecord](h.aliases) +
+		sizeOf[text](h.names) + int(h.text)
 }
 
 //nolint:gosec // Records hold only fixed-size integers and are stored as their bytes.
@@ -90,7 +94,7 @@ func cut[T any](dst *[]T, body []byte, n uint32) []byte {
 func (t *Table) sections() [][]byte {
 	return [][]byte{
 		bytesOf(t.classes), bytesOf(t.members), bytesOf(t.params), bytesOf(t.functions),
-		bytesOf(t.constants), bytesOf(t.names), []byte(t.text),
+		bytesOf(t.constants), bytesOf(t.includes), bytesOf(t.aliases), bytesOf(t.names), []byte(t.text),
 	}
 }
 
@@ -102,6 +106,8 @@ func (t *Table) Encode(w io.Writer, src string) error {
 		params:    uint32(len(t.params)),
 		functions: uint32(len(t.functions)),
 		constants: uint32(len(t.constants)),
+		includes:  uint32(len(t.includes)),
+		aliases:   uint32(len(t.aliases)),
 		names:     uint32(len(t.names)),
 		text:      uint32(len(t.text)),
 	}
@@ -145,6 +151,8 @@ func Decode(r io.Reader, src string, version token.Version, mode lexer.Mode) (*T
 	body = cut(&t.params, body, h.params)
 	body = cut(&t.functions, body, h.functions)
 	body = cut(&t.constants, body, h.constants)
+	body = cut(&t.includes, body, h.includes)
+	body = cut(&t.aliases, body, h.aliases)
 	body = cut(&t.names, body, h.names)
 	if len(body) > 0 {
 		t.text = unsafe.String(unsafe.SliceData(body), len(body))

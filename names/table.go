@@ -35,6 +35,13 @@ type Resolved struct {
 
 func (r Resolved) Global() string { return lexer.LastSegment(r.Name) }
 
+func (r Resolved) Effective() string {
+	if r.Fallback {
+		return r.Global()
+	}
+	return r.Name
+}
+
 type Table struct {
 	entries []entry
 	text    string

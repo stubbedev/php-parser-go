@@ -45,8 +45,8 @@ type Evaluator struct {
 	vars  map[string]Value
 }
 
-func New(src string, table *names.Table) *Evaluator {
-	return &Evaluator{src: src, names: table, vars: map[string]Value{}}
+func New(src string, table *names.Table) Evaluator {
+	return Evaluator{src: src, names: table}
 }
 
 func Returned(tree *ast.File, src string, table *names.Table) (Value, bool) {
@@ -67,6 +67,9 @@ func (e *Evaluator) Exec(s ast.Stmt) {
 		return
 	}
 	if v, ok := e.Eval(value); ok {
+		if e.vars == nil {
+			e.vars = map[string]Value{}
+		}
 		e.vars[name] = v
 		return
 	}
@@ -95,6 +98,9 @@ func (e *Evaluator) variableName(v ast.Variable) string {
 }
 
 func (e *Evaluator) forget(n ast.Node) {
+	if len(e.vars) == 0 {
+		return
+	}
 	ast.Walk(n, func(n ast.Node) bool {
 		switch n.Kind() {
 		case ast.KindVariable:
@@ -163,10 +169,7 @@ func (e *Evaluator) magic(m ast.MagicConst) (Value, bool) {
 
 func (e *Evaluator) globalName(n ast.Name) string {
 	if r, ok := e.names.Lookup(n.ID()); ok {
-		if r.Fallback {
-			return r.Global()
-		}
-		return r.Name
+		return r.Effective()
 	}
 	return strings.TrimPrefix(n.Span().Text(e.src), string(rune(token.CharBackslash)))
 }
