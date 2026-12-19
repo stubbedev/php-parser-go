@@ -302,34 +302,40 @@ type Error struct {
 }
 
 func Children(n Node, visit func(Node)) {
-	lay := kindLayouts[n.Kind()]
+	f, r := n.f, n.rec()
+	lay := kindLayouts[r.kind]
 	if lay.inline {
-		visitSlot(n.node, lay.slots[0], n.inline(), visit)
+		f.visitSlot(lay.slots[0], r.data, visit)
 		return
 	}
-	at := uint32(0)
+	at := r.data
 	for _, s := range lay.slots {
 		if s == slotSpan {
 			at += 2
 			continue
 		}
-		visitSlot(n.node, s, n.word(at), visit)
+		f.visitSlot(s, f.word(at), visit)
 		at++
 	}
 }
 
-func visitSlot(n node, s slot, w uint32, visit func(Node)) {
+func (f *File) visitSlot(s slot, w uint32, visit func(Node)) {
 	switch s {
 	case slotChild:
 		if w != 0 {
-			visit(Node{node: n.at(w)})
+			visit(Node{node: node{f, NodeID(w)}})
 		}
 	case slotNodes:
-		for _, c := range (Nodes[Node]{n.f, w}).All() {
-			if !c.IsNil() {
-				visit(c)
+		if f == nil {
+			return
+		}
+		f.checkOpen()
+		for _, id := range f.extra[w+1 : w+1+f.extra[w]] {
+			if id != 0 {
+				visit(Node{node: node{f, NodeID(id)}})
 			}
 		}
+		runtime.KeepAlive(f)
 	}
 }
 
