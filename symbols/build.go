@@ -9,6 +9,7 @@ import (
 	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/consteval"
 	"github.com/stubbedev/php-parser-go/names"
+	"github.com/stubbedev/php-parser-go/parser"
 	"github.com/stubbedev/php-parser-go/token"
 )
 
@@ -80,6 +81,15 @@ var builders = sync.Pool{New: func() any {
 	b.enterTop, b.enter = b.visitTop, b.visit
 	return b
 }}
+
+func Parse(src string, version token.Version) (*Table, error) {
+	tree, err := parser.Parse(src, version)
+	if err != nil {
+		return nil, err
+	}
+	table := Build(tree, src, names.Resolve(tree, src))
+	return table, tree.Close()
+}
 
 func Build(tree *ast.File, src string, table *names.Table) *Table {
 	b := builders.Get().(*builder)

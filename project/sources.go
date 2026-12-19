@@ -12,8 +12,6 @@ import (
 
 	"github.com/stubbedev/php-parser-go/composer"
 	"github.com/stubbedev/php-parser-go/internal/hostfs"
-	"github.com/stubbedev/php-parser-go/names"
-	"github.com/stubbedev/php-parser-go/parser"
 	"github.com/stubbedev/php-parser-go/symbols"
 	"github.com/stubbedev/php-parser-go/token"
 )
@@ -116,13 +114,8 @@ func build(fsys fs.FS, name string, version token.Version) (*symbols.Table, erro
 	if err != nil {
 		return nil, fmt.Errorf(errReading, name, err)
 	}
-	src := string(data)
-	tree, err := parser.Parse(src, version)
+	table, err := symbols.Parse(string(data), version)
 	if err != nil {
-		return nil, fmt.Errorf(errParsing, name, err)
-	}
-	table := symbols.Build(tree, src, names.Resolve(tree, src))
-	if err := tree.Close(); err != nil {
 		return nil, fmt.Errorf(errParsing, name, err)
 	}
 	return table, nil

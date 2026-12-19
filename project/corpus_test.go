@@ -2,11 +2,14 @@ package project_test
 
 import (
 	"os"
+	"slices"
 	"testing"
 
+	"github.com/stubbedev/php-parser-go/builtins"
 	"github.com/stubbedev/php-parser-go/composer"
 	"github.com/stubbedev/php-parser-go/internal/phpref"
 	"github.com/stubbedev/php-parser-go/project"
+	"github.com/stubbedev/php-parser-go/symbols"
 	"github.com/stubbedev/php-parser-go/token"
 )
 
@@ -44,6 +47,9 @@ func TestCorpusClassesResolveToTheAutoloadedFile(t *testing.T) {
 				continue
 			}
 			autoloaded++
+			if slices.ContainsFunc(x.Classes(c.Name()), func(d project.Decl[symbols.ClassSymbol]) bool { return d.Path == builtins.Path }) {
+				file = builtins.Path
+			}
 			if got, ok := x.Class(c.Name()); !ok || got.Path != file {
 				t.Errorf("%s: %s, the autoloader loads %s", c.Name(), got.Path, file)
 			}

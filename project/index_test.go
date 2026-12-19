@@ -6,6 +6,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/stubbedev/php-parser-go/builtins"
 	"github.com/stubbedev/php-parser-go/composer"
 	"github.com/stubbedev/php-parser-go/project"
 	"github.com/stubbedev/php-parser-go/token"
@@ -231,4 +232,26 @@ func TestIncludesThroughConstants(t *testing.T) {
 	check("settings", x.Includes(abs("wp-settings.php")[0]), abs("wp-includes/load.php", "relative.php", "lib/pear/from-include-path.php"))
 	check("plugin", x.Includes(abs("wp-content/plugins/p/plugin.php")[0]), abs("wp-includes/load.php", "wp-content/plugins/p/relative.php"))
 	check("load included by", x.IncludedBy(abs("wp-includes/load.php")[0]), abs("wp-content/plugins/p/plugin.php", "wp-settings.php"))
+}
+
+func TestBuiltinsWinOverPolyfills(t *testing.T) {
+	x, _ := index(t, fstest.MapFS{
+		"composer.json":           file(`{"autoload": {"classmap": ["polyfill"], "files": ["polyfill/functions.php"]}}`),
+		"polyfill/Stringable.php": file(`<?php interface Stringable {}`),
+		"polyfill/functions.php":  file(`<?php function str_contains($h, $n) {} const PHP_EOL = "\n"; function app_helper() {}`),
+	}, nil)
+	for _, c := range []struct {
+		what string
+		got  func() (string, bool)
+		want string
+	}{
+		{"class", func() (string, bool) { d, ok := x.Class("Stringable"); return d.Path, ok }, builtins.Path},
+		{"function", func() (string, bool) { d, ok := x.Function(`\STR_CONTAINS`); return d.Path, ok }, builtins.Path},
+		{"constant", func() (string, bool) { d, ok := x.Constant("PHP_EOL"); return d.Path, ok }, builtins.Path},
+		{"user function", func() (string, bool) { d, ok := x.Function("app_helper"); return d.Path, ok }, abs("polyfill/functions.php")[0]},
+	} {
+		if got, ok := c.got(); !ok || got != c.want {
+			t.Errorf("%s in %q, want %q", c.what, got, c.want)
+		}
+	}
 }

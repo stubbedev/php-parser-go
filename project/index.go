@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/stubbedev/php-parser-go/builtins"
 	"github.com/stubbedev/php-parser-go/composer"
 	"github.com/stubbedev/php-parser-go/lexer"
 	"github.com/stubbedev/php-parser-go/symbols"
@@ -57,6 +58,7 @@ func New(autoload *composer.Autoload) *Index {
 		functions: declared[symbols.FunctionSymbol]{},
 		constants: declared[symbols.ConstantSymbol]{},
 	}
+	x.declare(builtins.Path, builtins.Table())
 	if autoload != nil {
 		x.includePaths = autoload.IncludePaths()
 		for i, file := range autoload.Files() {
@@ -84,6 +86,11 @@ func constantKey(name string) string {
 func (x *Index) Set(path string, t *symbols.Table) {
 	x.Remove(path)
 	x.tables[path] = t
+	x.declare(path, t)
+	x.graph = nil
+}
+
+func (x *Index) declare(path string, t *symbols.Table) {
 	for c := range t.Classes() {
 		x.classes.add(foldKey(c.Name()), Decl[symbols.ClassSymbol]{path, c})
 	}
@@ -96,7 +103,6 @@ func (x *Index) Set(path string, t *symbols.Table) {
 	for c := range t.Constants() {
 		x.constants.add(constantKey(c.Name()), Decl[symbols.ConstantSymbol]{path, c})
 	}
-	x.graph = nil
 }
 
 func (x *Index) Remove(path string) {
@@ -143,9 +149,11 @@ func choose[S any](decls []Decl[S], autoloaded string, loadOrder map[string]int)
 	if len(decls) == 0 {
 		return Decl[S]{}, false
 	}
-	for _, d := range decls {
-		if d.Path == autoloaded {
-			return d, true
+	for _, preferred := range [...]string{builtins.Path, autoloaded} {
+		for _, d := range decls {
+			if d.Path == preferred {
+				return d, true
+			}
 		}
 	}
 	first, at := -1, 0
