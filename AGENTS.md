@@ -36,15 +36,18 @@ memory, allocations and syscalls. New code holds to the same standard:
 
 ## Literals
 
-Never repeat a rune or string literal. Punctuation and PHP words come from the
-constants of the package that owns them, and every package uses those:
+A rune or string literal appears only in a `const` declaration, never anywhere
+else: not in expressions, function calls, `var` tables, struct literals, map
+keys or tests. Each constant is declared once, in the package that owns it, and
+every other package uses it:
 
 - `token.Char*` for characters and `token.Text*` for PHP text, including the
   native type and class-reference words (`token.TextSelf`, `token.TextInt`, ...).
-- `phpdoc` for the doc-type keywords.
+- `phpdoc.Keyword*` and `phpdoc.Text*` for the doc-type keywords and syntax.
 
 When a needed constant does not exist, add it to the owning package and use it
-everywhere, replacing any existing copies.
+everywhere, replacing any existing copies. Tests take their inputs and expected
+outputs from files under the package's `testdata` directory instead of literals.
 
 ## Development
 
