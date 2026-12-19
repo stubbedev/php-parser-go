@@ -1,0 +1,17 @@
+app.php:29:11 undefined-variable variable $missing is not defined
+app.php:37:11 possibly-undefined-variable variable $value might not be defined
+app.php:42:8 non-existent-class class App\Missing does not exist
+app.php:47:4 non-existent-function function does_not_exist does not exist
+app.php:52:4 non-existent-method method App\Account::withdraw() does not exist
+app.php:57:11 non-existent-property property App\Account::$total does not exist
+app.php:62:11 non-existent-class-constant constant App\Account::LIMIT does not exist
+app.php:62:28 non-existent-constant constant NOT_DEFINED does not exist
+app.php:67:4 too-few-arguments App\Account::deposit expects at least 1 arguments, 0 given
+app.php:68:4 too-many-arguments App\Account::deposit expects at most 1 arguments, 2 given
+app.php:69:22 invalid-argument argument $amount of App\Account::deposit expects int, 'ten' given
+app.php:74:22 possibly-invalid-argument argument $amount of App\Account::deposit expects int, int|string given
+app.php:79:4 invalid-return-statement App\wrongReturn returns 42, declared string
+app.php:84:4 possibly-invalid-return-statement App\possiblyWrongReturn returns 'yes'|null, declared string
+app.php:90:11 possibly-null-method-call method name() called on App\Owner|null, which might be null
+app.php:96:4 null-method-call method name() called on null
+app.php:101:4 invalid-method-call method name() called on int
