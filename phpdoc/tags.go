@@ -1,5 +1,7 @@
 package phpdoc
 
+import "github.com/stubbedev/php-parser-go/token"
+
 func (p *parser) noGrammar(*Tag) {}
 
 func (p *parser) required() Type { return p.typeOf(p.typ()) }
@@ -100,7 +102,7 @@ func (p *parser) assertTag(t *Tag) {
 
 func (p *parser) methodTag(t *Tag) {
 	var static tok
-	if next := p.peekAt(1); p.word(wordStatic) && (next.kind != tokLeftParen || next.space) {
+	if next := p.peekAt(1); p.word(token.TextStatic) && (next.kind != tokLeftParen || next.space) {
 		static = p.advance()
 		t.Flags |= TagStatic
 	}

@@ -17,35 +17,18 @@ import (
 const (
 	separator    = token.CharBackslash
 	triviaStarts = string(rune(token.CharSpace)) + string(rune(token.CharTab)) + string(rune(token.CharNewline)) + string(rune(token.CharCarriageReturn)) + string(rune(token.CharVerticalTab)) + string(rune(token.CharFormFeed)) + string(rune(token.CharSlash)) + string(rune(token.CharHash))
-	nameSelf     = "self"
-	nameParent   = "parent"
-	nameStatic   = "static"
-	nameTrue     = "true"
-	nameFalse    = "false"
-	nameNull     = "null"
-	typeBool     = "bool"
-	typeInt      = "int"
-	typeFloat    = "float"
-	typeString   = "string"
-	typeIterable = "iterable"
-	typeObject   = "object"
-	typeMixed    = "mixed"
-	typeVoid     = "void"
-	typeNever    = "never"
-	typeArray    = "array"
-	typeCallable = "callable"
 	bitsPerWord  = 64
 	fieldEnd     = 0
 )
 
 var (
-	enclosingClass = set(nameSelf, nameParent, nameStatic)
-	builtinConsts  = set(nameTrue, nameFalse, nameNull)
+	enclosingClass = set(token.TextSelf, token.TextParent, token.TextStatic)
+	builtinConsts  = set(token.TextTrue, token.TextFalse, token.TextNull)
 	builtinTypes   = map[string]token.Version{
-		typeArray: token.PHP74, typeCallable: token.PHP74, typeBool: token.PHP74, typeInt: token.PHP74,
-		typeFloat: token.PHP74, typeString: token.PHP74, typeIterable: token.PHP74, typeVoid: token.PHP74,
-		typeObject: token.PHP74, nameNull: token.PHP80, nameFalse: token.PHP80, typeMixed: token.PHP80,
-		typeNever: token.PHP81, nameTrue: token.PHP82,
+		token.TextArray: token.PHP74, token.TextCallable: token.PHP74, token.TextBool: token.PHP74, token.TextInt: token.PHP74,
+		token.TextFloat: token.PHP74, token.TextString: token.PHP74, token.TextIterable: token.PHP74, token.TextVoid: token.PHP74,
+		token.TextObject: token.PHP74, token.TextNull: token.PHP80, token.TextFalse: token.PHP80, token.TextMixed: token.PHP80,
+		token.TextNever: token.PHP81, token.TextTrue: token.PHP82,
 	}
 )
 

@@ -68,7 +68,7 @@ var tokTexts = func() (texts [tokOther + 1]string) {
 	for _, p := range punctuators {
 		texts[p.kind] = string(rune(p.char))
 	}
-	texts[tokDoubleColon], texts[tokEllipsis] = textDoubleColon, token.TextEllipsis
+	texts[tokDoubleColon], texts[tokEllipsis] = token.TextDoubleColon, token.TextEllipsis
 	return texts
 }()
 
@@ -161,7 +161,7 @@ func (s *scanner) scan() tokKind {
 		s.at += len(token.TextEllipsis)
 		return tokEllipsis
 	case c == token.CharColon && s.peekByte(1) == token.CharColon:
-		s.at += len(textDoubleColon)
+		s.at += len(token.TextDoubleColon)
 		return tokDoubleColon
 	}
 	s.at++

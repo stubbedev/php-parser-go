@@ -85,4 +85,26 @@ const (
 	TextHaltCompiler           = "__halt_compiler"
 	TextDie                    = "die"
 	TextRealCast               = "real"
+	TextDoubleColon            = "::"
+	TextClass                  = "class"
+)
+
+const (
+	TextSelf     = "self"
+	TextParent   = "parent"
+	TextStatic   = "static"
+	TextNull     = "null"
+	TextTrue     = "true"
+	TextFalse    = "false"
+	TextBool     = "bool"
+	TextInt      = "int"
+	TextFloat    = "float"
+	TextString   = "string"
+	TextArray    = "array"
+	TextIterable = "iterable"
+	TextCallable = "callable"
+	TextObject   = "object"
+	TextMixed    = "mixed"
+	TextVoid     = "void"
+	TextNever    = "never"
 )

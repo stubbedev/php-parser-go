@@ -168,7 +168,7 @@ func (t Type) formatList(b *strings.Builder) {
 	i := 0
 	for e := range t.Elems() {
 		if i > 0 {
-			b.WriteString(textListSeparator)
+			b.WriteString(TextListSeparator)
 		}
 		e.format(b)
 		i++
@@ -184,9 +184,9 @@ func (t Type) format(b *strings.Builder) {
 		b.WriteByte(token.CharQuestion)
 		t.Inner().formatOperand(b)
 	case KindUnion, KindIntersection:
-		sep := textUnion
+		sep := TextUnion
 		if t.Kind() == KindIntersection {
-			sep = textIntersection
+			sep = TextIntersection
 		}
 		i := 0
 		for e := range t.Elems() {
@@ -220,7 +220,7 @@ func (t Type) format(b *strings.Builder) {
 			if t.Optional() {
 				b.WriteByte(token.CharQuestion)
 			}
-			b.WriteString(textTypeSeparator)
+			b.WriteString(TextTypeSeparator)
 		}
 		t.Value().format(b)
 	case KindShapeRest:
@@ -236,7 +236,7 @@ func (t Type) format(b *strings.Builder) {
 		t.formatList(b)
 		b.WriteByte(token.CharRightParen)
 		if r := t.Return(); !r.IsNil() {
-			b.WriteString(textTypeSeparator)
+			b.WriteString(TextTypeSeparator)
 			r.formatOperand(b)
 		}
 	case KindParam:
@@ -257,20 +257,20 @@ func (t Type) format(b *strings.Builder) {
 	case KindConditional:
 		b.WriteByte(token.CharLeftParen)
 		t.Subject().format(b)
-		b.WriteString(textIs)
+		b.WriteString(TextIs)
 		if t.Negated() {
-			b.WriteString(textNot)
+			b.WriteString(TextNot)
 		}
 		t.Target().format(b)
-		b.WriteString(textThen)
+		b.WriteString(TextThen)
 		t.Then().format(b)
-		b.WriteString(textElse)
+		b.WriteString(TextElse)
 		t.Else().format(b)
 		b.WriteByte(token.CharRightParen)
 	case KindConstFetch:
 		if class := t.Class(); !class.IsNil() {
 			class.format(b)
-			b.WriteString(textDoubleColon)
+			b.WriteString(token.TextDoubleColon)
 		}
 		t.Name().format(b)
 	case KindVariance:
