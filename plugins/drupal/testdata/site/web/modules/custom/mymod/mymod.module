@@ -1,0 +1,25 @@
+<?php
+
+use Drupal\Core\Entity\EntityInterface;
+use Drupal\Core\Form\FormStateInterface;
+
+function mymod_entity_insert(EntityInterface $entity) {
+}
+
+function mymod_node_insert(EntityInterface $entity) {
+}
+
+function mymod_form_node_form_alter(&$form, FormStateInterface $form_state, $form_id) {
+  $form['#title'] = t('Node');
+}
+
+function mymod_form_alter(&$form, FormStateInterface $form_state, $form_id) {
+}
+
+function mymod_helper($unused) {
+  return mymod_greeting();
+}
+
+function mymod_greeting(): string {
+  return t('Hello');
+}

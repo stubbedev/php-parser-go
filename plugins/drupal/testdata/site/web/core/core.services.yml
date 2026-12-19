@@ -1,0 +1,45 @@
+parameters:
+  logger.class: Drupal\Core\Logger\LoggerChannel
+  services:
+    nested: value
+services:
+  _defaults:
+    autoconfigure: true
+  # The configuration factory.
+  config.factory:
+    class: Drupal\Core\Config\ConfigFactory
+  Drupal\Core\Config\ConfigFactoryInterface: '@config.factory'
+  entity_type.manager:
+    class: Drupal\Core\Entity\EntityTypeManager
+  logger.factory:
+    class: Drupal\Core\Logger\LoggerChannelFactory
+  logger.channel_base:
+    abstract: true
+    class: Drupal\Core\Logger\LoggerChannel
+  logger.channel.default:
+    parent: logger.channel_base
+    arguments: ['system']
+  logger.channel.php:
+    factory: ['@logger.factory', 'get']
+    arguments: ['php']
+  logger.channel.cron:
+    factory: logger.factory:get
+  logger.channel.static:
+    factory: Drupal\Core\Logger\LoggerChannelFactory::create
+  logger.channel.listed:
+    factory:
+      - '@logger.factory'
+      - get
+    arguments: [listed]
+  logger.channel.parameter:
+    class: '%logger.class%'
+  Drupal\Core\Logger\LoggerChannelFactory: ~
+  flow.service: { class: Drupal\Core\Config\ConfigFactory, public: false }
+  aliased.long:
+    alias: config.factory
+  missing.class:
+    class: Drupal\Core\Missing
+  "double.quoted":
+    class: "Drupal\\Core\\Config\\ConfigFactory" # trailing comment
+  cycle.a: '@cycle.b'
+  cycle.b: '@cycle.a'

@@ -1,0 +1,60 @@
+root web
+extension node web/core/modules/node
+extension user web/core/modules/user
+extension minimal web/core/profiles/minimal
+extension stark web/core/themes/stark
+extension mymod web/modules/custom/mymod
+extension sitemod web/sites/default/modules/sitemod
+file web/core/includes/bootstrap.inc
+file web/core/modules/node/node.module
+file web/core/profiles/minimal/minimal.profile
+file web/core/themes/stark/stark.theme
+file web/modules/custom/mymod/includes/mymod.pages.inc
+file web/modules/custom/mymod/mymod.install
+file web/modules/custom/mymod/mymod.module
+file web/sites/default/modules/sitemod/sitemod.module
+namespace Drupal\node\ web/core/modules/node/src
+namespace Drupal\Tests\node\ web/core/modules/node/tests/src
+namespace Drupal\user\ web/core/modules/user/src
+namespace Drupal\Tests\user\ web/core/modules/user/tests/src
+namespace Drupal\minimal\ web/core/profiles/minimal/src
+namespace Drupal\Tests\minimal\ web/core/profiles/minimal/tests/src
+namespace Drupal\stark\ web/core/themes/stark/src
+namespace Drupal\Tests\stark\ web/core/themes/stark/tests/src
+namespace Drupal\mymod\ web/modules/custom/mymod/src
+namespace Drupal\Tests\mymod\ web/modules/custom/mymod/tests/src
+namespace Drupal\sitemod\ web/sites/default/modules/sitemod/src
+namespace Drupal\Tests\sitemod\ web/sites/default/modules/sitemod/tests/src
+namespace Drupal\Tests\ web/core/tests/Drupal/Tests
+namespace Drupal\KernelTests\ web/core/tests/Drupal/KernelTests
+namespace Drupal\FunctionalTests\ web/core/tests/Drupal/FunctionalTests
+namespace Drupal\FunctionalJavascriptTests\ web/core/tests/Drupal/FunctionalJavascriptTests
+namespace Drupal\BuildTests\ web/core/tests/Drupal/BuildTests
+namespace Drupal\TestTools\ web/core/tests/Drupal/TestTools
+namespace Drupal\TestSite\ web/core/tests/Drupal/TestSite
+source web/core/includes/bootstrap.inc
+source web/core/modules/node/node.module
+source web/core/modules/node/src/Entity/Node.php
+source web/core/modules/node/src/Hook/NodeCron.php
+source web/core/modules/node/src/Hook/NodeHooks.php
+source web/core/modules/node/src/NodeAccessControlHandler.php
+source web/core/modules/node/src/NodeGrantDatabaseStorage.php
+source web/core/modules/node/src/NodeInterface.php
+source web/core/modules/node/src/NodeStorage.php
+source web/core/modules/node/src/NodeStorageInterface.php
+source web/core/modules/user/src/Entity/User.php
+source web/core/modules/user/src/UserInterface.php
+source web/core/profiles/minimal/minimal.profile
+source web/core/themes/stark/stark.theme
+source web/modules/custom/mymod/includes/mymod.pages.inc
+source web/modules/custom/mymod/mymod.install
+source web/modules/custom/mymod/mymod.module
+source web/modules/custom/mymod/src/Entity/Setting.php
+source web/modules/custom/mymod/src/Greeter.php
+source web/modules/custom/mymod/src/SettingStorage.php
+source web/modules/custom/mymod/src/Usage/entities.php
+source web/modules/custom/mymod/src/Usage/fields.php
+source web/modules/custom/mymod/src/Usage/queries.php
+source web/modules/custom/mymod/src/Usage/services.php
+source web/modules/custom/mymod/tests/src/Unit/GreeterTest.php
+source web/sites/default/modules/sitemod/sitemod.module

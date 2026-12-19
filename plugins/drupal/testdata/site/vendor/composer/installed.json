@@ -1,0 +1,1 @@
+{"packages": [{"name": "psr/container", "install-path": "../psr/container"}, {"name": "symfony/dependency-injection", "install-path": "../symfony/dependency-injection"}]}

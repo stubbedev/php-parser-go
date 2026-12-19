@@ -1,0 +1,5 @@
+<?php
+
+function mymod_install($is_syncing) {
+  \Drupal::service('mymod.greeter')->greet('install');
+}

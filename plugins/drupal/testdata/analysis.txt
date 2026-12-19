@@ -1,0 +1,92 @@
+web/core/modules/node/node.module:5:27 filtered unused-parameter parameter $node is never read
+web/core/modules/node/node.module:5:60 filtered unused-parameter parameter $account is never read
+web/core/modules/node/node.module:9:26 unused-parameter parameter $nodes is never read
+web/core/modules/node/node.module:9:34 unused-parameter parameter $title is never read
+web/core/modules/node/src/Hook/NodeCron.php:10:23 filtered unused-parameter parameter $ignored is never read
+web/core/modules/node/src/Hook/NodeCron.php:13:25 unused-parameter parameter $reported is never read
+web/core/modules/node/src/Hook/NodeHooks.php:11:26 filtered unused-parameter parameter $node is never read
+web/core/modules/node/src/Hook/NodeHooks.php:11:59 filtered unused-parameter parameter $account is never read
+web/core/modules/node/src/Hook/NodeHooks.php:15:47 unused-parameter parameter $unused is never read
+web/core/profiles/minimal/minimal.profile:3:60 filtered unused-parameter parameter $form_state is never read
+web/core/profiles/minimal/minimal.profile:3:73 filtered unused-parameter parameter $form_id is never read
+web/core/themes/stark/stark.theme:4 $variables['title'] = t('Stark') => string
+web/core/themes/stark/stark.theme:3:45 filtered unused-parameter parameter $hook is never read
+web/modules/custom/mymod/mymod.install:3:24 filtered unused-parameter parameter $is_syncing is never read
+web/modules/custom/mymod/mymod.module:13 $form['#title'] = t('Node') => string
+web/modules/custom/mymod/mymod.module:6:30 filtered unused-parameter parameter $entity is never read
+web/modules/custom/mymod/mymod.module:9:28 filtered unused-parameter parameter $entity is never read
+web/modules/custom/mymod/mymod.module:12:45 filtered unused-parameter parameter $form_state is never read
+web/modules/custom/mymod/mymod.module:12:77 filtered unused-parameter parameter $form_id is never read
+web/modules/custom/mymod/mymod.module:16:35 filtered unused-parameter parameter $form_state is never read
+web/modules/custom/mymod/mymod.module:16:67 filtered unused-parameter parameter $form_id is never read
+web/modules/custom/mymod/mymod.module:19:23 unused-parameter parameter $unused is never read
+web/modules/custom/mymod/src/Usage/entities.php:11 $nodeStorage = \Drupal::entityTypeManager()->getStorage('node') => Drupal\node\NodeStorage<Drupal\node\Entity\Node>
+web/modules/custom/mymod/src/Usage/entities.php:12 $userStorage = $manager->getStorage('user') => Drupal\Core\Entity\Sql\SqlContentEntityStorage<Drupal\user\Entity\User>
+web/modules/custom/mymod/src/Usage/entities.php:13 $settingStorage = $manager->getStorage('mymod_setting') => Drupal\mymod\SettingStorage<Drupal\mymod\Entity\Setting>
+web/modules/custom/mymod/src/Usage/entities.php:14 $formatStorage = $manager->getStorage('date_format') => Drupal\Core\Config\Entity\ConfigEntityStorage<Drupal\Core\Datetime\Entity\DateFormat>
+web/modules/custom/mymod/src/Usage/entities.php:15 $unknownStorage = $manager->getStorage('nope') => Drupal\Core\Entity\EntityStorageInterface
+web/modules/custom/mymod/src/Usage/entities.php:16 $dynamicStorage = $manager->getStorage($type) => Drupal\Core\Entity\EntityStorageInterface
+web/modules/custom/mymod/src/Usage/entities.php:17 $node = $nodeStorage->load(1) => Drupal\node\Entity\Node|null
+web/modules/custom/mymod/src/Usage/entities.php:18 $unchanged = $nodeStorage->loadUnchanged(1) => Drupal\node\Entity\Node|null
+web/modules/custom/mymod/src/Usage/entities.php:19 $revision = $nodeStorage->loadRevision(1) => Drupal\node\Entity\Node|null
+web/modules/custom/mymod/src/Usage/entities.php:20 $nodes = $nodeStorage->loadMultiple([1, 2]) => array<int, Drupal\node\Entity\Node>
+web/modules/custom/mymod/src/Usage/entities.php:21 $byProperties = $userStorage->loadByProperties(['name' => 'admin']) => array<int, Drupal\user\Entity\User>
+web/modules/custom/mymod/src/Usage/entities.php:22 $created = $userStorage->create([]) => Drupal\user\Entity\User
+web/modules/custom/mymod/src/Usage/entities.php:23 $setting = $settingStorage->load('x') => Drupal\mymod\Entity\Setting|null
+web/modules/custom/mymod/src/Usage/entities.php:24 $settings = $settingStorage->loadMultiple() => array<string, Drupal\mymod\Entity\Setting>
+web/modules/custom/mymod/src/Usage/entities.php:25 $format = $formatStorage->load('short') => Drupal\Core\Datetime\Entity\DateFormat|null
+web/modules/custom/mymod/src/Usage/entities.php:26 $typedNode = $typed->load(1) => Drupal\node\Entity\Node|null
+web/modules/custom/mymod/src/Usage/entities.php:27 $genericEntity = $generic->load(1) => Drupal\Core\Entity\EntityInterface|null
+web/modules/custom/mymod/src/Usage/entities.php:28 $static = Node::load(1) => Drupal\node\Entity\Node|null
+web/modules/custom/mymod/src/Usage/entities.php:29 $title = $node->getTitle() => string
+web/modules/custom/mymod/src/Usage/entities.php:30 $chained = \Drupal::entityTypeManager()->getStorage('node')->create(['type' => 'page']) => Drupal\node\Entity\Node
+web/modules/custom/mymod/src/Usage/entities.php:29:12 possibly-null-method-call method getTitle() called on Drupal\node\Entity\Node|null, which might be null
+web/modules/custom/mymod/src/Usage/fields.php:12 $list = $node->field_tags => Drupal\Core\Field\FieldItemListInterface
+web/modules/custom/mymod/src/Usage/fields.php:13 $value = $node->field_tags->value => mixed
+web/modules/custom/mymod/src/Usage/fields.php:14 $target = $node->field_tags->target_id => mixed
+web/modules/custom/mymod/src/Usage/fields.php:15 $got = $node->get('field_tags') => Drupal\Core\Field\FieldItemListInterface
+web/modules/custom/mymod/src/Usage/fields.php:16 $gotValue = $node->get('field_tags')->value => mixed
+web/modules/custom/mymod/src/Usage/fields.php:17 $first = $node->field_tags->first() => Drupal\Core\Field\FieldItemInterface|null
+web/modules/custom/mymod/src/Usage/fields.php:18 $declared = $concrete->in_preview => 
+web/modules/custom/mymod/src/Usage/fields.php:19 $magic = $concrete->body => Drupal\Core\Field\FieldItemListInterface
+web/modules/custom/mymod/src/Usage/fields.php:20 $itemValue = $item->value => mixed
+web/modules/custom/mymod/src/Usage/fields.php:21 $node->field_tags = 'new' => 'new'
+web/modules/custom/mymod/src/Usage/fields.php:22 $anyEntity = $entity->field_x => Drupal\Core\Field\FieldItemListInterface
+web/modules/custom/mymod/src/Usage/fields.php:23 $noFields = $config->field_x => 
+web/modules/custom/mymod/src/Usage/fields.php:23:15 non-existent-property property Drupal\Core\Config\Entity\ConfigEntityInterface::$field_x does not exist
+web/modules/custom/mymod/src/Usage/queries.php:8 $query = $manager->getStorage('node')->getQuery() => Drupal\Core\Entity\Query\QueryInterface<Drupal\node\Entity\Node>
+web/modules/custom/mymod/src/Usage/queries.php:9 $ids = $query->accessCheck(TRUE)->condition('status', 1)->execute() => array<int, string>
+web/modules/custom/mymod/src/Usage/queries.php:10 $count = $manager->getStorage('node')->getQuery()->accessCheck(FALSE)->count()->execute() => int
+web/modules/custom/mymod/src/Usage/queries.php:11 $configIds = $manager->getStorage('mymod_setting')->getQuery()->execute() => array<string, string>
+web/modules/custom/mymod/src/Usage/queries.php:12 $legacy = \Drupal::entityQuery('user')->condition('uid', 1)->range(0, 1)->execute() => array<int, string>
+web/modules/custom/mymod/src/Usage/queries.php:13 $grants = $manager->getAccessControlHandler('node')->checkAllGrants() => bool
+web/modules/custom/mymod/src/Usage/queries.php:14 $access = $manager->getAccessControlHandler('user') => Drupal\Core\Entity\EntityAccessControlHandlerInterface
+web/modules/custom/mymod/src/Usage/queries.php:15 $viewBuilder = $manager->getViewBuilder('node') => Drupal\Core\Entity\EntityViewBuilderInterface
+web/modules/custom/mymod/src/Usage/queries.php:16 $plain = \Drupal::entityQuery('unknown')->execute() => int|array
+web/modules/custom/mymod/src/Usage/services.php:9 $config = \Drupal::service('config.factory') => Drupal\Core\Config\ConfigFactory
+web/modules/custom/mymod/src/Usage/services.php:10 $byInterface = \Drupal::service(ConfigFactoryInterface::class) => Drupal\Core\Config\ConfigFactory
+web/modules/custom/mymod/src/Usage/services.php:11 $greeter = \Drupal::service('mymod.greeter') => Drupal\mymod\Greeter
+web/modules/custom/mymod/src/Usage/services.php:12 $alias = \Drupal::service('mymod.greeter_alias') => Drupal\mymod\Greeter
+web/modules/custom/mymod/src/Usage/services.php:13 $child = \Drupal::service('mymod.child') => Drupal\mymod\Greeter
+web/modules/custom/mymod/src/Usage/services.php:14 $byClass = \Drupal::service('Drupal\mymod\Greeter') => Drupal\mymod\Greeter
+web/modules/custom/mymod/src/Usage/services.php:15 $parent = \Drupal::service('logger.channel.default') => Drupal\Core\Logger\LoggerChannel
+web/modules/custom/mymod/src/Usage/services.php:16 $factory = \Drupal::service('logger.channel.php') => Drupal\Core\Logger\LoggerChannelInterface
+web/modules/custom/mymod/src/Usage/services.php:17 $serviceFactory = \Drupal::service('logger.channel.cron') => Drupal\Core\Logger\LoggerChannelInterface
+web/modules/custom/mymod/src/Usage/services.php:18 $staticFactory = \Drupal::service('logger.channel.static') => Drupal\Core\Logger\LoggerChannel
+web/modules/custom/mymod/src/Usage/services.php:19 $listed = \Drupal::service('logger.channel.listed') => Drupal\Core\Logger\LoggerChannelInterface
+web/modules/custom/mymod/src/Usage/services.php:20 $flow = \Drupal::service('flow.service') => Drupal\Core\Config\ConfigFactory
+web/modules/custom/mymod/src/Usage/services.php:21 $long = \Drupal::service('aliased.long') => Drupal\Core\Config\ConfigFactory
+web/modules/custom/mymod/src/Usage/services.php:22 $quoted = \Drupal::service('double.quoted') => Drupal\Core\Config\ConfigFactory
+web/modules/custom/mymod/src/Usage/services.php:23 $parameter = \Drupal::service('logger.channel.parameter') => mixed
+web/modules/custom/mymod/src/Usage/services.php:24 $missing = \Drupal::service('missing.class') => mixed
+web/modules/custom/mymod/src/Usage/services.php:25 $cycle = \Drupal::service('cycle.a') => mixed
+web/modules/custom/mymod/src/Usage/services.php:26 $unknown = \Drupal::service('no.such.service') => mixed
+web/modules/custom/mymod/src/Usage/services.php:27 $dynamic = \Drupal::service($id) => mixed
+web/modules/custom/mymod/src/Usage/services.php:28 $fromContainer = $container->get('entity_type.manager') => Drupal\Core\Entity\EntityTypeManager
+web/modules/custom/mymod/src/Usage/services.php:29 $fromPsr = $psr->get('node.grant_storage') => Drupal\node\NodeGrantDatabaseStorage
+web/modules/custom/mymod/src/Usage/services.php:30 $viaContainer = \Drupal::getContainer()->get('mymod.greeter') => Drupal\mymod\Greeter
+web/modules/custom/mymod/src/Usage/services.php:31 $greeting = $greeter->greet('x') => string
+web/modules/custom/mymod/src/Usage/services.php:32 $wrong = \Drupal::service('mymod.greeter')->greet(1) => string
+web/modules/custom/mymod/src/Usage/services.php:33 $nope = \Drupal::service('mymod.greeter')->missing() => 
+web/modules/custom/mymod/src/Usage/services.php:32:53 invalid-argument argument $name of Drupal\mymod\Greeter::greet expects string, 1 given
+web/modules/custom/mymod/src/Usage/services.php:33:11 non-existent-method method Drupal\mymod\Greeter::missing() does not exist

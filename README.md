@@ -46,6 +46,7 @@ go get github.com/stubbedev/php-parser-go
 | `plugins/yii` | Yii 2 and Yii 3 components, containers, ActiveRecord queries, relations and behaviors, as phpstan-yii2 does |
 | `plugins/wordpress` | WordPress stubs, argument-dependent returns, filters and narrowing, as phpstan-wordpress does |
 | `plugins/doctrine` | Doctrine ORM and ODM repositories, magic finders and query results, as phpstan-doctrine does |
+| `plugins/drupal` | Drupal extension discovery, services, entity storages, queries and fields, as phpstan-drupal does |
 | `hostfs` | Reads absolute host paths, Windows drives and shares included, through an `fs.FS`, and compares them as the host does |
 
 Positions are byte offsets into the source (`ast.Span{Start, End}`), so
@@ -605,6 +606,20 @@ for mapped fields, and the results of queries built from
 `createQueryBuilder()` or `select()->from()`, selected fields as shapes
 of their column types. Queries with functions, joined selections or
 `indexBy` keep their declared types.
+
+`plugins/drupal` adapts the analyzer to a Drupal site, as phpstan-drupal
+does for PHPStan. `drupal.Discover(fsys, autoload)` reads once, without
+running PHP, what Drupal assembles at boot: the Drupal root, every
+module, theme and profile by its `*.info.yml`, the services of every
+`*.services.yml`, the entity types of `#[ContentEntityType]`,
+`#[ConfigEntityType]` and their annotations, and the hooks of `*.api.php`
+files. Composer does not autoload extensions, so `site.Sources(fsys)`
+lists what Drupal loads itself to index beside the workspace.
+`drupal.Extensions(codebase, site)` types `\Drupal::service()` and
+container `get()` by service id, `getStorage()` and its `load()`,
+`loadMultiple()` and `create()` by entity type, entity queries, and
+fields read as properties of content entities; `site.Filter` removes
+unused-parameter issues from hook implementations.
 
 ## Doc comments
 

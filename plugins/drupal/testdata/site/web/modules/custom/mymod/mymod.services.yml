@@ -1,0 +1,8 @@
+services:
+  mymod.greeter:
+    class: Drupal\mymod\Greeter
+  mymod.greeter_alias: '@mymod.greeter'
+  mymod.child:
+    parent: mymod.greeter
+  Drupal\mymod\Greeter:
+    autowire: true
