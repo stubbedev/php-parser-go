@@ -179,7 +179,7 @@ if decl, ok := index.Class(`Illuminate\Support\Str`); ok {
 `Workspace.Sources` lists the workspace without the vendor dir, plus the
 vendor dirs and files the autoload maps name, wherever they are; a
 project without Composer leaves `Autoload` nil and gets every `.php`
-file. The 6202 files of the corpus index in about 110 ms on 8 cores.
+file. The 6202 files of the corpus index in about 90 ms on 8 cores.
 Laravel's facade aliases (`Route`, `DB`, ...) are registered at run time
 by `AliasLoader`, so no file declares them. `laravel.Discover(fsys,
 autoload)` reads them as Laravel would: the `aliases` of the app's
