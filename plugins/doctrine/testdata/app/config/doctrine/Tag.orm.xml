@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<doctrine-mapping xmlns="http://doctrine-project.org/schemas/orm/doctrine-mapping">
+    <entity name="App\Entity\Tag" table="tags">
+        <id name="id" type="integer">
+            <generator strategy="AUTO"/>
+        </id>
+        <field name="name" type="string" length="64"/>
+        <field name="weight" type="float" nullable="true"/>
+        <many-to-one field="parent" target-entity="Tag"/>
+    </entity>
+</doctrine-mapping>

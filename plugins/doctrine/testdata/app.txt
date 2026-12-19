@@ -1,0 +1,97 @@
+ArticleRepository.php:6:1 missing-template-parameter Doctrine\ODM\MongoDB\Repository\DocumentRepository is generic but its type arguments are not given
+PostRepository.php:10 $found = $this->findBy(['views' => 100]) => list<App\Entity\Post>
+PostRepository.php:11 $one = $this->find(1) => App\Entity\Post|null
+PostRepository.php:6:1 missing-template-parameter Doctrine\ORM\EntityRepository is generic but its type arguments are not given
+dbal.php:11 $connection = $em->getConnection() => Doctrine\DBAL\Connection
+dbal.php:12 $row = $connection->fetchAssociative('SELECT 1') => false|array<string, mixed>
+dbal.php:13 $value = $connection->fetchOne('SELECT 1') => mixed
+dbal.php:14 $rows = $connection->fetchAllAssociative('SELECT 1') => list<array<string, mixed>>
+dbal.php:15 $column = $connection->fetchFirstColumn('SELECT 1') => list
+dbal.php:21 $criteria = Criteria::create()->where('x')->orderBy(['email' => 'ASC']) => Doctrine\Common\Collections\Criteria
+dbal.php:22 $matched = $em->getRepository(User::class)->matching($criteria) => Doctrine\Common\Collections\AbstractLazyCollection<int, App\Entity\User>&Doctrine\Common\Collections\Selectable<int, App\Entity\User>
+dbal.php:23 $first = $matched->first() => false|App\Entity\User
+dbal.php:24 $posts = $user->getPosts() => Doctrine\Common\Collections\Collection<int, App\Entity\Post>
+dbal.php:25 $matchedPosts = $posts->matching($criteria) => Doctrine\Common\Collections\ReadableCollection<int, App\Entity\Post>
+dbal.php:26 $values = $matchedPosts->getValues() => list<App\Entity\Post>
+dbal.php:27 $inMemory = $loaded->matching($criteria) => Doctrine\Common\Collections\Collection<int, App\Entity\User>&Doctrine\Common\Collections\Selectable<int, App\Entity\User>
+dbal.php:28 $memoryFirst = $inMemory->first() => false|App\Entity\User
+queries.php:14 $qb = $users->createQueryBuilder('u') => Doctrine\ORM\QueryBuilder<App\Entity\User, 'u', list{0: 'u'}>
+queries.php:15 $filtered = $users->createQueryBuilder('u')->where('u.active = true')->andWhere('u.email LIKE :e')->setParameter('e', 'x')->orderBy('u.email') => Doctrine\ORM\QueryBuilder<App\Entity\User, 'u', list{0: 'u'}>
+queries.php:16 $list = $filtered->getQuery()->getResult() => list<App\Entity\User>
+queries.php:17 $object = $filtered->getQuery()->getResult(Query::HYDRATE_OBJECT) => list<App\Entity\User>
+queries.php:18 $arrays = $filtered->getQuery()->getResult(AbstractQuery::HYDRATE_ARRAY) => list<array<string, mixed>>
+queries.php:19 $arrayResult = $filtered->getQuery()->getArrayResult() => list<array<string, mixed>>
+queries.php:20 $maybe = $filtered->getQuery()->getOneOrNullResult() => App\Entity\User|null
+queries.php:21 $single = $filtered->getQuery()->getSingleResult() => App\Entity\User
+queries.php:22 $iterated = $filtered->getQuery()->toIterable() => iterable<mixed, App\Entity\User>
+queries.php:23 $executed = $filtered->getQuery()->execute() => list<App\Entity\User>
+queries.php:24 $fromEm = $em->createQueryBuilder()->select('p')->from(Post::class, 'p')->getQuery()->getResult() => list<App\Entity\Post>
+queries.php:25 $fromFirst = $em->createQueryBuilder()->from(Post::class, 'p')->select('p')->getQuery()->getOneOrNullResult() => App\Entity\Post|null
+queries.php:26 $fields = $em->createQueryBuilder()->select('u.email, u.nickname AS nick')->addSelect('u.balance')->from(User::class, 'u')->getQuery()->getResult() => list<array{email: string, nick: string|null, balance: numeric-string}>
+queries.php:27 $fieldsOne = $users->createQueryBuilder('u')->select('u.status', 'u.createdAt')->getQuery()->getOneOrNullResult() => array{status: App\Entity\Status, createdAt: DateTimeImmutable}|null
+queries.php:28 $scalar = $users->createQueryBuilder('u')->select('u.email')->getQuery()->getSingleScalarResult() => string
+queries.php:29 $nullableScalar = $em->createQueryBuilder()->select('p.views')->from(Post::class, 'p')->getQuery()->getSingleScalarResult() => int|null
+queries.php:30 $count = $users->createQueryBuilder('u')->select('COUNT(u.id)')->getQuery()->getSingleScalarResult() => bool|int|float|string|null
+queries.php:31 $counted = $users->createQueryBuilder('u')->select('COUNT(u.id)')->getQuery()->getResult() => mixed
+queries.php:32 $joined = $users->createQueryBuilder('u')->leftJoin('u.posts', 'p')->addSelect('p')->getQuery()->getResult() => mixed
+queries.php:33 $joinOnly = $users->createQueryBuilder('u')->join('u.posts', 'p')->getQuery()->getResult() => list<App\Entity\User>
+queries.php:34 $indexed = $users->createQueryBuilder('u', 'u.id')->getQuery()->getResult() => mixed
+queries.php:35 $otherAlias = $em->createQueryBuilder()->select('x')->from(User::class, 'u')->getQuery()->getResult() => mixed
+queries.php:36 $association = $em->createQueryBuilder()->select('p.author')->from(Post::class, 'p')->getQuery()->getResult() => mixed
+queries.php:37 $unknownField = $em->createQueryBuilder()->select('p.nope')->from(Post::class, 'p')->getQuery()->getResult() => mixed
+queries.php:38 $twoFroms = $em->createQueryBuilder()->select('u')->from(User::class, 'u')->from(Post::class, 'p')->getQuery()->getResult() => mixed
+queries.php:39 $unknownBuilder = $given->getQuery()->getResult() => mixed
+queries.php:40 $dql = $em->createQuery('SELECT u FROM App\Entity\User u')->getResult() => mixed
+queries.php:41 $anyScalar = $em->createQuery('SELECT COUNT(u) FROM App\Entity\User u')->getSingleScalarResult() => bool|int|float|string|null
+queries.php:42 $expr = $qb->expr()->eq('u.email', ':email') => Doctrine\ORM\Query\Expr\Comparison
+queries.php:43 $andX = $qb->expr()->andX($expr, $qb->expr()->like('u.nickname', ':n')) => Doctrine\ORM\Query\Expr\Andx
+queries.php:44 $isNull = $qb->expr()->isNull('u.nickname') => string
+queries.php:45 $where = $qb->where($andX) => Doctrine\ORM\QueryBuilder<App\Entity\User, 'u', list{0: 'u'}>
+queries.php:46 $passed = takesBuilder($qb) => Doctrine\ORM\Query
+repositories.php:16 $users = $em->getRepository(User::class) => App\Repository\UserRepository
+repositories.php:17 $posts = $em->getRepository(Post::class) => App\Repository\PostRepository
+repositories.php:18 $profiles = $em->getRepository(Profile::class) => Doctrine\ORM\EntityRepository<App\Entity\Profile>
+repositories.php:19 $tags = $om->getRepository(Tag::class) => Doctrine\ORM\EntityRepository<App\Entity\Tag>
+repositories.php:20 $viaRegistry = $registry->getRepository(User::class) => App\Repository\UserRepository
+repositories.php:21 $articles = $dm->getRepository(Article::class) => App\Repository\ArticleRepository
+repositories.php:22 $byName = $em->getRepository('App\Entity\Post') => App\Repository\PostRepository
+repositories.php:23 $unmapped = $em->getRepository(\stdClass::class) => Doctrine\ORM\EntityRepository<stdClass>
+repositories.php:24 $found = $users->find(1) => App\Entity\User|null
+repositories.php:25 $all = $users->findAll() => list<App\Entity\User>
+repositories.php:26 $some = $users->findBy(['email' => 'a']) => list<App\Entity\User>
+repositories.php:27 $one = $users->findOneBy(['email' => 'a']) => App\Entity\User|null
+repositories.php:28 $post = $posts->find(1) => App\Entity\Post|null
+repositories.php:29 $postList = $posts->findAll() => list<App\Entity\Post>
+repositories.php:30 $postOne = $posts->findOneBy(['title' => 'x']) => App\Entity\Post|null
+repositories.php:31 $profile = $profiles->find(1) => App\Entity\Profile|null
+repositories.php:32 $tag = $tags->findOneBy(['name' => 'php']) => App\Entity\Tag|null
+repositories.php:33 $article = $articles->find('x') => App\Document\Article|null
+repositories.php:34 $registered = $viaRegistry->find(1) => App\Entity\User|null
+repositories.php:35 $direct = $em->find(User::class, 1) => App\Entity\User|null
+repositories.php:36 $reference = $em->getReference(Post::class, 1) => App\Entity\Post|null
+repositories.php:37 $own = $users->findOneByEmail('a') => App\Entity\User|null
+repositories.php:42 $users = $em->getRepository(User::class) => App\Repository\UserRepository
+repositories.php:43 $byEmail = $users->findByEmail('a') => list<App\Entity\User>
+repositories.php:44 $oneByEmail = $users->findOneByEmail('a') => App\Entity\User|null
+repositories.php:45 $oneByNickname = $users->findOneByNickname('n') => App\Entity\User|null
+repositories.php:46 $byStatus = $users->findByStatus(\App\Entity\Status::Active) => list<App\Entity\User>
+repositories.php:47 $countActive = $users->countByActive(true) => int<0, max>
+repositories.php:48 $byCreated = $users->findByCreatedAt(new \DateTimeImmutable()) => list<App\Entity\User>
+repositories.php:49 $byProfile = $users->findOneByProfile(null) => App\Entity\User|null
+repositories.php:50 $byUnknown = $users->findByPassword('x') => 
+repositories.php:51 $byPosts = $users->findByPosts(1) => 
+repositories.php:52 $posts = $em->getRepository(Post::class) => App\Repository\PostRepository
+repositories.php:53 $byAuthor = $posts->findByAuthor(1) => list<App\Entity\Post>
+repositories.php:54 $byTitleSorted = $posts->findByTitle('x', ['views' => 'DESC'], 10, 0) => list<App\Entity\Post>
+repositories.php:55 $tooMany = $posts->countByTitle('x', 'y') => int<0, max>
+repositories.php:56 $tags = $em->getRepository(Tag::class) => Doctrine\ORM\EntityRepository<App\Entity\Tag>
+repositories.php:57 $byWeight = $tags->findOneByWeight(1.5) => App\Entity\Tag|null
+repositories.php:58 $articles = $dm->getRepository(Article::class) => App\Repository\ArticleRepository
+repositories.php:59 $byTitle = $articles->findByTitle('x') => list<App\Document\Article>
+repositories.php:60 $byRelated = $articles->findOneByRelated('x') => App\Document\Article|null
+repositories.php:61 $articleCount = $articles->countByTitle('x') => 
+repositories.php:62 $profiles = $em->getRepository(Profile::class) => Doctrine\ORM\EntityRepository<App\Entity\Profile>
+repositories.php:63 $byAge = $profiles->findByAge(30) => list<App\Entity\Profile>
+repositories.php:64 $byUnmapped = $profiles->findByUnmapped('x') => 
+repositories.php:22:34 invalid-argument argument $className of Doctrine\ORM\EntityManagerInterface::getRepository expects class-string<object>, 'App\\Entity\\Post' given
+repositories.php:55:16 too-many-arguments App\Repository\PostRepository::countByTitle expects at most 1 arguments, 2 given

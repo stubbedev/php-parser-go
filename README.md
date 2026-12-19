@@ -45,6 +45,7 @@ go get github.com/stubbedev/php-parser-go
 | `plugins/codeigniter` | CodeIgniter 4's models, services, config and entities, as phpstan-codeigniter does |
 | `plugins/yii` | Yii 2 and Yii 3 components, containers, ActiveRecord queries, relations and behaviors, as phpstan-yii2 does |
 | `plugins/wordpress` | WordPress stubs, argument-dependent returns, filters and narrowing, as phpstan-wordpress does |
+| `plugins/doctrine` | Doctrine ORM and ODM repositories, magic finders and query results, as phpstan-doctrine does |
 | `hostfs` | Reads absolute host paths, Windows drives and shares included, through an `fs.FS`, and compares them as the host does |
 
 Positions are byte offsets into the source (`ast.Span{Start, End}`), so
@@ -592,6 +593,18 @@ site)` types `get_post()`, `get_posts()`, `current_time()`,
 and `shortcode_atts`, `wp_slash`, `trailingslashit`, `wp_parse_url` and
 `esc_sql` by their arguments. `go generate ./plugins/wordpress` fetches
 the pinned, checksummed stub releases again.
+
+`plugins/doctrine` adapts the analyzer to Doctrine ORM and MongoDB ODM
+in any framework. `doctrine.Discover(fsys, sources)` reads entity and
+document mappings once, from attributes, `@ORM\`/`@ODM\` annotations and
+XML mapping files. `doctrine.Extensions(codebase, mapping)` types
+`getRepository(X::class)` as the mapped repository or
+`EntityRepository<X>`, repository finders on repositories without
+generics, the magic `findByField`, `findOneByField` and `countByField`
+for mapped fields, and the results of queries built from
+`createQueryBuilder()` or `select()->from()`, selected fields as shapes
+of their column types. Queries with functions, joined selections or
+`indexBy` keep their declared types.
 
 ## Doc comments
 
