@@ -43,12 +43,9 @@ func (e *Evaluator) Iterations(loop ast.Foreach) ([]Evaluator, bool) {
 	return out, true
 }
 
-func (e *Evaluator) Entering(loop ast.Foreach) Evaluator {
-	inner := *e
-	inner.vars = maps.Clone(e.vars)
-	inner.forget(loop.Key().Node())
-	inner.forget(loop.Value().Node())
-	return inner
+func (e *Evaluator) EnterLoop(loop ast.Foreach) {
+	e.forget(loop.Key().Node())
+	e.forget(loop.Value().Node())
 }
 
 func (e *Evaluator) writes(body ast.Node) bool {
