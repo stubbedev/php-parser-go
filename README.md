@@ -32,6 +32,8 @@ go get github.com/stubbedev/php-parser-go
 | `project` | `project.Index` maps every class, function and constant of a project to the files that declare it |
 | `builtins` | Stubs for the functions, classes and constants each PHP version provides, generated from Reflection |
 | `laravel` | `laravel.Discover` reads the facade aliases a Laravel app registers when it boots |
+| `types` | PHP types as PHPStan and Psalm write them, in flat arenas: conversion from doc types, unions, subtyping, template binding |
+| `codex` | `codex.Scan` reads a file's classes, functions and constants with their types; `codex.Codebase` follows inheritance, templates and members across a project |
 | `hostfs` | Reads absolute host paths, Windows drives and shares included, through an `fs.FS`, and compares them as the host does |
 
 Positions are byte offsets into the source (`ast.Span{Start, End}`), so
@@ -213,6 +215,82 @@ depends on the host, such as `PHP_EOL` or `PHP_OS`, have none. An index
 declares the builtins of its target version, so a polyfill never
 shadows a real class, while on PHP 7.4 the polyfill of `str_contains`
 is the one that counts.
+
+## Types
+
+`types.Type` is a PHP type as PHPStan and Psalm write it: refined ints
+(`int<0, max>`, literals), strings (`non-empty-string`, `numeric-string`,
+literals), `class-string<T>`, objects with type arguments, `static` and
+`$this`, `list<T>`, `array<K, V>` and shapes, callables with signatures,
+templates, conditional types, `key-of`, `value-of` and the other
+operators, and references to class constants and type aliases. A type is
+a 24-byte node in a `types.Arena` that hashes what it builds, so a type
+built twice in an arena is one node and records store its 32-bit ID; a
+`Type` is that ID with its arena. `Import` copies a type between arenas,
+and `Freeze` drops an arena's hashing state once nothing more is added.
+
+`Arena.FromDoc` converts a `phpdoc.Type` through a `types.Scope` that
+resolves class names, templates and aliases. `Arena.Union` normalizes as
+PHPStan's type combinator does: `true|false` is `bool`, ranges and
+literals merge, arrays and shapes combine, and more than 64 literals of a
+kind widen. `Checker.Contains` decides whether a type holds every value of
+another, asking a `types.Hierarchy` about classes, and `Arena.Map`
+replaces atoms of a type, as when binding templates. `String` prints the
+canonical form, which converts back to the same type.
+
+## Codex
+
+`codex.Scan(tree, src, names)` reads what a type checker needs from a
+file: classes, interfaces, traits and enums with their parents,
+templates (bound, default, variance), `@extends`, `@implements` and
+`@use` arguments, mixins, type aliases and their imports, trait
+`insteadof` and `as` rules and `@property` and `@method` members; and for
+each method, property, constant, enum case and function its native and
+doc types, parameters with `@param-out` and defaults, templates,
+`@throws`, assertions, `@self-out`, doc flags (`@deprecated`,
+`@internal`, `@final`, `@immutable`, `@readonly`, `@pure`) and the
+literal type of each default and constant value. A `@phpstan-` tag wins
+over a `@psalm-` one, which wins over a plain one. A doc type that does
+not convert is an issue of the file, with its span.
+
+`codex.New(index, version)` makes a codebase over a `project.Index`;
+`Set(path, file)` and `Remove(path)` keep it in step with the index.
+`Class(name)` follows the declaration the index picks and works out, on
+first use, each ancestor with its template arguments in the class's own
+terms, and its members in PHP's order: its own, those of the traits it
+uses, then its parent's and its interfaces', with real members before
+`@property` and `@method` ones. A `Lookup` gives a member's type in the
+class it was looked up on: templates bound through the hierarchy, `self`
+in a trait and `static` bound to that class, and doc types a member
+without them inherits from the one it overrides. `Expand` resolves type
+aliases, constant references (`self::STATUS_*`), enum cases and
+`key-of`/`value-of`. Lookups may run on several goroutines at once. The codebase is the `types.Hierarchy` of a
+`types.Checker`, so `Collection<User>` holds a `Users` that extends
+`Base<int, User>`.
+
+PHP's own declarations come from `builtins`, with templates from an
+embedded stub file as PHPStan and Psalm ship them: `Traversable`,
+`Iterator`, `ArrayAccess`, `Generator` and the SPL containers are
+generic, and `array_map`, `array_keys` and the `is_*` functions say what
+they do with their arguments.
+
+```go
+cb := codex.New(index, token.PHP84)
+for path, src := range sources {
+	err := parser.Inspect(src, token.PHP84, func(tree *ast.File) {
+		resolved := names.Resolve(tree, src)
+		index.Set(path, symbols.Build(tree, src, resolved))
+		cb.Set(path, codex.Scan(tree, src, resolved))
+	})
+	if err != nil {
+		return err
+	}
+}
+if users, ok := cb.Class(`App\Users`); ok {
+	all, _ := users.Method("all")
+	fmt.Println(all.Type(types.NewArena()))
+}
+```
 
 ## Doc comments
 
