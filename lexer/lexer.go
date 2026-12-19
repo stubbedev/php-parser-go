@@ -330,7 +330,7 @@ func (l *lexer) word() {
 	}
 	if end < len(src) && src[end] == token.CharBackslash && end+1 < len(src) && isLabelStart(src[end+1]) && token.NameQualified.In(l.version) {
 		kind := token.NameQualified
-		if strings.EqualFold(src[start:end], token.Namespace.Text()) {
+		if token.EqualFoldASCII(src[start:end], token.Namespace.Text()) {
 			kind = token.NameRelative
 		}
 		l.emit(kind, qualifiedEnd(src, end))
@@ -374,7 +374,7 @@ func keyword(label string) token.Kind {
 	if kind, ok := token.Keyword(label); ok {
 		return kind
 	}
-	if len(label) == len(token.TextEnum) && strings.EqualFold(label, token.TextEnum) {
+	if len(label) == len(token.TextEnum) && token.EqualFoldASCII(label, token.TextEnum) {
 		return token.Enum
 	}
 	return token.Identifier
@@ -856,7 +856,7 @@ func at(src string, i int) byte {
 }
 
 func hasPrefixFold(s, prefix string) bool {
-	return len(s) >= len(prefix) && strings.EqualFold(s[:len(prefix)], prefix)
+	return len(s) >= len(prefix) && token.EqualFoldASCII(s[:len(prefix)], prefix)
 }
 
 func skipSpaces(src string, i int) int {

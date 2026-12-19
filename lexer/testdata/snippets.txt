@@ -60,3 +60,4 @@
 "<?php ÿunicode_label $ÿ \\ÿ\\ÿ"
 "<?php \"{$a ?> x\";"
 "<?php \"{$a ?> x<?php } y\"; `{$b ?>\n<?php {}} z`; <<<EOT\n${c ?> h <?= } d\nEOT;\n"
+"<?php nameſpace\\Foo; NAMESPACE\\Bar; namespace\\Baz;"
