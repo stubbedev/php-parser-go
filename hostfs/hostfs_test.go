@@ -75,3 +75,42 @@ func TestReader(t *testing.T) {
 		}
 	}
 }
+
+func TestWalkDirMatchesFSWalk(t *testing.T) {
+	dir := t.TempDir()
+	files := []string{"a.php", "b/c.php", "b/d/e.php", "b/d/f.php", "skip/x.php", "stop/1.txt", "stop/2.txt", "z.txt"}
+	mapped := fstest.MapFS{}
+	for _, f := range files {
+		abs := filepath.Join(dir, filepath.FromSlash(f))
+		if err := os.MkdirAll(filepath.Dir(abs), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(abs, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		mapped[hostfs.Name(abs)] = &fstest.MapFile{}
+	}
+	walk := func(fsys fs.FS, root string) ([]string, error) {
+		var seen []string
+		err := hostfs.WalkDir(fsys, root, func(abs string, d fs.DirEntry, err error) error {
+			seen = append(seen, abs)
+			switch {
+			case err != nil:
+				return err
+			case d.IsDir() && d.Name() == "skip":
+				return fs.SkipDir
+			case d.Name() == "1.txt":
+				return fs.SkipDir
+			}
+			return nil
+		})
+		return seen, err
+	}
+	for _, root := range []string{dir, filepath.Join(dir, "b"), filepath.Join(dir, "a.php"), filepath.Join(dir, "missing")} {
+		got, gotErr := walk(hostfs.OS(), root)
+		want, wantErr := walk(mapped, root)
+		if !slices.Equal(got, want) || errors.Is(gotErr, fs.ErrNotExist) != errors.Is(wantErr, fs.ErrNotExist) {
+			t.Errorf("WalkDir(%q):\n host %q, %v\n fs   %q, %v", root, got, gotErr, want, wantErr)
+		}
+	}
+}

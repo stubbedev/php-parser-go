@@ -62,12 +62,6 @@ func IsDir(fsys fs.FS, abs string) bool {
 	return err == nil && info.IsDir()
 }
 
-func WalkDir(fsys fs.FS, abs string, visit func(abs string, d fs.DirEntry, err error) error) error {
-	return fs.WalkDir(fsys, Name(abs), func(name string, d fs.DirEntry, err error) error {
-		return visit(Abs(name), d, err)
-	})
-}
-
 func OnVolumeOf(p, ref string) string {
 	if filepath.VolumeName(p) == "" {
 		p = filepath.VolumeName(ref) + p
