@@ -1,0 +1,3 @@
+services:
+	clock: App\Model\Clock
+	articles: \App\Model\ArticleFacade

@@ -1,0 +1,30 @@
+# application configuration
+includes:
+	- model.neon
+
+parameters:
+	debug: true
+
+application:
+	mapping: App\Presentation\*\**Presenter
+
+services:
+	- App\Model\RouterFactory::createRouter
+	router: App\Model\RouterFactory::createRouter
+	articles: App\Model\ArticleRepository(%debug%)
+	mailer:
+		create: App\Model\SmtpMailer('localhost')
+		type: App\Model\Mailer
+	legacy:
+		factory: App\Model\SmtpMailer
+	reference: @articles
+	configured: %mailerClass%
+	-	create: App\Model\Clock
+		setup:
+			- start()
+	'quoted': 'App\Model\Clock'  # trailing comment
+
+search:
+	-	in: %appDir%
+		classes:
+			- *Facade

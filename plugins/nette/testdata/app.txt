@@ -1,0 +1,42 @@
+services.php:17 $router = $container->getService('router') => App\Model\Router
+services.php:18 $articles = $container->getService('articles') => App\Model\ArticleRepository
+services.php:19 $mailer = $container->getService('mailer') => App\Model\Mailer
+services.php:20 $legacy = $container->getByName('legacy') => App\Model\SmtpMailer
+services.php:21 $clock = $container->getService('clock') => App\Model\Clock
+services.php:22 $quoted = $container->getService('quoted') => App\Model\Clock
+services.php:23 $reference = $container->getService('reference') => object
+services.php:24 $configured = $container->getService('configured') => object
+services.php:25 $missing = $container->getService('missing') => object
+services.php:26 $byType = $container->getByType(Clock::class) => App\Model\Clock
+services.php:32 $scalar = $value => int|string
+services.php:34 $rest = $value => mixed
+services.php:37 $list = $value => list|null
+services.php:40 $ranged = $key => int
+services.php:42 $other = $key => int|string
+services.php:45 $unicode = $value => string
+services.php:48 $account = $value => App\Model\Account
+services.php:51 $numericInt = $value => int|numeric-string
+services.php:54 $arrayList = $value => list
+services.php:57 $email = $text => string
+services.php:60 $asserted = $value => float
+services.php:65 $nullable = Helpers::falseToNull($found) => int|null
+services.php:66 $flagged = Helpers::falseToNull($flag) => true|null
+services.php:67 $kept = Helpers::falseToNull($plain) => string
+services.php:72 $name = $account->name => string
+services.php:73 $isActive = $account->active => bool
+services.php:74 $none = $account->missing => 
+services.php:75 $login = $account->onLogin($account) => void
+services.php:76 $element = $html->setHref('/') => Nette\Utils\Html
+services.php:77 $added = Html::el('div')->addClass('x') => Nette\Utils\Html
+services.php:78 $attribute = $html->getHref() => mixed
+services.php:79 $crate = $html->anything => mixed
+services.php:80 $column = $row->title => mixed
+services.php:81 $field = $active->title => mixed
+HomePresenter.php:22 $poll = $this->getComponent('poll') => App\Presentation\Home\PollControl
+HomePresenter.php:23 $maybe = $this->getComponent('poll', false) => App\Presentation\Home\PollControl|null
+HomePresenter.php:24 $form = $this['signInForm'] => 
+HomePresenter.php:25 $byOffset = $this->offsetGet('signInForm') => Nette\Forms\Form
+HomePresenter.php:26 $vote = $this->getComponent('poll-vote') => Nette\Forms\Form
+HomePresenter.php:27 $field = $this->getComponent('signInForm-email') => Nette\Forms\Controls\BaseControl
+HomePresenter.php:28 $unknown = $this->getComponent('nothing') => Nette\ComponentModel\IComponent
+HomePresenter.php:29 $started = $this->onStartup($this) => void

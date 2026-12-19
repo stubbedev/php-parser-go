@@ -1,0 +1,10 @@
+{"autoload": {"psr-4": {
+  "App\\": "app/",
+  "Nette\\DI\\": "vendor/nette/di/src/DI/",
+  "Nette\\ComponentModel\\": "vendor/nette/component-model/src/ComponentModel/",
+  "Nette\\Application\\": "vendor/nette/application/src/Application/",
+  "Nette\\Forms\\": "vendor/nette/forms/src/Forms/",
+  "Nette\\Utils\\": "vendor/nette/utils/src/Utils/",
+  "Nette\\Database\\": "vendor/nette/database/src/Database/",
+  "Nette\\": "vendor/nette/utils/src/"
+}}}

@@ -1,0 +1,7 @@
+<?php
+
+namespace Nette\ComponentModel;
+
+interface IComponent
+{
+}

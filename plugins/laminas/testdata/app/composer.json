@@ -1,0 +1,12 @@
+{"autoload": {"psr-4": {
+  "Application\\": "module/Application/src/",
+  "App\\": "src/App/",
+  "Checks\\": "src/Checks/",
+  "Psr\\Container\\": "vendor/psr/container/src/",
+  "Laminas\\ServiceManager\\": "vendor/laminas/laminas-servicemanager/src/",
+  "Laminas\\Mvc\\": "vendor/laminas/laminas-mvc/src/",
+  "Laminas\\View\\": "vendor/laminas/laminas-view/src/",
+  "Laminas\\Form\\": "vendor/laminas/laminas-form/src/",
+  "Laminas\\Stdlib\\": "vendor/laminas/laminas-stdlib/src/",
+  "Laminas\\Db\\": "vendor/laminas/laminas-db/src/"
+}}}

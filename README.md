@@ -48,6 +48,8 @@ go get github.com/stubbedev/php-parser-go
 | `plugins/doctrine` | Doctrine ORM and ODM repositories, magic finders and query results, as phpstan-doctrine does |
 | `plugins/drupal` | Drupal extension discovery, services, entity storages, queries and fields, as phpstan-drupal does |
 | `plugins/symfony` | Symfony's container, parameters, console input, forms and messenger, as phpstan-symfony does |
+| `plugins/laminas` | Laminas and Mezzio service and plugin managers, as phpstan-laminas-framework does |
+| `plugins/nette` | Nette's DI services, components, validators and magic, as phpstan-nette does |
 | `hostfs` | Reads absolute host paths, Windows drives and shares included, through an `fs.FS`, and compares them as the host does |
 
 Positions are byte offsets into the source (`ast.Span{Start, End}`), so
@@ -637,6 +639,25 @@ definitions, forms by their data, `HandleTrait::handle()` by the
 handler's return, envelopes' stamps, `dispatch()`, `deserialize()`,
 `denormalize()` and `CacheInterface::get()`, and request bags with
 non-null defaults.
+
+`plugins/laminas` gives Laminas and Mezzio their service types, as
+slam/phpstan-laminas-framework does for PHPStan.
+`laminas.Discover(fsys, autoload)` reads, once per project, module
+`getConfig()` methods, Mezzio config providers, `config/autoload/*.php`
+and the defaults of laminas-mvc and each plugin manager.
+`laminas.Extensions(codebase, app)` types `get()` and `build()` on
+containers and plugin managers, controller plugins and view helpers,
+`AbstractOptions` properties through their getters, and
+`Adapter::query()` by its mode.
+
+`plugins/nette` does the same for Nette, after phpstan/phpstan-nette.
+`nette.Discover(fsys, autoload)` reads the services of the app's NEON
+config, following `includes`. `nette.Extensions(codebase, app)` types
+`getService()` from it, `getComponent()` and `$this['name']` from
+`createComponent<Name>` factories, narrows values checked by
+`Validators` and `Arrays::isList`, and types `Html` magic methods,
+SmartObject properties and events, `Helpers::falseToNull` and the
+properties of `Row`, `ActiveRow` and Nette's other open objects.
 
 ## Doc comments
 
