@@ -264,3 +264,27 @@ func TestLoadFails(t *testing.T) {
 		t.Error("loaded a relative project dir")
 	}
 }
+
+func TestInstalled(t *testing.T) {
+	for name, data := range map[string]string{
+		"composer 2": `{"packages": [{"name": "acme/a", "install-path": "../acme/a", "extra": {"x": 1}}, {"name": "acme/b", "install-path": "/opt/b"}], "dev": true}`,
+		"composer 1": `[{"name": "acme/a", "extra": {"x": 1}}, {"name": "acme/b", "install-path": "/opt/b"}]`,
+	} {
+		h := host(fstest.MapFS{"vendor/composer/installed.json": file(data)}, nil)
+		got, err := composer.Installed(h.FS, abs("vendor"))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		want := []composer.Package{{Name: "acme/a", Dir: abs("vendor/acme/a"), Extra: []byte(`{"x": 1}`)}, {Name: "acme/b", Dir: abs("/opt/b")}}
+		if len(got) != len(want) || got[0].Name != want[0].Name || got[0].Dir != want[0].Dir || string(got[0].Extra) != string(want[0].Extra) || got[1].Dir != want[1].Dir {
+			t.Errorf("%s: %+v, want %+v", name, got, want)
+		}
+	}
+	if _, err := composer.Installed(host(fstest.MapFS{}, nil).FS, abs("vendor")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("missing installed.json: %v", err)
+	}
+	a := load(t, fstest.MapFS{"composer.json": file(`{"extra": {"laravel": {"dont-discover": ["*"]}}}`)}, nil)
+	if string(a.Extra()) != `{"laravel": {"dont-discover": ["*"]}}` {
+		t.Errorf("extra %s", a.Extra())
+	}
+}

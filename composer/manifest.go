@@ -14,9 +14,10 @@ type manifest struct {
 	Config struct {
 		VendorDir string `json:"vendor-dir"`
 	} `json:"config"`
-	Autoload    rules    `json:"autoload"`
-	AutoloadDev rules    `json:"autoload-dev"`
-	IncludePath []string `json:"include-path"`
+	Autoload    rules           `json:"autoload"`
+	AutoloadDev rules           `json:"autoload-dev"`
+	IncludePath []string        `json:"include-path"`
+	Extra       json.RawMessage `json:"extra"`
 }
 
 type rules struct {

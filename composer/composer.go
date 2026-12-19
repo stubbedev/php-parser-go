@@ -1,11 +1,13 @@
 package composer
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/stubbedev/php-parser-go/hostfs"
@@ -66,6 +68,7 @@ type Autoload struct {
 	classPaths    []string
 	files         []string
 	includePaths  []string
+	extra         json.RawMessage
 }
 
 type loader struct {
@@ -137,7 +140,7 @@ func Load(host Host, dir string) (*Autoload, error) {
 		return nil, err
 	}
 	a := &Autoload{
-		dir: root, vendorDir: l.setting(vendor, root),
+		dir: root, vendorDir: l.setting(vendor, root), extra: m.Extra,
 		psr4At: map[string]int{}, classMap: map[string]string{}, classesByFile: map[string][]string{},
 	}
 	switch err := a.readGenerated(host.FS, filepath.Join(a.vendorDir, generatedDir)); {
@@ -178,6 +181,7 @@ func (a *Autoload) Dir() string            { return a.dir }
 func (a *Autoload) VendorDir() string      { return a.vendorDir }
 func (a *Autoload) Authoritative() bool    { return a.authoritative }
 func (a *Autoload) IncludePaths() []string { return append([]string(nil), a.includePaths...) }
+func (a *Autoload) Extra() json.RawMessage { return slices.Clone(a.extra) }
 
 func (a *Autoload) addPSR4(prefix string, dirs []string) {
 	if prefix == "" {
