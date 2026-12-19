@@ -52,6 +52,13 @@ const (
 	generatedListCases          = "generated_lists.txt"
 	generatedClassCases         = "generated_classes.txt"
 	installedCases              = "installed.txt"
+	addedRuleCases              = "added_rules.txt"
+	addedCandidateCases         = "added_candidates.txt"
+	addedClassCases             = "added_classes.txt"
+	invalidRuleCases            = "invalid_rules.txt"
+
+	rulePSR4     = "psr-4"
+	ruleClassMap = "classmap"
 
 	listFiles          = "files"
 	listRoots          = "roots"
@@ -93,6 +100,8 @@ const (
 	errInstalledWant = "%s: %+v, want %+v"
 	errNoInstalled   = "missing installed.json: %v"
 	errExtra         = "extra %s"
+	errAddRule       = "adding %q: %v"
+	errRuleAccepted  = "adding %q: %v, want %v"
 )
 
 var projectDir = hostfstest.Path(projectName)
@@ -391,5 +400,28 @@ func TestInstalled(t *testing.T) {
 	a := load(t, fstest.MapFS{composer.ManifestFile: file(extraManifest)}, nil)
 	if string(a.Extra()) != extra {
 		t.Errorf(errExtra, a.Extra())
+	}
+}
+
+func addRule(a *composer.Autoload, rule []string, path func(string) string) error {
+	if rule[0] == rulePSR4 {
+		return a.AddPSR4(rule[1], path(rule[2]))
+	}
+	return a.AddClassMap(rule[1], path(rule[2]))
+}
+
+func TestAddedRules(t *testing.T) {
+	a := load(t, fstest.MapFS{composer.ManifestFile: file(fixture(t, manifestFixture))}, nil)
+	for _, c := range casefile.Fixed(t, addedRuleCases, 3) {
+		if err := addRule(a, c, abs); err != nil {
+			t.Fatalf(errAddRule, c, err)
+		}
+	}
+	checkCandidates(t, a, addedCandidateCases)
+	checkClasses(t, a, addedClassCases)
+	for _, c := range casefile.Fixed(t, invalidRuleCases, 3) {
+		if err := addRule(a, c, func(p string) string { return p }); !errors.Is(err, composer.ErrRule) {
+			t.Errorf(errRuleAccepted, c, err, composer.ErrRule)
+		}
 	}
 }

@@ -1,0 +1,2 @@
+# The PSR-4 prefix and dir Drupal's kernel registers for each enabled module.
+Drupal\node\ modules/node/src

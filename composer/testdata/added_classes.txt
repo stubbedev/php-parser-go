@@ -1,0 +1,7 @@
+# File, then the classes ClassesAt finds for it once added_rules.txt is added.
+modules/node/src/Entity/Node.php Drupal\node\Entity\Node
+core/modules/node/src/Entity/Node.php Drupal\node\Entity\Node
+first/Kernel.php
+override/Kernel.php App\Http\Kernel
+extra/http/Sub/Action.php App\Http\Sub\Action
+core/lib/Drupal/Core/DrupalKernel.php Drupal\Core\DrupalKernel

@@ -1,0 +1,3 @@
+# Class, the file it is found in from composer.json alone, then once the modules are registered.
+Drupal\node\Entity\Node none modules/node/src/Entity/Node.php
+Drupal\Core\DrupalKernel core/lib/Drupal/Core/DrupalKernel.php core/lib/Drupal/Core/DrupalKernel.php

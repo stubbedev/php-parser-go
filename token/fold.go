@@ -11,6 +11,8 @@ func AppendLowerASCII[S ~string | ~[]byte](dst []byte, s S) []byte {
 	return dst
 }
 
+func ToLowerASCII(s string) string { return string(AppendLowerASCII(nil, s)) }
+
 func CompareFoldASCII[A, B ~string | ~[]byte](a A, b B) int {
 	for i := range min(len(a), len(b)) {
 		if x, y := LowerASCII(a[i]), LowerASCII(b[i]); x != y {

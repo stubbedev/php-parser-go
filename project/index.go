@@ -2,11 +2,11 @@ package project
 
 import (
 	"hash/maphash"
-	"iter"
 	"slices"
 	"strings"
 	"sync"
 
+	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/builtins"
 	"github.com/stubbedev/php-parser-go/composer"
 	"github.com/stubbedev/php-parser-go/hostfs"
@@ -18,6 +18,7 @@ type Index struct {
 	version      token.Version
 	autoload     *composer.Autoload
 	loadOrder    map[string]int
+	loadFirst    []string
 	ids          map[string]fileID
 	files        []indexed
 	unused       []fileID
@@ -47,10 +48,10 @@ func New(autoload *composer.Autoload, version token.Version) *Index {
 		ids:       map[string]fileID{},
 		files:     []indexed{builtinsFile: {path: builtins.Path}},
 		decls: declarations{
-			classes:   newDeclared(foldName, seed, (*symbols.Table).ClassAt),
-			aliases:   newDeclared(foldName, seed, (*symbols.Table).AliasAt),
-			functions: newDeclared(foldName, seed, (*symbols.Table).FunctionAt),
-			constants: newDeclared(foldNamespace, seed, (*symbols.Table).ConstantAt),
+			classes:   newDeclared(foldName, seed, (*symbols.Table).NumClasses, (*symbols.Table).ClassAt),
+			aliases:   newDeclared(foldName, seed, (*symbols.Table).NumAliases, (*symbols.Table).AliasAt),
+			functions: newDeclared(foldName, seed, (*symbols.Table).NumFunctions, (*symbols.Table).FunctionAt),
+			constants: newDeclared(foldNamespace, seed, (*symbols.Table).NumConstants, (*symbols.Table).ConstantAt),
 		},
 	}
 	if autoload != nil {
@@ -92,20 +93,12 @@ func (x *Index) indexed(path string) (indexed, bool) {
 	return x.files[id], true
 }
 
-func declareAll[S named](d *declared[S], files []indexed, file fileID, all iter.Seq[S]) {
-	i := uint32(0)
-	for s := range all {
-		d.add(files, file, i, s.Name())
-		i++
-	}
-}
-
 func (x *Index) declare(id fileID) {
-	t, d := x.files[id].table, &x.decls
-	declareAll(&d.classes, x.files, id, t.Classes())
-	declareAll(&d.aliases, x.files, id, t.Aliases())
-	declareAll(&d.functions, x.files, id, t.Functions())
-	declareAll(&d.constants, x.files, id, t.Constants())
+	d := &x.decls
+	d.classes.addAll(x.files, id)
+	d.aliases.addAll(x.files, id)
+	d.functions.addAll(x.files, id)
+	d.constants.addAll(x.files, id)
 }
 
 func (x *Index) declarations() *declarations {
@@ -116,12 +109,6 @@ func (x *Index) declarations() *declarations {
 	return &x.decls
 }
 
-func removeAll[S named](d *declared[S], file fileID, all iter.Seq[S]) {
-	for s := range all {
-		d.remove(file, s.Name())
-	}
-}
-
 func (x *Index) Remove(path string) {
 	key := hostfs.Key(path)
 	id, ok := x.ids[key]
@@ -129,13 +116,18 @@ func (x *Index) Remove(path string) {
 		return
 	}
 	delete(x.ids, key)
-	t, d := x.files[id].table, &x.decls
-	removeAll(&d.classes, id, t.Classes())
-	removeAll(&d.aliases, id, t.Aliases())
-	removeAll(&d.functions, id, t.Functions())
-	removeAll(&d.constants, id, t.Constants())
+	d := &x.decls
+	d.classes.removeAll(x.files, id)
+	d.aliases.removeAll(x.files, id)
+	d.functions.removeAll(x.files, id)
+	d.constants.removeAll(x.files, id)
 	x.files[id] = indexed{}
 	x.unused = append(x.unused, id)
+	x.graph = nil
+}
+
+func (x *Index) SetLoadOrder(files []string) {
+	x.loadFirst = slices.Clone(files)
 	x.graph = nil
 }
 
@@ -160,7 +152,61 @@ func (x *Index) AutoloadFile(class string) (string, bool) {
 
 func notAutoloaded() (string, bool) { return token.TextNone, false }
 
-func choose[S any](decls []Decl[S], autoloaded func() (string, bool), loadOrder map[string]int) (Decl[S], bool) {
+func alwaysRuns[S any](S) bool { return true }
+
+func runsUnlessDefined(c symbols.ConstantSymbol) bool { return c.Flags()&symbols.Guarded == 0 }
+
+type located interface{ Span() ast.Span }
+
+type policy[S located] struct {
+	autoloaded    func() (string, bool)
+	unconditional func(S) bool
+}
+
+var (
+	aliasPolicy    = policy[symbols.AliasSymbol]{notAutoloaded, alwaysRuns[symbols.AliasSymbol]}
+	functionPolicy = policy[symbols.FunctionSymbol]{notAutoloaded, alwaysRuns[symbols.FunctionSymbol]}
+	constantPolicy = policy[symbols.ConstantSymbol]{notAutoloaded, runsUnlessDefined}
+)
+
+type precedence struct {
+	loadOrder map[string]int
+	execution execution
+}
+
+func (x *Index) precedence() precedence { return precedence{x.loadOrder, x} }
+
+func earliest[S any](decls []Decl[S], rank func(Decl[S]) (uint32, bool)) (Decl[S], bool) {
+	first, at := -1, uint32(0)
+	for i, d := range decls {
+		if r, ok := rank(d); ok && (first < 0 || r < at) {
+			first, at = i, r
+		}
+	}
+	if first < 0 {
+		return Decl[S]{}, false
+	}
+	return decls[first], true
+}
+
+func only[S any](decls []Decl[S], keep func(S) bool) (Decl[S], bool) {
+	found := -1
+	for i, d := range decls {
+		if !keep(d.Symbol) {
+			continue
+		}
+		if found >= 0 {
+			return Decl[S]{}, false
+		}
+		found = i
+	}
+	if found < 0 {
+		return Decl[S]{}, false
+	}
+	return decls[found], true
+}
+
+func choose[S located](decls []Decl[S], p policy[S], order precedence) (Decl[S], bool) {
 	if len(decls) == 0 {
 		return Decl[S]{}, false
 	}
@@ -170,24 +216,26 @@ func choose[S any](decls []Decl[S], autoloaded func() (string, bool), loadOrder 
 	if i := slices.IndexFunc(decls, func(d Decl[S]) bool { return d.Path == builtins.Path }); i >= 0 {
 		return decls[i], true
 	}
-	if file, ok := autoloaded(); ok {
+	if file, ok := p.autoloaded(); ok {
 		if i := slices.IndexFunc(decls, func(d Decl[S]) bool { return d.Path == file }); i >= 0 {
 			return decls[i], true
 		}
 	}
-	first, at := -1, 0
-	for i, d := range decls {
-		if o, ok := loadOrder[hostfs.Key(d.Path)]; ok && (first < 0 || o < at) {
-			first, at = i, o
+	if d, ok := earliest(decls, func(d Decl[S]) (uint32, bool) {
+		o, ok := order.loadOrder[hostfs.Key(d.Path)]
+		return uint32(o), ok
+	}); ok {
+		return d, true
+	}
+	if executed := order.execution.executionOrder(); executed != nil {
+		if d, ok := earliest(decls, func(d Decl[S]) (uint32, bool) { return executed.rank(d.Path, d.Symbol.Span().Start) }); ok {
+			return d, true
 		}
 	}
-	if first < 0 {
-		return Decl[S]{}, false
-	}
-	return decls[first], true
+	return only(decls, p.unconditional)
 }
 
-const lookupBuffer = 4
+const lookupBuffer = 8
 
 func (x *Index) Classes(name string) []Decl[symbols.ClassSymbol] {
 	return x.declarations().classes.appendMatches(nil, x.files, strings.TrimPrefix(name, classSeparator))
@@ -200,10 +248,15 @@ func (x *Index) Class(name string) (Decl[symbols.ClassSymbol], bool) {
 func (x *Index) class(name string, seen map[string]bool) (Decl[symbols.ClassSymbol], bool) {
 	var classes [lookupBuffer]Decl[symbols.ClassSymbol]
 	if decls := x.declarations().classes.appendMatches(classes[:0], x.files, name); len(decls) > 0 {
-		return choose(decls, func() (string, bool) { return x.AutoloadFile(name) }, x.loadOrder)
+		autoloaded := func() (string, bool) { return x.AutoloadFile(name) }
+		return choose(decls, policy[symbols.ClassSymbol]{autoloaded, alwaysRuns[symbols.ClassSymbol]}, x.precedence())
 	}
+	return x.aliased(name, seen)
+}
+
+func (x *Index) aliased(name string, seen map[string]bool) (Decl[symbols.ClassSymbol], bool) {
 	var aliases [lookupBuffer]Decl[symbols.AliasSymbol]
-	alias, ok := choose(x.declarations().aliases.appendMatches(aliases[:0], x.files, name), notAutoloaded, x.loadOrder)
+	alias, ok := choose(x.declarations().aliases.appendMatches(aliases[:0], x.files, name), aliasPolicy, x.precedence())
 	if !ok {
 		return Decl[symbols.ClassSymbol]{}, false
 	}
@@ -228,14 +281,18 @@ func (x *Index) Functions(name string) []Decl[symbols.FunctionSymbol] {
 
 func (x *Index) Function(name string) (Decl[symbols.FunctionSymbol], bool) {
 	var buf [lookupBuffer]Decl[symbols.FunctionSymbol]
-	return choose(x.declarations().functions.appendMatches(buf[:0], x.files, strings.TrimPrefix(name, classSeparator)), notAutoloaded, x.loadOrder)
+	return choose(x.declarations().functions.appendMatches(buf[:0], x.files, strings.TrimPrefix(name, classSeparator)), functionPolicy, x.precedence())
 }
 
 func (x *Index) Constants(name string) []Decl[symbols.ConstantSymbol] {
-	return x.declarations().constants.appendMatches(nil, x.files, strings.TrimPrefix(name, classSeparator))
+	return x.appendConstants(nil, strings.TrimPrefix(name, classSeparator))
 }
 
 func (x *Index) Constant(name string) (Decl[symbols.ConstantSymbol], bool) {
 	var buf [lookupBuffer]Decl[symbols.ConstantSymbol]
-	return choose(x.declarations().constants.appendMatches(buf[:0], x.files, strings.TrimPrefix(name, classSeparator)), notAutoloaded, x.loadOrder)
+	return choose(x.appendConstants(buf[:0], strings.TrimPrefix(name, classSeparator)), constantPolicy, x.precedence())
+}
+
+func (x *Index) appendConstants(dst []Decl[symbols.ConstantSymbol], name string) []Decl[symbols.ConstantSymbol] {
+	return x.declarations().constants.appendMatches(dst, x.files, name)
 }

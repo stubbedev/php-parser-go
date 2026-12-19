@@ -1,0 +1,7 @@
+# Rule, prefix or class, then the dirs or file it adds to manifest.json at run time, as Drupal's kernel does.
+psr-4 Drupal\node\ modules/node/src
+psr-4 Drupal\node\ core/modules/node/src
+psr-4 App\Http\ extra/http
+classmap App\Http\Kernel first/Kernel.php
+classmap App\Http\Kernel override/Kernel.php
+classmap \Drupal\Core\DrupalKernel core/lib/Drupal/Core/DrupalKernel.php

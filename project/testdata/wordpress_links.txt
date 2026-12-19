@@ -1,0 +1,7 @@
+# What is checked, includes or included-by, the file, then the files it includes or is included by, whatever runs first.
+"load" includes wp-load.php wp-config.php
+"config" includes wp-config.php wp-settings.php
+"sample" includes wp-config-sample.php wp-settings.php
+"setup" includes wp-admin/setup-config.php wp-settings.php
+"settings" includes wp-settings.php wp-includes/default-constants.php
+"settings included by" included-by wp-settings.php wp-admin/setup-config.php wp-config-sample.php wp-config.php

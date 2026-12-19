@@ -72,6 +72,8 @@ const (
 	TextDocCommentStart        = TextBlockCommentStart + string(rune(CharAsterisk))
 	TextHeredocStart           = "<<<"
 	TextDollarOpenCurlyBraces  = "${"
+	TextVariablePrefix         = string(rune(CharDollar))
+	TextNamespaceSeparator     = string(rune(CharBackslash))
 	TextObjectOperator         = "->"
 	TextNullsafeObjectOperator = "?->"
 	TextEllipsis               = "..."
@@ -79,6 +81,7 @@ const (
 	TextAndEqual               = "&="
 	TextIsNotEqualAlternative  = "<>"
 	TextCRLF                   = "\r\n"
+	TextNewline                = string(rune(CharNewline))
 	TextPathSeparator          = "/"
 	TextCurrentDir             = "."
 	TextParentDir              = ".."
@@ -244,6 +247,7 @@ const (
 	TextFuncGetArg         = "func_get_arg"
 	TextFuncNumArgs        = "func_num_args"
 	TextDefine             = "define"
+	TextDefined            = "defined"
 	TextClassAlias         = "class_alias"
 	TextDirname            = "dirname"
 	TextExtract            = "extract"

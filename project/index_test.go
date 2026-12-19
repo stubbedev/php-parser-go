@@ -27,6 +27,13 @@ const (
 	vendorOutsideDir    = "vendor_outside"
 	includesDir         = "includes"
 	polyfillsDir        = "polyfills"
+	wordpressDir        = "wordpress"
+	drupalDir           = "drupal"
+	drupalModules       = "drupal_modules.txt"
+	drupalLookups       = "drupal_lookups.txt"
+	wordpressLookups    = "wordpress_lookups.txt"
+	wordpressLinks      = "wordpress_links.txt"
+	orderSeparator      = ","
 	appSourceCases      = "app_sources.txt"
 	appLookupCases      = "app_lookups.txt"
 	appLinkCases        = "app_links.txt"
@@ -89,6 +96,8 @@ const (
 	errCycle      = "a cycle of constants gives %q"
 	errPolyfill   = "PHP %s: %s in %q, want %q"
 	errLongName   = "a %d-byte class or constant name was not found"
+	errChosen     = "%s first: %s in %s, want %s"
+	errRegistered = "%s registered %t: in %s, want %s"
 	errOutlived   = "a long name outlived its file"
 )
 
@@ -159,6 +168,12 @@ func abs(paths ...string) []string {
 
 func index(t *testing.T, version token.Version, dir string, excludes []string) (*project.Index, []string) {
 	t.Helper()
+	x, _, files := indexAutoloaded(t, version, dir, excludes)
+	return x, files
+}
+
+func indexAutoloaded(t *testing.T, version token.Version, dir string, excludes []string) (*project.Index, *composer.Autoload, []string) {
+	t.Helper()
 	root := rooted(load(t, dir))
 	a, err := composer.Load(composer.Host{FS: root, LookupEnv: noEnv}, projectDir)
 	if err != nil {
@@ -172,7 +187,7 @@ func index(t *testing.T, version token.Version, dir string, excludes []string) (
 	if err := x.Parse(root, files); err != nil {
 		t.Fatal(err)
 	}
-	return x, files
+	return x, a, files
 }
 
 func pathOf(path string, ok bool) string {
@@ -320,4 +335,46 @@ func TestLongNamesFoldLikeShortOnes(t *testing.T) {
 	if pathOf(class(x, long)) != nowhere || pathOf(constant(x, folded)) != nowhere {
 		t.Error(errOutlived)
 	}
+}
+
+func loadOrder(field string) []string {
+	if field == nowhere {
+		return nil
+	}
+	return abs(strings.Split(field, orderSeparator)...)
+}
+
+func TestConstantsFromWhatRunsFirst(t *testing.T) {
+	x, _ := index(t, token.Latest, wordpressDir, nil)
+	checkLinks(t, x, wordpressLinks)
+	if v, ok := x.ConstantValue(absPath); !ok || v != projectDir+string(filepath.Separator) {
+		t.Errorf(errAbsPath, v, ok)
+	}
+	for _, c := range casefile.Fixed(t, wordpressLookups, 3) {
+		x.SetLoadOrder(loadOrder(c[0]))
+		if got := pathOf(constant(x, c[1])); got != c[2] {
+			t.Errorf(errChosen, c[0], c[1], got, c[2])
+		}
+		checkLinks(t, x, wordpressLinks)
+	}
+}
+
+func TestClassesFromRulesAddedAtRunTime(t *testing.T) {
+	x, a, _ := indexAutoloaded(t, token.Latest, drupalDir, nil)
+	lookups := casefile.Fixed(t, drupalLookups, 3)
+	check := func(registered bool, want func([]string) string) {
+		t.Helper()
+		for _, c := range lookups {
+			if got := pathOf(class(x, c[0])); got != want(c) {
+				t.Errorf(errRegistered, c[0], registered, got, want(c))
+			}
+		}
+	}
+	check(false, func(c []string) string { return c[1] })
+	for _, c := range casefile.Fixed(t, drupalModules, 2) {
+		if err := a.AddPSR4(c[0], abs(c[1])...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check(true, func(c []string) string { return c[2] })
 }

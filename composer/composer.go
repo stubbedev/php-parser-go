@@ -189,6 +189,39 @@ func (a *Autoload) Authoritative() bool    { return a.authoritative }
 func (a *Autoload) IncludePaths() []string { return append([]string(nil), a.includePaths...) }
 func (a *Autoload) Extra() json.RawMessage { return slices.Clone(a.extra) }
 
+func (a *Autoload) AddPSR4(prefix string, dirs ...string) error {
+	if prefix != token.TextNone && !strings.HasSuffix(prefix, classSeparator) {
+		return fmt.Errorf(errPrefix, prefix, ErrRule)
+	}
+	clean := make([]string, len(dirs))
+	for i, dir := range dirs {
+		if !filepath.IsAbs(dir) {
+			return fmt.Errorf(errRelativeDir, dir, prefix, ErrRule)
+		}
+		clean[i] = filepath.Clean(dir)
+	}
+	a.addPSR4(prefix, clean)
+	return nil
+}
+
+func (a *Autoload) AddClassMap(class, file string) error {
+	if !filepath.IsAbs(file) {
+		return fmt.Errorf(errRelativeFile, file, class, ErrRule)
+	}
+	a.mapClass(strings.TrimPrefix(class, classSeparator), filepath.Clean(file))
+	return nil
+}
+
+func (a *Autoload) mapClass(class, file string) {
+	if old, ok := a.classMap[class]; ok {
+		key := hostfs.Key(old)
+		a.classesByFile[key] = slices.DeleteFunc(a.classesByFile[key], func(c string) bool { return c == class })
+	}
+	a.classMap[class] = file
+	key := hostfs.Key(file)
+	a.classesByFile[key] = append(a.classesByFile[key], class)
+}
+
 func (a *Autoload) addPSR4(prefix string, dirs []string) {
 	if prefix == token.TextNone {
 		a.psr4Fallback = append(a.psr4Fallback, dirs...)

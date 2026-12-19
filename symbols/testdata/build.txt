@@ -15,14 +15,25 @@
 `  constant DEFAULT public/public [] "" () = self::Active`
 `function App\helper [] "void" (array $a [byref] = )`
 `function App\load [] "" ()`
-`const App\VERSION = '1.0' at "VERSION" [text:1.0]`
-`const App\DEBUG = false at "DEBUG" [text:]`
-`const LEGACY = 1 at "'LEGACY'" [text:1]`
-`const App\Other = 2 at "'App\\Other'" [text:2]`
-`const App\FROM_NS = 3 at "__NAMESPACE__ . '\\FROM_NS'" [text:3]`
-`const ABSPATH = __DIR__ . '/' at "'ABSPATH'" [dir:./]`
-`const LOOP_A = $value at "$name" [text:1]`
-`const LOOP_B = $value at "$name" [text:2]`
+`function App\defaults [] "" ()`
+`const App\VERSION = '1.0' at "VERSION" [text:1.0] []`
+`const App\DEBUG = false at "DEBUG" [text:] []`
+`const LEGACY = 1 at "'LEGACY'" [text:1] []`
+`const App\Other = 2 at "'App\\Other'" [text:2] []`
+`const App\FROM_NS = 3 at "__NAMESPACE__ . '\\FROM_NS'" [text:3] []`
+`const ABSPATH = __DIR__ . '/' at "'ABSPATH'" [dir:./] []`
+`const LOOP_A = $value at "$name" [text:1] []`
+`const LOOP_B = $value at "$name" [text:2] []`
+`const GUARDED_IF = 1 at "'GUARDED_IF'" [text:1] [guarded]`
+`const GUARDED_OR = 2 at "'GUARDED_OR'" [text:2] [guarded]`
+`const UNGUARDED = 3 at "'UNGUARDED'" [text:3] []`
+`const GUARDED_ELSE = 4 at "'GUARDED_ELSE'" [text:4] [guarded]`
+`const GUARDED_AND = 5 at "'GUARDED_AND'" [text:5] [guarded]`
+`const GUARDED_EXPR = 6 at "'GUARDED_EXPR'" [text:6] [guarded]`
+`const GUARDED_ELSEIF = 7 at "'GUARDED_ELSEIF'" [text:7] [guarded]`
+`const LOOP_C = $value at "$name" [text:8] [guarded]`
+`const IN_FUNCTION = 9 at "'IN_FUNCTION'" [text:9] [guarded]`
+`const AFTER_GUARD = 10 at "'AFTER_GUARD'" [text:10] []`
 `require_once from file "bootstrap.php" at "require_once __DIR__ . '/bootstrap.php'" [dir:bootstrap.php]`
 `include from file "../config/app.php" at "include $root . '/config/app.php'" [dir:../config/app.php]`
 `require from include path "lib/legacy.php" at "require 'lib/legacy.php'" [text:lib/legacy.php]`

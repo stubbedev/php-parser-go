@@ -46,3 +46,12 @@ foreach (['X' => 'Y'] as $alias => $class) { $class .= 'Z'; class_alias($class, 
 require_once ABSPATH . WPINC . '/load.php';
 class_alias(User::class, 'LegacyUser');
 \class_alias('\Base\Model', 'App\Model', false);
+if (!defined('GUARDED_IF')) { define('GUARDED_IF', 1); }
+defined('GUARDED_OR') or define('GUARDED_OR', 2);
+if (!defined('OTHER')) { define('UNGUARDED', 3); }
+if (\defined('GUARDED_ELSE')) {} else { define('GUARDED_ELSE', 4); }
+if (PHP_VERSION_ID > 80000 && !defined('GUARDED_AND')) define('GUARDED_AND', 5);
+!defined('GUARDED_EXPR') && define('GUARDED_EXPR', 6);
+if (!defined('GUARDED_ELSEIF')) {} elseif (!defined('GUARDED_ELSEIF')) { define('GUARDED_ELSEIF', 7); }
+foreach (['LOOP_C' => 8] as $name => $value) { if (!defined($name)) define($name, $value); }
+function defaults() { if (!defined('IN_FUNCTION')) { define('IN_FUNCTION', 9); } define('AFTER_GUARD', 10); }

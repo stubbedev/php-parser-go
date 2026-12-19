@@ -13,34 +13,134 @@ import (
 	"github.com/stubbedev/php-parser-go/token"
 )
 
+type step struct {
+	at uint32
+	to string
+}
+
 type links struct {
-	out map[string][]string
-	in  map[string][]string
+	steps map[string][]step
+	in    map[string][]string
+	order executionOrder
+}
+
+type segment struct {
+	from uint32
+	rank uint32
+}
+
+type executionOrder map[string][]segment
+
+type execution interface{ executionOrder() executionOrder }
+
+func (o executionOrder) executionOrder() executionOrder { return o }
+
+func (x *Index) executionOrder() executionOrder {
+	if len(x.loadFirst) == 0 {
+		return nil
+	}
+	return x.links().order
+}
+
+func (o executionOrder) rank(file string, at uint32) (uint32, bool) {
+	segments, ok := o[file]
+	if !ok {
+		return 0, false
+	}
+	i, _ := slices.BinarySearchFunc(segments, at, func(s segment, at uint32) int {
+		if s.from <= at {
+			return -1
+		}
+		return 1
+	})
+	return segments[i-1].rank, true
+}
+
+func (x *Index) trace(g links) executionOrder {
+	if len(x.loadFirst) == 0 {
+		return nil
+	}
+	o := executionOrder{}
+	next := uint32(0)
+	var run func(file string)
+	run = func(file string) {
+		segments := []segment{{0, next}}
+		o[file] = segments
+		next++
+		for _, s := range g.steps[file] {
+			if _, ran := o[s.to]; ran {
+				continue
+			}
+			run(s.to)
+			segments = append(segments, segment{s.at, next})
+			next++
+		}
+		o[file] = segments
+	}
+	for _, path := range x.loadFirst {
+		if f, ok := x.indexed(path); ok {
+			if _, ran := o[f.path]; !ran {
+				run(f.path)
+			}
+		}
+	}
+	return o
+}
+
+type evaluation struct {
+	x     *Index
+	order precedence
+	seen  map[string]bool
+}
+
+func (x *Index) evaluation(order precedence) evaluation {
+	return evaluation{x, order, map[string]bool{}}
 }
 
 func (x *Index) ConstantValue(name string) (string, bool) {
-	return x.constantValue(strings.TrimPrefix(name, classSeparator), map[string]bool{})
+	return x.evaluation(x.precedence()).constantValue(strings.TrimPrefix(name, classSeparator))
 }
 
-func (x *Index) constantValue(name string, seen map[string]bool) (string, bool) {
+func (e evaluation) constantValue(name string) (string, bool) {
 	key := foldNamespace.key(name)
-	if seen[key] {
+	if e.seen[key] {
 		return token.TextNone, false
 	}
-	d, ok := x.Constant(name)
-	if !ok {
-		return token.TextNone, false
+	e.seen[key] = true
+	defer delete(e.seen, key)
+	var buf [lookupBuffer]Decl[symbols.ConstantSymbol]
+	decls := e.x.appendConstants(buf[:0], name)
+	if d, ok := choose(decls, constantPolicy, e.order); ok {
+		return e.declared(d)
 	}
+	return e.agreed(decls)
+}
+
+func (e evaluation) declared(d Decl[symbols.ConstantSymbol]) (string, bool) {
 	parts := d.Symbol.Parts()
 	if parts == nil {
 		return token.TextNone, false
 	}
-	seen[key] = true
-	defer delete(seen, key)
-	return x.value(d.Path, parts, seen)
+	return e.value(d.Path, parts)
 }
 
-func (x *Index) value(file string, parts []consteval.Part, seen map[string]bool) (string, bool) {
+func (e evaluation) agreed(decls []Decl[symbols.ConstantSymbol]) (string, bool) {
+	if len(decls) == 0 {
+		return token.TextNone, false
+	}
+	v, ok := e.declared(decls[0])
+	if !ok {
+		return token.TextNone, false
+	}
+	for _, d := range decls[1:] {
+		if other, ok := e.declared(d); !ok || other != v {
+			return token.TextNone, false
+		}
+	}
+	return v, true
+}
+
+func (e evaluation) value(file string, parts []consteval.Part) (string, bool) {
 	var b strings.Builder
 	for _, p := range parts {
 		switch p.Kind {
@@ -51,9 +151,9 @@ func (x *Index) value(file string, parts []consteval.Part, seen map[string]bool)
 		case consteval.PartDir:
 			b.WriteString(dirJoin(filepath.Dir(file), p.Text))
 		case consteval.PartConstant, consteval.PartConstantOrGlobal:
-			v, ok := x.constantValue(p.Text, seen)
+			v, ok := e.constantValue(p.Text)
 			if !ok && p.Kind == consteval.PartConstantOrGlobal {
-				v, ok = x.constantValue(lexer.LastSegment(p.Text), seen)
+				v, ok = e.constantValue(lexer.LastSegment(p.Text))
 			}
 			if !ok {
 				return token.TextNone, false
@@ -72,12 +172,12 @@ func dirJoin(dir, rel string) string {
 	return joined
 }
 
-func (x *Index) candidates(file string, inc symbols.IncludeSymbol, workingDirs []string) []string {
+func (x *Index) candidates(file string, inc symbols.IncludeSymbol, workingDirs []string, order precedence) []string {
 	parts := inc.Parts()
 	if parts == nil {
 		return nil
 	}
-	s, ok := x.value(file, parts, map[string]bool{})
+	s, ok := x.evaluation(order).value(file, parts)
 	if !ok || s == token.TextNone {
 		return nil
 	}
@@ -97,8 +197,8 @@ func (x *Index) candidates(file string, inc symbols.IncludeSymbol, workingDirs [
 	return join(slices.Concat(x.includePaths, workingDirs, []string{filepath.Dir(file)}))
 }
 
-func (x *Index) resolve(file string, inc symbols.IncludeSymbol, workingDirs []string) (string, bool) {
-	for _, c := range x.candidates(file, inc, workingDirs) {
+func (x *Index) resolve(file string, inc symbols.IncludeSymbol, workingDirs []string, order precedence) (string, bool) {
+	for _, c := range x.candidates(file, inc, workingDirs, order) {
 		if f, ok := x.indexed(c); ok {
 			return f.path, true
 		}
@@ -112,7 +212,8 @@ func (x *Index) links() links {
 	if x.graph != nil {
 		return *x.graph
 	}
-	first := x.link(func(string) []string { return nil })
+	first := x.link(func(string) []string { return nil }, precedence{x.loadOrder, executionOrder(nil)})
+	first.order = x.trace(first)
 	dirs := map[string][]string{}
 	g := x.link(func(file string) []string {
 		if d, ok := dirs[file]; ok {
@@ -126,22 +227,24 @@ func (x *Index) links() links {
 		}
 		dirs[file] = d
 		return d
-	})
+	}, precedence{x.loadOrder, first.order})
+	g.order = x.trace(g)
 	x.graph = &g
 	return g
 }
 
-func (x *Index) link(workingDirs func(file string) []string) links {
-	g := links{out: map[string][]string{}, in: map[string][]string{}}
+func (x *Index) link(workingDirs func(file string) []string, order precedence) links {
+	g := links{steps: map[string][]step{}, in: map[string][]string{}}
 	for _, id := range x.ids {
 		f := x.files[id]
 		file := f.path
-		for inc := range f.table.Includes() {
-			to, ok := x.resolve(file, inc, workingDirs(file))
-			if !ok || slices.Contains(g.out[file], to) {
+		for i := range f.table.NumIncludes() {
+			inc := f.table.IncludeAt(i)
+			to, ok := x.resolve(file, inc, workingDirs(file), order)
+			if !ok || slices.ContainsFunc(g.steps[file], func(s step) bool { return s.to == to }) {
 				continue
 			}
-			g.out[file] = append(g.out[file], to)
+			g.steps[file] = append(g.steps[file], step{inc.Span().End, to})
 			g.in[to] = append(g.in[to], file)
 		}
 	}
@@ -181,7 +284,15 @@ func (x *Index) Includes(file string) []string {
 	if !ok {
 		return nil
 	}
-	return slices.Clone(x.links().out[f.path])
+	steps := x.links().steps[f.path]
+	if len(steps) == 0 {
+		return nil
+	}
+	files := make([]string, len(steps))
+	for i, s := range steps {
+		files[i] = s.to
+	}
+	return files
 }
 
 func (x *Index) IncludedBy(file string) []string {

@@ -1,0 +1,16 @@
+# The files PHP runs first (comma-separated, or none), the constant, then the file whose declaration PHP uses, or none.
+none ABSPATH none
+none DB_NAME none
+none WP_CONTENT_DIR wp-config.php
+none WP_DEBUG wp-content/debug.php
+none WPINC wp-settings.php
+none WPLANG wp-blog-header.php
+index.php ABSPATH wp-load.php
+index.php DB_NAME wp-config.php
+index.php WP_CONTENT_DIR wp-config.php
+index.php WP_DEBUG wp-includes/default-constants.php
+index.php WPLANG wp-settings.php
+wp-config-sample.php DB_NAME wp-config-sample.php
+wp-admin/setup-config.php,index.php ABSPATH wp-admin/setup-config.php
+wp-admin/setup-config.php,index.php DB_NAME wp-config.php
+wp-config-sample.php,index.php DB_NAME wp-config-sample.php

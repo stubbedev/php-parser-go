@@ -3,6 +3,7 @@ package symbols
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -81,7 +82,13 @@ type builder struct {
 	t         records
 	text      []byte
 	scratch   []consteval.Part
+	guards    []guard
 	interned  intern.Set
+}
+
+type guard struct {
+	body ast.Span
+	name string
 }
 
 var builders = sync.Pool{New: func() any {
@@ -117,7 +124,8 @@ func (b *builder) release() {
 		constants: b.t.constants[:0], includes: b.t.includes[:0], aliases: b.t.aliases[:0], parts: b.t.parts[:0], names: b.t.names[:0],
 	}
 	clear(b.scratch[:cap(b.scratch)])
-	b.text, b.scratch = b.text[:0], b.scratch[:0]
+	clear(b.guards[:cap(b.guards)])
+	b.text, b.scratch, b.guards = b.text[:0], b.scratch[:0], b.guards[:0]
 	builders.Put(b)
 }
 
@@ -148,15 +156,15 @@ func (b *builder) visit(n ast.Node) bool {
 		b.function(ast.Narrow[ast.FunctionDecl](n))
 	case ast.KindConst:
 		b.constants(ast.Narrow[ast.Const](n))
-	case ast.KindCall:
-		b.call(ast.Narrow[ast.Call](n))
 	case ast.KindForeach:
 		b.loop(ast.Narrow[ast.Foreach](n))
 		return false
 	default:
 		if read := classDecls[kind]; read != nil {
 			b.class(read(n))
+			return true
 		}
+		b.runs(n)
 	}
 	return true
 }
@@ -187,13 +195,73 @@ func (b *builder) loop(loop ast.Foreach) {
 }
 
 func (b *builder) visitCall(n ast.Node) bool {
-	switch {
-	case functionScopes[n.Kind()]:
+	if functionScopes[n.Kind()] {
 		return false
-	case n.Kind() == ast.KindCall:
-		b.call(ast.Narrow[ast.Call](n))
 	}
+	b.runs(n)
 	return true
+}
+
+func (b *builder) runs(n ast.Node) {
+	switch n.Kind() {
+	case ast.KindCall:
+		b.call(ast.Narrow[ast.Call](n))
+	case ast.KindIf:
+		i := ast.Narrow[ast.If](n)
+		b.guardWhenUndefined(i.Cond(), i.Then().Span())
+		if name, ok := b.definedName(i.Cond()); ok && !i.Else().IsNil() {
+			b.guards = append(b.guards, guard{i.Else().Span(), name})
+		}
+	case ast.KindElseIf:
+		e := ast.Narrow[ast.ElseIf](n)
+		b.guardWhenUndefined(e.Cond(), e.Body().Span())
+	case ast.KindBinary:
+		bin := ast.Narrow[ast.Binary](n)
+		switch bin.Op() {
+		case token.BooleanAnd, token.And:
+			b.guardWhenUndefined(bin.Left(), bin.Right().Span())
+		case token.BooleanOr, token.Or:
+			if name, ok := b.definedName(bin.Left()); ok {
+				b.guards = append(b.guards, guard{bin.Right().Span(), name})
+			}
+		}
+	}
+}
+
+func (b *builder) guardWhenUndefined(cond ast.Expr, body ast.Span) {
+	switch cond.Kind() {
+	case ast.KindUnary:
+		u := ast.Narrow[ast.Unary](cond.Node())
+		if name, ok := b.definedName(u.Operand()); ok && u.Op() == token.Bang {
+			b.guards = append(b.guards, guard{body, name})
+		}
+	case ast.KindBinary:
+		bin := ast.Narrow[ast.Binary](cond.Node())
+		if op := bin.Op(); op == token.BooleanAnd || op == token.And {
+			b.guardWhenUndefined(bin.Left(), body)
+			b.guardWhenUndefined(bin.Right(), body)
+		}
+	}
+}
+
+func (b *builder) definedName(e ast.Expr) (string, bool) {
+	c, ok := ast.As[ast.Call](e)
+	if !ok || c.Args().Args().Len() == 0 {
+		return token.TextNone, false
+	}
+	if name, ok := b.callee(c); !ok || !strings.EqualFold(name, token.TextDefined) {
+		return token.TextNone, false
+	}
+	return b.nameArg(c, 0)
+}
+
+func (b *builder) guarded(at ast.Span, name string) bool {
+	found := false
+	b.guards = slices.DeleteFunc(b.guards, func(g guard) bool {
+		found = found || g.body.Start <= at.Start && at.End <= g.body.End && g.name == name
+		return g.body.End <= at.Start
+	})
+	return found
 }
 
 func (b *builder) internString(s string) text {
@@ -427,17 +495,22 @@ func (b *builder) constants(c ast.Const) {
 	}
 }
 
-func (b *builder) call(c ast.Call) {
+func (b *builder) callee(c ast.Call) (string, bool) {
 	fetch, ok := ast.As[ast.ConstFetch](c.Callee())
 	if !ok {
-		return
+		return token.TextNone, false
 	}
 	r, ok := b.names.Lookup(fetch.Name().ID())
+	return r.Effective(), ok
+}
+
+func (b *builder) call(c ast.Call) {
+	name, ok := b.callee(c)
 	if !ok {
 		return
 	}
 	var buf [callBuffer]byte
-	if decl := calls[string(token.AppendLowerASCII(buf[:0], r.Effective()))]; decl != nil && c.Args().Args().Len() >= pairArgs {
+	if decl := calls[string(token.AppendLowerASCII(buf[:0], name))]; decl != nil && c.Args().Args().Len() >= pairArgs {
 		decl(b, c)
 	}
 }
@@ -457,9 +530,13 @@ func (b *builder) define(c ast.Call) {
 		return
 	}
 	args := c.Args().Args()
+	var flags Flags
+	if b.guarded(c.Span(), name) {
+		flags |= Guarded
+	}
 	b.t.constants = append(packed.Reserve(b.t.constants, 1), constantRecord{
 		name: b.internString(name), span: c.Span(), nameSpan: args.At(0).Value().Span(), value: spanOf(args.At(1).Value()),
-		parts: b.valueParts(args.At(1).Value()),
+		parts: b.valueParts(args.At(1).Value()), flags: flags,
 	})
 }
 

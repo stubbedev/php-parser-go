@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"iter"
 	"os"
 	"path/filepath"
 	"slices"
@@ -32,6 +33,7 @@ const (
 	flagVariadic   = "variadic"
 	flagPromoted   = "promoted"
 	flagOptional   = "optional"
+	flagGuarded    = "guarded"
 	flagSeparator  = ","
 	partSeparator  = " "
 	paramSeparator = "; "
@@ -49,7 +51,7 @@ const (
 	describeClass    = "%s %s [%s] extends %v implements %v traits %v backing %q doc %q"
 	describeMember   = "  %s %s %s/%s [%s] %q (%s) = %s"
 	describeFunction = "function %s [%s] %q (%s)"
-	describeConstant = "const %s = %s at %q %s"
+	describeConstant = "const %s = %s at %q %s [%s]"
 	describeInclude  = "%s %s %q at %q %s"
 	describeAlias    = "alias %s of %s at %q"
 
@@ -60,6 +62,8 @@ const (
 	caseTree         = "a tree"
 	benchBuild       = "build"
 	benchDecode      = "decode"
+	benchWalk        = "walk"
+	benchIndex       = "index"
 
 	errReadSample     = "reading %s: %v"
 	errBuild          = "got:\n%s\nwant:\n%s"
@@ -70,6 +74,16 @@ const (
 	errDecodeRejects  = "%s: %v, want %v"
 	errSourceChanged  = "the table changed with its source:\n got %q\nwant %q"
 	errPathBase       = "%q: %s, want %s"
+	errIndexed        = "%s: %s by index %v, by iterator %v"
+	errNoPanic        = "MemberAt past the members of %s did not panic"
+	whatClasses       = "classes"
+	whatMembers       = "members"
+	whatParams        = "params"
+	whatNames         = "names"
+	whatFunctions     = "functions"
+	whatConstants     = "constants"
+	whatIncludes      = "includes"
+	whatAliases       = "aliases"
 )
 
 func readSample(tb testing.TB) string {
@@ -90,7 +104,7 @@ func build(tb testing.TB, src string) *symbols.Table {
 
 func flags(f symbols.Flags) string {
 	var out []string
-	for i, name := range []string{token.TextAbstract, token.TextFinal, token.TextReadonly, token.TextStatic, flagByRef, flagVariadic, flagPromoted, flagOptional} {
+	for i, name := range []string{token.TextAbstract, token.TextFinal, token.TextReadonly, token.TextStatic, flagByRef, flagVariadic, flagPromoted, flagOptional, flagGuarded} {
 		if f&(1<<i) != 0 {
 			out = append(out, name)
 		}
@@ -130,7 +144,7 @@ func describe(t *symbols.Table, src string) []string {
 		lines = append(lines, fmt.Sprintf(describeFunction, f.Name(), flags(f.Flags()), f.ReturnType(), params(f.Params())))
 	}
 	for c := range t.Constants() {
-		lines = append(lines, fmt.Sprintf(describeConstant, c.Name(), text(src, c.Value()), text(src, c.NameSpan()), partsText(c.Parts())))
+		lines = append(lines, fmt.Sprintf(describeConstant, c.Name(), text(src, c.Value()), text(src, c.NameSpan()), partsText(c.Parts()), flags(c.Flags())))
 	}
 	for i := range t.Includes() {
 		lines = append(lines, fmt.Sprintf(describeInclude, i.Kind().Text(), i.Base(), filepath.ToSlash(i.Path()), text(src, i.Span()), partsText(i.Parts())))
@@ -263,6 +277,20 @@ func BenchmarkSymbols(b *testing.B) {
 			}
 		}
 	})
+	tables := make([]*symbols.Table, len(files))
+	for i, f := range files {
+		tables[i] = symbols.Build(f.tree, f.src, f.names)
+	}
+	for name, visit := range map[string]func(*symbols.Table) int{benchWalk: walk, benchIndex: walkIndexed} {
+		b.Run(name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				for _, t := range tables {
+					visit(t)
+				}
+			}
+		})
+	}
 	b.Run(benchDecode, func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
@@ -273,6 +301,61 @@ func BenchmarkSymbols(b *testing.B) {
 			}
 		}
 	})
+}
+
+func walk(t *symbols.Table) int {
+	n := 0
+	for c := range t.Classes() {
+		for m := range c.Members() {
+			for p := range m.Params() {
+				n += len(p.Name())
+			}
+		}
+		for name := range c.Extends() {
+			n += len(name)
+		}
+	}
+	for f := range t.Functions() {
+		for p := range f.Params() {
+			n += len(p.Name())
+		}
+	}
+	for c := range t.Constants() {
+		n += len(c.Name())
+	}
+	for i := range t.Includes() {
+		n += len(i.Path())
+	}
+	return n
+}
+
+func walkIndexed(t *symbols.Table) int {
+	n := 0
+	for i := range t.NumClasses() {
+		c := t.ClassAt(i)
+		for j := range c.NumMembers() {
+			m := c.MemberAt(j)
+			for k := range m.NumParams() {
+				n += len(m.ParamAt(k).Name())
+			}
+		}
+		for j := range c.NumExtends() {
+			n += len(c.ExtendsAt(j))
+		}
+	}
+	for i := range t.NumFunctions() {
+		f := t.FunctionAt(i)
+		for j := range f.NumParams() {
+			n += len(f.ParamAt(j).Name())
+		}
+	}
+	for i := range t.NumConstants() {
+		n += len(t.ConstantAt(i).Name())
+	}
+	for i := range t.NumIncludes() {
+		n += len(t.IncludeAt(i).Path())
+	}
+	return n
 }
 
 func TestParseKeepsNoPartOfTheSource(t *testing.T) {
@@ -288,6 +371,57 @@ func TestParseKeepsNoPartOfTheSource(t *testing.T) {
 	if got, want := describe(table, sample), describe(build(t, sample), sample); !slices.Equal(got, want) {
 		t.Errorf(errSourceChanged, got, want)
 	}
+}
+
+func indexed[V any](n uint32, at func(uint32) V) []V {
+	out := make([]V, n)
+	for i := range n {
+		out[i] = at(i)
+	}
+	return out
+}
+
+func checkIndexed[V comparable](t *testing.T, path, what string, n uint32, at func(uint32) V, all iter.Seq[V]) {
+	t.Helper()
+	if got, want := indexed(n, at), slices.Collect(all); !slices.Equal(got, want) {
+		t.Errorf(errIndexed, path, what, got, want)
+	}
+}
+
+func TestIndexAccessorsMatchIterators(t *testing.T) {
+	sources := phpref.ReadAll(t, phpref.Corpus(t))
+	sources[sampleFile] = readSample(t)
+	for path, src := range sources {
+		table := build(t, src)
+		checkIndexed(t, path, whatClasses, table.NumClasses(), table.ClassAt, table.Classes())
+		for c := range table.Classes() {
+			checkIndexed(t, path, whatMembers, c.NumMembers(), c.MemberAt, c.Members())
+			checkIndexed(t, path, whatNames, c.NumExtends(), c.ExtendsAt, c.Extends())
+			checkIndexed(t, path, whatNames, c.NumImplements(), c.ImplementsAt, c.Implements())
+			checkIndexed(t, path, whatNames, c.NumTraits(), c.TraitAt, c.Traits())
+			for m := range c.Members() {
+				checkIndexed(t, path, whatParams, m.NumParams(), m.ParamAt, m.Params())
+			}
+		}
+		checkIndexed(t, path, whatFunctions, table.NumFunctions(), table.FunctionAt, table.Functions())
+		for f := range table.Functions() {
+			checkIndexed(t, path, whatParams, f.NumParams(), f.ParamAt, f.Params())
+		}
+		checkIndexed(t, path, whatConstants, table.NumConstants(), table.ConstantAt, table.Constants())
+		checkIndexed(t, path, whatIncludes, table.NumIncludes(), table.IncludeAt, table.Includes())
+		checkIndexed(t, path, whatAliases, table.NumAliases(), table.AliasAt, table.Aliases())
+	}
+}
+
+func TestMemberAtStopsAtItsClass(t *testing.T) {
+	table := build(t, readSample(t))
+	c := table.ClassAt(0)
+	defer func() {
+		if recover() == nil {
+			t.Errorf(errNoPanic, c.Name())
+		}
+	}()
+	c.MemberAt(c.NumMembers())
 }
 
 func TestPathBaseOf(t *testing.T) {

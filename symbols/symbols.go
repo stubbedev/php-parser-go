@@ -1,6 +1,7 @@
 package symbols
 
 import (
+	"fmt"
 	"iter"
 	"strings"
 	"unsafe"
@@ -96,6 +97,7 @@ const (
 	Variadic
 	Promoted
 	Optional
+	Guarded
 )
 
 type text struct {
@@ -173,6 +175,8 @@ type constantRecord struct {
 	nameSpan ast.Span
 	doc      ast.Span
 	value    ast.Span
+	flags    Flags
+	_        uint16
 }
 
 type includeRecord struct {
@@ -258,15 +262,16 @@ func (t *Table) records() records {
 
 func (t *Table) str(s text) string { return t.text[s.at : s.at+s.length] }
 
-func (t *Table) strs(l list) iter.Seq[string] {
-	return func(yield func(string) bool) {
-		for _, s := range t.names()[l.first : l.first+l.count] {
-			if !yield(t.str(s)) {
-				return
-			}
-		}
+func (l list) at(i uint32) uint32 {
+	if i >= l.count {
+		panic(fmt.Sprintf(errOutOfRange, i, l.count))
 	}
+	return l.first + i
 }
+
+func (t *Table) nameAt(l list, i uint32) string { return t.str(t.names()[l.at(i)]) }
+
+func nameOf(t *Table, i uint32) string { return t.str(t.names()[i]) }
 
 func (t *Table) partsOf(l list) []consteval.Part {
 	if l.count == 0 {
@@ -279,54 +284,63 @@ func (t *Table) partsOf(l list) []consteval.Part {
 	return out
 }
 
-func each[V any](n uint32, view func(i uint32) V) iter.Seq[V] {
-	return func(yield func(V) bool) {
-		for i := range n {
-			if !yield(view(i)) {
-				return
-			}
-		}
-	}
-}
-
-func eachIn[V any](l list, view func(i uint32) V) iter.Seq[V] {
+func each[V any](t *Table, l list, view func(*Table, uint32) V) iter.Seq[V] {
 	return func(yield func(V) bool) {
 		for i := l.first; i < l.first+l.count; i++ {
-			if !yield(view(i)) {
+			if !yield(view(t, i)) {
 				return
 			}
 		}
 	}
 }
 
-func (t *Table) Classes() iter.Seq[ClassSymbol] {
-	return each(t.layout.classes, func(i uint32) ClassSymbol { return ClassSymbol{t, i} })
-}
+func all(n uint32) list { return list{count: n} }
+
+func classOf(t *Table, i uint32) ClassSymbol       { return ClassSymbol{t, i} }
+func memberOf(t *Table, i uint32) MemberSymbol     { return MemberSymbol{t, i} }
+func paramOf(t *Table, i uint32) ParamSymbol       { return ParamSymbol{t, i} }
+func functionOf(t *Table, i uint32) FunctionSymbol { return FunctionSymbol{t, i} }
+func constantOf(t *Table, i uint32) ConstantSymbol { return ConstantSymbol{t, i} }
+func includeOf(t *Table, i uint32) IncludeSymbol   { return IncludeSymbol{t, i} }
+func aliasOf(t *Table, i uint32) AliasSymbol       { return AliasSymbol{t, i} }
+
+func (t *Table) Classes() iter.Seq[ClassSymbol] { return each(t, all(t.layout.classes), classOf) }
 
 func (t *Table) Functions() iter.Seq[FunctionSymbol] {
-	return each(t.layout.functions, func(i uint32) FunctionSymbol { return FunctionSymbol{t, i} })
+	return each(t, all(t.layout.functions), functionOf)
 }
 
 func (t *Table) Constants() iter.Seq[ConstantSymbol] {
-	return each(t.layout.constants, func(i uint32) ConstantSymbol { return ConstantSymbol{t, i} })
+	return each(t, all(t.layout.constants), constantOf)
 }
 
-func (t *Table) Includes() iter.Seq[IncludeSymbol] {
-	return each(t.layout.includes, func(i uint32) IncludeSymbol { return IncludeSymbol{t, i} })
+func (t *Table) Includes() iter.Seq[IncludeSymbol] { return each(t, all(t.layout.includes), includeOf) }
+
+func (t *Table) Aliases() iter.Seq[AliasSymbol] { return each(t, all(t.layout.aliases), aliasOf) }
+
+func (t *Table) NumClasses() uint32   { return t.layout.classes }
+func (t *Table) NumFunctions() uint32 { return t.layout.functions }
+func (t *Table) NumConstants() uint32 { return t.layout.constants }
+func (t *Table) NumIncludes() uint32  { return t.layout.includes }
+func (t *Table) NumAliases() uint32   { return t.layout.aliases }
+
+func (t *Table) ClassAt(i uint32) ClassSymbol { return classOf(t, all(t.layout.classes).at(i)) }
+
+func (t *Table) FunctionAt(i uint32) FunctionSymbol {
+	return functionOf(t, all(t.layout.functions).at(i))
 }
 
-func (t *Table) Aliases() iter.Seq[AliasSymbol] {
-	return each(t.layout.aliases, func(i uint32) AliasSymbol { return AliasSymbol{t, i} })
+func (t *Table) ConstantAt(i uint32) ConstantSymbol {
+	return constantOf(t, all(t.layout.constants).at(i))
 }
 
-func (t *Table) ClassAt(i uint32) ClassSymbol       { return ClassSymbol{t, i} }
-func (t *Table) FunctionAt(i uint32) FunctionSymbol { return FunctionSymbol{t, i} }
-func (t *Table) ConstantAt(i uint32) ConstantSymbol { return ConstantSymbol{t, i} }
-func (t *Table) AliasAt(i uint32) AliasSymbol       { return AliasSymbol{t, i} }
+func (t *Table) IncludeAt(i uint32) IncludeSymbol { return includeOf(t, all(t.layout.includes).at(i)) }
+
+func (t *Table) AliasAt(i uint32) AliasSymbol { return aliasOf(t, all(t.layout.aliases).at(i)) }
 
 func (t *Table) Class(name string) (ClassSymbol, bool) {
-	for c := range t.Classes() {
-		if strings.EqualFold(c.Name(), name) {
+	for i := range t.layout.classes {
+		if c := classOf(t, i); strings.EqualFold(c.Name(), name) {
 			return c, true
 		}
 	}
@@ -347,13 +361,19 @@ func (c ClassSymbol) Span() ast.Span               { return c.r().span }
 func (c ClassSymbol) NameSpan() ast.Span           { return c.r().nameSpan }
 func (c ClassSymbol) Doc() ast.Span                { return c.r().doc }
 func (c ClassSymbol) BackingType() string          { return c.t.str(c.r().backing) }
-func (c ClassSymbol) Extends() iter.Seq[string]    { return c.t.strs(c.r().extends) }
-func (c ClassSymbol) Implements() iter.Seq[string] { return c.t.strs(c.r().implements) }
-func (c ClassSymbol) Traits() iter.Seq[string]     { return c.t.strs(c.r().traits) }
+func (c ClassSymbol) Extends() iter.Seq[string]    { return each(c.t, c.r().extends, nameOf) }
+func (c ClassSymbol) Implements() iter.Seq[string] { return each(c.t, c.r().implements, nameOf) }
+func (c ClassSymbol) Traits() iter.Seq[string]     { return each(c.t, c.r().traits, nameOf) }
 
-func (c ClassSymbol) Members() iter.Seq[MemberSymbol] {
-	return eachIn(c.r().members, func(i uint32) MemberSymbol { return MemberSymbol{c.t, i} })
-}
+func (c ClassSymbol) NumExtends() uint32              { return c.r().extends.count }
+func (c ClassSymbol) NumImplements() uint32           { return c.r().implements.count }
+func (c ClassSymbol) NumTraits() uint32               { return c.r().traits.count }
+func (c ClassSymbol) ExtendsAt(i uint32) string       { return c.t.nameAt(c.r().extends, i) }
+func (c ClassSymbol) ImplementsAt(i uint32) string    { return c.t.nameAt(c.r().implements, i) }
+func (c ClassSymbol) TraitAt(i uint32) string         { return c.t.nameAt(c.r().traits, i) }
+func (c ClassSymbol) Members() iter.Seq[MemberSymbol] { return each(c.t, c.r().members, memberOf) }
+func (c ClassSymbol) NumMembers() uint32              { return c.r().members.count }
+func (c ClassSymbol) MemberAt(i uint32) MemberSymbol  { return memberOf(c.t, c.r().members.at(i)) }
 
 type MemberSymbol struct {
 	t *Table
@@ -373,9 +393,9 @@ func (m MemberSymbol) NameSpan() ast.Span        { return m.r().nameSpan }
 func (m MemberSymbol) Doc() ast.Span             { return m.r().doc }
 func (m MemberSymbol) Value() ast.Span           { return m.r().value }
 
-func (m MemberSymbol) Params() iter.Seq[ParamSymbol] {
-	return eachIn(m.r().params, func(i uint32) ParamSymbol { return ParamSymbol{m.t, i} })
-}
+func (m MemberSymbol) Params() iter.Seq[ParamSymbol] { return each(m.t, m.r().params, paramOf) }
+func (m MemberSymbol) NumParams() uint32             { return m.r().params.count }
+func (m MemberSymbol) ParamAt(i uint32) ParamSymbol  { return paramOf(m.t, m.r().params.at(i)) }
 
 type ParamSymbol struct {
 	t *Table
@@ -405,9 +425,9 @@ func (f FunctionSymbol) Span() ast.Span     { return f.r().span }
 func (f FunctionSymbol) NameSpan() ast.Span { return f.r().nameSpan }
 func (f FunctionSymbol) Doc() ast.Span      { return f.r().doc }
 
-func (f FunctionSymbol) Params() iter.Seq[ParamSymbol] {
-	return eachIn(f.r().params, func(i uint32) ParamSymbol { return ParamSymbol{f.t, i} })
-}
+func (f FunctionSymbol) Params() iter.Seq[ParamSymbol] { return each(f.t, f.r().params, paramOf) }
+func (f FunctionSymbol) NumParams() uint32             { return f.r().params.count }
+func (f FunctionSymbol) ParamAt(i uint32) ParamSymbol  { return paramOf(f.t, f.r().params.at(i)) }
 
 type ConstantSymbol struct {
 	t *Table
@@ -421,6 +441,7 @@ func (c ConstantSymbol) Span() ast.Span     { return c.r().span }
 func (c ConstantSymbol) NameSpan() ast.Span { return c.r().nameSpan }
 func (c ConstantSymbol) Doc() ast.Span      { return c.r().doc }
 func (c ConstantSymbol) Value() ast.Span    { return c.r().value }
+func (c ConstantSymbol) Flags() Flags       { return c.r().flags }
 
 func (c ConstantSymbol) Parts() []consteval.Part { return c.t.partsOf(c.r().parts) }
 

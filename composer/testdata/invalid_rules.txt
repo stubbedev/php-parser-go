@@ -1,0 +1,4 @@
+# Rule, prefix or class, and a path that Composer's ClassLoader would not accept.
+psr-4 Drupal\node /srv/modules/node/src
+psr-4 Drupal\node\ modules/node/src
+classmap App\Kernel Kernel.php

@@ -67,6 +67,39 @@ func TestCorpusClassesResolveToTheAutoloadedFile(t *testing.T) {
 	t.Logf(logCorpus, x.Len(), checked, autoloaded)
 }
 
+func BenchmarkLookupCorpus(b *testing.B) {
+	phpref.SkipWithoutCorpus(b)
+	x := indexCorpus(b)
+	var classes, functions, constants []string
+	for _, path := range phpref.Corpus(b) {
+		table, ok := x.Table(path)
+		if !ok {
+			continue
+		}
+		for c := range table.Classes() {
+			classes = append(classes, c.Name())
+		}
+		for f := range table.Functions() {
+			functions = append(functions, f.Name())
+		}
+		for c := range table.Constants() {
+			constants = append(constants, c.Name())
+		}
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		for _, name := range classes {
+			x.Class(name)
+		}
+		for _, name := range functions {
+			x.Function(name)
+		}
+		for _, name := range constants {
+			x.Constant(name)
+		}
+	}
+}
+
 func BenchmarkIndexCorpus(b *testing.B) {
 	phpref.SkipWithoutCorpus(b)
 	for b.Loop() {

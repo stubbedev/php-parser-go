@@ -58,14 +58,29 @@ type declEntry struct {
 type declared[S named] struct {
 	fold    keyFold
 	seed    maphash.Seed
+	count   func(*symbols.Table) uint32
 	symbol  func(*symbols.Table, uint32) S
 	heads   map[uint64]entryRef
 	entries []declEntry
 	free    entryRef
 }
 
-func newDeclared[S named](fold keyFold, seed maphash.Seed, symbol func(*symbols.Table, uint32) S) declared[S] {
-	return declared[S]{fold: fold, seed: seed, symbol: symbol, heads: map[uint64]entryRef{}}
+func newDeclared[S named](fold keyFold, seed maphash.Seed, count func(*symbols.Table) uint32, symbol func(*symbols.Table, uint32) S) declared[S] {
+	return declared[S]{fold: fold, seed: seed, count: count, symbol: symbol, heads: map[uint64]entryRef{}}
+}
+
+func (d *declared[S]) addAll(files []indexed, file fileID) {
+	t := files[file].table
+	for i := range d.count(t) {
+		d.add(files, file, i, d.symbol(t, i).Name())
+	}
+}
+
+func (d *declared[S]) removeAll(files []indexed, file fileID) {
+	t := files[file].table
+	for i := range d.count(t) {
+		d.remove(file, d.symbol(t, i).Name())
+	}
 }
 
 func (d *declared[S]) hash(name string) uint64 {

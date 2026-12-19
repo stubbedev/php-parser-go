@@ -1,0 +1,5 @@
+# Check, class, then the files Candidates yields for it once added_rules.txt is added, in order.
+module Drupal\node\Entity\Node modules/node/src/Entity/Node.php core/modules/node/src/Entity/Node.php fallback/Drupal/node/Entity/Node.php
+override App\Http\Kernel override/Kernel.php
+appended App\Http\Sub\Action http/Sub/Action.php src/Http/Sub/Action.php extra/http/Sub/Action.php src/Http/Sub/Action.php fallback/App/Http/Sub/Action.php
+leading-separator Drupal\Core\DrupalKernel core/lib/Drupal/Core/DrupalKernel.php

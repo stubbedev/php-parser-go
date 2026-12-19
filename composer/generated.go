@@ -134,8 +134,7 @@ func (g generated) classMap(a *Autoload) error {
 		if !ok || !isPath {
 			return g.badEntry(classMapFile, item.Key)
 		}
-		a.classMap[class] = file
-		a.classesByFile[hostfs.Key(file)] = append(a.classesByFile[hostfs.Key(file)], class)
+		a.mapClass(class, file)
 	}
 	return nil
 }
