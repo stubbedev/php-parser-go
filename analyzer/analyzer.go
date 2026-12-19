@@ -37,19 +37,21 @@ type Analyzer struct {
 	strict     Strictness
 	hooks      hooks
 
-	tree     *ast.File
-	doc      phpdoc.Doc
-	src      codex.Source
-	file     *codex.File
-	issues   []Issue
-	pragmas  pragmas
-	rec      *inspection
-	fn       function
-	quiet    int
-	silent   codeSet
-	outs     []written
-	declared []written
-	exits    []exit
+	tree        *ast.File
+	doc         phpdoc.Doc
+	src         codex.Source
+	file        *codex.File
+	issues      []Issue
+	pragmas     pragmas
+	rec         *inspection
+	strictTypes bool
+	fn          function
+	quiet       int
+	silent      codeSet
+	outs        []written
+	declared    []written
+	exits       []exit
+	flow        flow
 
 	spare      []*scope
 	params     []parameter
@@ -66,6 +68,8 @@ type function struct {
 	class     codex.Class
 	inClass   bool
 	static    bool
+	pure      bool
+	yields    [2]types.Type
 	returns   types.Type
 	declared  types.Type
 	body      ast.Block
@@ -85,7 +89,7 @@ func New(cb *codex.Codebase, cfg Config) *Analyzer {
 	own := types.NewArena()
 	return &Analyzer{
 		cb: cb, check: types.NewChecker(cb), own: own, arena: own, cases: enumCases{cb: cb},
-		severities: cfg.Severities, enabled: cfg.enabled(), strict: cfg.Strict, hooks: newHooks(cfg.Extensions),
+		severities: cfg.Severities, enabled: cfg.enabled(), strict: cfg.Strict, hooks: newHooks(withBuiltins(cfg.Extensions)),
 		expanded: map[types.Type]types.Type{}, asserting: map[ast.NodeID]asserting{}, signatures: map[signatureKey][]parameter{},
 	}
 }
@@ -114,6 +118,7 @@ func (a *Analyzer) run(in Input) {
 	clear(a.asserting)
 	clear(a.signatures)
 	a.pragmas.parse(in.Tree, in.Src)
+	a.strictTypes = a.declaresStrictTypes(in.Tree, in.Src)
 	for i := range in.Scan.Issues() {
 		a.report(named(InvalidDocblock, i.Span(), i.Message()))
 	}
@@ -130,7 +135,7 @@ func (a *Analyzer) run(in Input) {
 }
 
 var (
-	silencedByIsset = codes(UndefinedVariable, PossiblyUndefinedVariable, NullPropertyAccess, PossiblyNullPropertyAccess, NonExistentProperty)
+	silencedByIsset = codes(UndefinedVariable, PossiblyUndefinedVariable, NullPropertyAccess, PossiblyNullPropertyAccess, NonExistentProperty) | offsetCodes
 	argumentCodes   = codes(InvalidArgument, PossiblyInvalidArgument)
 	returnCodes     = codes(InvalidReturnStatement, PossiblyInvalidReturnStatement)
 	classCodes      = codes(NonExistentClass)
@@ -140,8 +145,28 @@ func (a *Analyzer) report(i Issue) {
 	if a.quiet > 0 || !a.enabled.has(i.Code) || a.silent.has(i.Code) || a.pragmas.suppress(i.Code, i.Span) {
 		return
 	}
+	if a.repeated(i) {
+		return
+	}
 	i.Severity = a.severities[i.Code]
 	a.issues = append(a.issues, i)
+}
+
+const repeatWindow = 4
+
+func (a *Analyzer) repeated(i Issue) bool {
+	for j := len(a.issues) - 1; j >= max(0, len(a.issues)-repeatWindow); j-- {
+		p := a.issues[j]
+		if p.Code == i.Code && p.subject == i.subject && p.name == i.name && p.types == i.types && p.counts == i.counts && a.sameLine(p.Span, i.Span) {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *Analyzer) sameLine(x, y ast.Span) bool {
+	from, to := min(x.Start, y.Start), max(x.Start, y.Start)
+	return strings.IndexByte(a.src.Text[from:to], token.CharNewline) < 0
 }
 
 func (a *Analyzer) silence(cs codeSet) codeSet {
@@ -188,11 +213,13 @@ func (a *Analyzer) functionDecl(fd ast.FunctionDecl) {
 		if fn.Span() != fd.Span() {
 			continue
 		}
+		a.functionGenerics(fn)
+		a.docblockSignature(fn, memberHead(fn))
 		s := a.fresh()
 		for p := range fn.Params() {
-			s.set(p.Name(), a.paramType(p.Type(), p.Flags()))
+			s.set(p.Name(), a.paramType(a.decided(a.arena.Import(p.Native()), a.arena.Import(p.Type()), p.Default()), p.Flags()))
 		}
-		a.body(function{subject: subject{name: fn.Name()}, returns: fn.Type()}, fd.Body(), s)
+		a.body(function{subject: subject{name: fn.Name()}, returns: fn.Type(), pure: fn.Doc()&codex.Pure != 0}, fd.Body(), s)
 		a.release(s)
 		return
 	}
@@ -209,6 +236,7 @@ func (a *Analyzer) classDecl(decl symbols.ClassDecl) {
 	}
 	outer := a.src.In
 	a.src.In = codex.Enclosing{Self: k.Name(), Parent: k.Decl().Parent()}
+	a.declarations(k, decl)
 	for _, m := range decl.Members.All() {
 		method, ok := ast.As[ast.Method](m)
 		if !ok || method.Body().IsNil() {
@@ -226,7 +254,10 @@ func (a *Analyzer) method(k codex.Class, m ast.Method) {
 		return
 	}
 	_, _, flags := symbols.Modifiers(m.Modifiers())
-	f := function{subject: subject{class: k.Name(), name: name}, class: k, inClass: true, static: flags&symbols.Static != 0, returns: look.Type(a.arena)}
+	f := function{
+		subject: subject{class: k.Name(), name: name}, class: k, inClass: true, static: flags&symbols.Static != 0,
+		returns: look.Type(a.arena), pure: look.Member().Doc()&codex.Pure != 0,
+	}
 	s := a.fresh()
 	switch {
 	case f.static:
@@ -244,9 +275,9 @@ func (a *Analyzer) method(k codex.Class, m ast.Method) {
 
 func (a *Analyzer) body(f function, body ast.Block, s *scope) {
 	outer := a.fn
-	f.body, f.generator, f.exits, f.declared = body, generatorUnknown, len(a.exits), types.Type{}
+	f.body, f.generator, f.exits, f.declared, f.yields = body, generatorUnknown, len(a.exits), types.Type{}, [2]types.Type{}
 	a.fn = f
-	a.block(body.Stmts(), s)
+	a.walkBody(body, s)
 	a.fn = outer
 }
 
@@ -329,4 +360,26 @@ func (a *Analyzer) expand(t types.Type) types.Type {
 	e := a.arena.Evaluate(a.cb.Expand(a.arena, t))
 	a.expanded[t] = e
 	return e
+}
+
+const directiveStrictTypes = "strict_types"
+
+func (a *Analyzer) declaresStrictTypes(tree *ast.File, src string) bool {
+	for _, st := range tree.Program().Stmts().All() {
+		d, ok := ast.As[ast.Declare](st)
+		if !ok {
+			continue
+		}
+		for _, directive := range d.Directives().All() {
+			if strings.EqualFold(directive.Name().Span().Text(src), directiveStrictTypes) {
+				lit, ok := ast.As[ast.Literal](directive.Value())
+				if !ok {
+					return false
+				}
+				value := codex.LiteralType(a.arena, lit, src)
+				return value.Kind() == types.KindIntLit && value.IntValue() == 1
+			}
+		}
+	}
+	return false
 }

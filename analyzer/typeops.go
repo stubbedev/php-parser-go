@@ -4,7 +4,9 @@ import (
 	"strings"
 
 	"github.com/stubbedev/php-parser-go/ast"
+	"github.com/stubbedev/php-parser-go/codex"
 	"github.com/stubbedev/php-parser-go/symbols"
+	"github.com/stubbedev/php-parser-go/token"
 	"github.com/stubbedev/php-parser-go/types"
 )
 
@@ -148,7 +150,7 @@ func (a *Analyzer) accepts(declared, given types.Type) acceptance {
 	fits, misses := 0, 0
 	for i := range given.NumAtoms() {
 		atom := given.Atom(i)
-		if a.check.Contains(declared, atom) || callables && a.callableName(atom) || a.covered(declared, atom) {
+		if a.check.Contains(declared, atom) || callables && a.callableName(atom) || a.covered(declared, atom) || a.implicitlyAccepted(declared, atom) {
 			fits++
 		} else {
 			misses++
@@ -177,13 +179,7 @@ func (a *Analyzer) lenient(t types.Type) types.Type {
 			atom.Kind() == types.KindCallable && !atom.HasSignature():
 			return a.arena.Never(), true
 		case atom.Kind() == types.KindNamed && atom.Len() > 0:
-			args := elems(atom)
-			for i, arg := range args {
-				if !isUnknown(arg) {
-					args[i] = a.lenient(arg)
-				}
-			}
-			return a.arena.Named(atom.Class(), atom.Late(), args...), true
+			return a.lenientArgs(atom)
 		case atom.Kind() == types.KindCallable:
 			return a.arena.Callable(types.CallableSpec{
 				Form: atom.Form(), Pure: atom.Pure(), Signature: true, Params: elems(atom), Return: a.lenient(atom.Return()),
@@ -191,6 +187,35 @@ func (a *Analyzer) lenient(t types.Type) types.Type {
 		}
 		return types.Type{}, false
 	})
+}
+
+func (a *Analyzer) lenientArgs(named types.Type) (types.Type, bool) {
+	changed := -1
+	var first types.Type
+	for i := range named.Len() {
+		if arg := named.At(i); !isUnknown(arg) {
+			if l := a.lenient(arg); l != arg {
+				changed, first = i, l
+				break
+			}
+		}
+	}
+	if changed < 0 {
+		return named, true
+	}
+	mark := len(a.typeBuf)
+	defer func() { a.typeBuf = a.typeBuf[:mark] }()
+	for i := range named.Len() {
+		arg := named.At(i)
+		switch {
+		case i == changed:
+			arg = first
+		case i > changed && !isUnknown(arg):
+			arg = a.lenient(arg)
+		}
+		a.typeBuf = append(a.typeBuf, arg)
+	}
+	return a.arena.Named(named.Class(), named.Late(), a.typeBuf[mark:]...), true
 }
 
 func elems(t types.Type) []types.Type {
@@ -254,4 +279,39 @@ func (a *Analyzer) callableName(t types.Type) bool {
 		return true
 	}
 	return false
+}
+
+func isConditional(t types.Type) bool { return t.Kind() == types.KindConditional }
+
+func (a *Analyzer) implicitlyAccepted(declared, atom types.Type) bool {
+	switch atom.Kind() {
+	case types.KindNamed:
+		return (a.anyOf(declared, isStringable) || !a.strictTypes && a.anyOf(declared, isPlainString)) && a.convertible(atom)
+	case types.KindClassString:
+		return anyObject(atom.Of()) && a.anyOf(declared, func(d types.Type) bool { return d.Kind() == types.KindClassString && anyObject(d.Of()) })
+	}
+	return false
+}
+
+func isPlainString(t types.Type) bool { return t.Kind() == types.KindString && t.StringFlags() == 0 }
+
+func isStringable(t types.Type) bool {
+	return t.Kind() == types.KindNamed && strings.EqualFold(t.Class(), types.ClassStringable)
+}
+
+func (a *Analyzer) convertible(named types.Type) bool {
+	k, ok := a.cb.Class(named.Class())
+	return ok && convertsItself(k)
+}
+
+func convertsItself(k codex.Class) bool {
+	if k.Extends(types.ClassStringable) {
+		return true
+	}
+	_, ok := k.Method(token.TextToString)
+	return ok
+}
+
+func anyObject(t types.Type) bool {
+	return t.IsNil() || t.Kind() == types.KindObject || isUnknown(t)
 }

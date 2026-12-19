@@ -1,0 +1,64 @@
+access.php:42:9 readonly-property-write property Checks\Access\Vault::$owner is readonly here
+access.php:56:16 inaccessible-method method Checks\Access\Safe::hidden() is not visible here
+access.php:61:9 inaccessible-property property Checks\Access\Safe::$count is not visible here
+access.php:80:5 inaccessible-method method Checks\Access\Vault::guarded() is not visible here
+access.php:81:5 inaccessible-method method Checks\Access\Vault::hidden() is not visible here
+access.php:82:10 inaccessible-property property Checks\Access\Vault::$code is not visible here
+access.php:83:10 inaccessible-class-constant constant Checks\Access\Vault::SEALED is not visible here
+access.php:85:5 inaccessible-property property Checks\Access\Vault::$count is not visible here
+access.php:86:5 readonly-property-write property Checks\Access\Vault::$owner is readonly here
+access.php:87:5 static-call-to-instance-method method Checks\Access\Vault::open() is not static
+access.php:92:12 invalid-named-argument strlen has no parameter $text
+declarations.php:37:10 invalid-enum-case-value case Spades has a value of type 1, which the backing type does not allow
+declarations.php:52:5 incompatible-return-type Checks\Declarations\Square::name returns int, which the overridden string does not cover
+declarations.php:57:5 override-final-method method Checks\Declarations\Shape::id() is final and cannot be overridden
+declarations.php:62:5 incompatible-parameter-type parameter $canvas of Checks\Declarations\Square::draw accepts int, which does not cover the overridden string
+declarations.php:73:21 invalid-override-attribute method Checks\Declarations\Square::nothing() is marked #[Override] but overrides nothing
+declarations.php:78:1 unimplemented-abstract-method class Checks\Declarations\Circle does not implement method area()
+declarations.php:78:1 unimplemented-abstract-method class Checks\Declarations\Circle does not implement method draw()
+declarations.php:82:1 extend-final-class class Checks\Declarations\Point is final and cannot be extended
+declarations.php:88:5 abstract-instantiation class Checks\Declarations\Shape is abstract and cannot be instantiated
+declarations.php:89:5 interface-instantiation Checks\Declarations\Drawable is an interface and cannot be instantiated
+declarations.php:90:5 enum-instantiation enum Checks\Declarations\Suit cannot be instantiated
+declarations.php:91:5 enum-instantiation enum Checks\Declarations\Plain cannot be instantiated
+declarations.php:99:1 mismatching-docblock-param-type @param of $value in Checks\Declarations\mismatch is int, which the native string does not allow
+declarations.php:99:1 mismatching-docblock-return-type @return of Checks\Declarations\mismatch is string, which the native int does not allow
+declarations.php:101:5 invalid-return-statement Checks\Declarations\mismatch returns 1, declared string
+declarations.php:112:5 missing-template-parameter Checks\Declarations\Bag is generic but its type arguments are not given
+declarations.php:112:5 missing-template-parameter Checks\Declarations\Bag is generic but its type arguments are not given
+declarations.php:125:1 missing-template-parameter Checks\Declarations\Bag is generic but its type arguments are not given
+declarations.php:150:1 missing-template-parameter Checks\Declarations\Bag is generic but its type arguments are not given
+declarations.php:150:1 missing-template-parameter Checks\Declarations\Bag is generic but its type arguments are not given
+other.php:7:12 internal-usage Checks\Usage\hidden is internal
+usage.php:38:5 impure-function-call pure Checks\Usage\compute calls impure code
+usage.php:44:5 deprecated-usage Checks\Usage\Old is deprecated
+usage.php:45:5 deprecated-usage Checks\Usage\Old::run is deprecated
+usage.php:46:10 deprecated-usage Checks\Usage\Old::count is deprecated
+usage.php:47:10 deprecated-usage Checks\Usage\Old::LEGACY is deprecated
+usage.php:48:5 deprecated-usage Checks\Usage\retired is deprecated
+values.php:19:9 invalid-property-assignment-value property $size of Checks\Values\Box expects int, 'large' given
+values.php:20:9 possibly-invalid-property-assignment-value property $size of Checks\Values\Box expects int, int|string given
+values.php:21:9 possibly-invalid-property-assignment-value property $size of Checks\Values\Box expects int, int|null given
+values.php:23:9 invalid-property-assignment-value property $tags of Checks\Values\Box expects list<string>, list{0: 1, 1: 2} given
+values.php:24:9 invalid-property-assignment-value property $label of Checks\Values\Box expects string, 3 given
+values.php:25:9 invalid-property-assignment-value property $created of Checks\Values\Box expects int, 'many' given
+values.php:44:10 possibly-undefined-array-index offset 'name' might not exist on array{id: int, name?: string}
+values.php:45:10 undefined-array-index offset 'missing' does not exist on array{id: int, name?: string}
+values.php:48:10 invalid-array-access offset 0 read on int
+values.php:49:10 invalid-array-access offset 0 read on false|list<int>
+values.php:50:10 invalid-array-access offset 'size' read on Checks\Values\Box|null
+values.php:56:10 undefined-array-index offset 'right' does not exist on array{left: 1}
+values.php:61:10 invalid-operand + on array and 1
+values.php:62:10 array-to-string-conversion echo converts array to a string
+values.php:63:10 invalid-operand * on Checks\Values\Box and 2
+values.php:64:10 invalid-operand * on 'abc' and 2
+values.php:66:10 invalid-operand . on 'x' and array
+values.php:68:10 invalid-operand . on string and Checks\Values\Box
+values.php:73:10 array-to-string-conversion echo converts array to a string
+values.php:75:5 array-to-string-conversion print converts Checks\Values\Box to a string
+values.php:77:10 array-to-string-conversion (string) converts object|null to a string
+values.php:78:14 array-to-string-conversion interpolation converts Checks\Values\Box to a string
+values.php:87:5 invalid-yield Checks\Values\produce yields 1, declared string
+values.php:88:5 invalid-yield Checks\Values\produce yields 'key', declared int
+values.php:94:17 invalid-argument argument $string of strlen expects string, array<string> given
+values.php:95:17 possibly-invalid-argument argument $string of strlen expects string, string|null given

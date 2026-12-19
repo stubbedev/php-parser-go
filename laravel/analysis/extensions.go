@@ -75,7 +75,8 @@ func instantiable(k codex.Class) bool {
 	return k.Decl().Kind() == symbols.Class && k.Decl().Flags()&symbols.Abstract == 0
 }
 
-func (r *resolver) Method(dst *types.Arena, k codex.Class, name string) (types.Type, bool) {
+func (r *resolver) Method(dst *types.Arena, x analyzer.MemberAccess) (types.Type, bool) {
+	k, name := x.Class, x.Name
 	key := member{k.Name(), name}
 	t, ok := r.methods[key]
 	if !ok {
@@ -88,7 +89,8 @@ func (r *resolver) Method(dst *types.Arena, k codex.Class, name string) (types.T
 	return dst.Import(t), true
 }
 
-func (r *resolver) Property(dst *types.Arena, k codex.Class, name string) (types.Type, bool) {
+func (r *resolver) Property(dst *types.Arena, x analyzer.MemberAccess) (types.Type, bool) {
+	k, name := x.Class, x.Name
 	key := member{k.Name(), name}
 	t, ok := r.props[key]
 	if !ok {

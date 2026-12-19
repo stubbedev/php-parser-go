@@ -53,12 +53,18 @@ type TypeSpecifyingExtension interface {
 	Specify(c Call, when codex.AssertKind) []Narrowing
 }
 
+type MemberAccess struct {
+	Class    codex.Class
+	Receiver types.Type
+	Name     string
+}
+
 type MethodsExtension interface {
-	Method(dst *types.Arena, class codex.Class, name string) (types.Type, bool)
+	Method(dst *types.Arena, x MemberAccess) (types.Type, bool)
 }
 
 type PropertiesExtension interface {
-	Property(dst *types.Arena, class codex.Class, name string) (types.Type, bool)
+	Property(dst *types.Arena, x MemberAccess) (types.Type, bool)
 }
 
 type Extensions struct {
@@ -99,6 +105,22 @@ func prepare[E Targeted](exts []E) targets[E] {
 	return t
 }
 
+func (t *targets[E]) appendMatching(out []E, k codex.Class, lower []byte) []E {
+	if t.methods == nil {
+		return out
+	}
+	return appendExtending(appendExtending(out, t.methods[string(lower)], k), t.methods[token.TextNone], k)
+}
+
+func appendExtending[E any](out []E, hooked []hooked[E], k codex.Class) []E {
+	for _, h := range hooked {
+		if k.Extends(h.class) {
+			out = append(out, h.ext)
+		}
+	}
+	return out
+}
+
 func (t *targets[E]) method(k codex.Class, lower []byte) iter.Seq[E] {
 	return func(yield func(E) bool) {
 		if t.methods == nil {
@@ -123,6 +145,7 @@ type hooks struct {
 	methods    []MethodsExtension
 	properties []PropertiesExtension
 	lower      []byte
+	matched    []ReturnTypeExtension
 }
 
 func newHooks(e Extensions) hooks {

@@ -6,14 +6,8 @@ import (
 	"github.com/stubbedev/php-parser-go/types"
 )
 
-func (a *Analyzer) block(stmts ast.Nodes[ast.Stmt], s *scope) {
-	for _, st := range stmts.All() {
-		a.stmt(st, s)
-	}
-}
-
 func (a *Analyzer) stmt(st ast.Stmt, s *scope) {
-	if st.IsNil() || a.declaration(st.Node()) {
+	if st.IsNil() || a.declaration(st.Node()) || s.exited {
 		return
 	}
 	if a.rec != nil {
@@ -24,7 +18,9 @@ func (a *Analyzer) stmt(st ast.Stmt, s *scope) {
 	for _, v := range a.declared[mark:] {
 		s.set(v.variable, v.typ)
 	}
+	evaluated := len(a.flow.evaluated)
 	a.dispatch(st, s)
+	a.flow.evaluated = a.flow.evaluated[:evaluated]
 	for _, v := range a.declared[mark:] {
 		if current, ok := s.get(v.variable); ok && !isUnknown(current.typ) {
 			s.set(v.variable, v.typ)
@@ -34,9 +30,11 @@ func (a *Analyzer) stmt(st ast.Stmt, s *scope) {
 }
 
 func (a *Analyzer) dispatch(st ast.Stmt, s *scope) {
+	a.flow.statement = 0
 	switch st.Kind() {
 	case ast.KindExprStmt:
 		e := ast.Narrow[ast.ExprStmt](st).Expr()
+		a.flow.statement = e.ID()
 		if t := a.expr(e, s); t.Kind() == types.KindNever && ends(e) {
 			s.exited = true
 		}
@@ -46,7 +44,7 @@ func (a *Analyzer) dispatch(st ast.Stmt, s *scope) {
 		}
 	case ast.KindEcho:
 		for _, e := range ast.Narrow[ast.Echo](st).Exprs().All() {
-			a.expr(e, s)
+			a.echoed(e, s)
 		}
 	case ast.KindBlock:
 		a.block(ast.Narrow[ast.Block](st).Stmts(), s)
@@ -56,20 +54,8 @@ func (a *Analyzer) dispatch(st ast.Stmt, s *scope) {
 		a.stmt(ast.Narrow[ast.Declare](st).Body(), s)
 	case ast.KindIf:
 		a.ifStmt(ast.Narrow[ast.If](st), s)
-	case ast.KindWhile:
-		w := ast.Narrow[ast.While](st)
-		a.expr(w.Cond(), s)
-		a.loop(s, w.Cond(), func(body *scope) {
-			a.narrow(w.Cond(), body, true)
-			a.stmt(w.Body(), body)
-			a.expr(w.Cond(), body)
-		})
-	case ast.KindDoWhile:
-		a.doWhile(ast.Narrow[ast.DoWhile](st), s)
-	case ast.KindFor:
-		a.forStmt(ast.Narrow[ast.For](st), s)
-	case ast.KindForeach:
-		a.foreach(ast.Narrow[ast.Foreach](st), s)
+	case ast.KindWhile, ast.KindDoWhile, ast.KindFor, ast.KindForeach:
+		a.loop(st, s)
 	case ast.KindSwitch:
 		a.switchStmt(ast.Narrow[ast.Switch](st), s)
 	case ast.KindTry:
@@ -77,9 +63,9 @@ func (a *Analyzer) dispatch(st ast.Stmt, s *scope) {
 	case ast.KindReturn:
 		a.returnStmt(ast.Narrow[ast.Return](st), s)
 	case ast.KindBreak:
-		a.jump(ast.Narrow[ast.Break](st).Levels(), s)
+		a.jump(st.Kind(), ast.Narrow[ast.Break](st).Levels(), s)
 	case ast.KindContinue:
-		a.jump(ast.Narrow[ast.Continue](st).Levels(), s)
+		a.jump(st.Kind(), ast.Narrow[ast.Continue](st).Levels(), s)
 	case ast.KindGlobal:
 		for _, v := range ast.Narrow[ast.Global](st).Vars().All() {
 			if variable, ok := ast.As[ast.Variable](v); ok {
@@ -99,26 +85,27 @@ func (a *Analyzer) dispatch(st ast.Stmt, s *scope) {
 				s.unset(variableName(variable, a.src.Text))
 				continue
 			}
-			a.expr(v, s)
+			a.unsetOffset(v, s)
 		}
 	}
 }
 
 func (a *Analyzer) ifStmt(i ast.If, s *scope) {
-	a.expr(i.Cond(), s)
-	then := a.clone(s)
-	a.narrow(i.Cond(), then, true)
-	a.stmt(i.Then(), then)
+	last := a.flow.last
 	rest := a.clone(s)
-	a.narrow(i.Cond(), rest, false)
-	for _, elseIf := range i.ElseIfs().All() {
-		a.expr(elseIf.Cond(), rest)
-		branch := a.clone(rest)
-		a.narrow(elseIf.Cond(), branch, true)
+	then := a.branch(i.Cond(), rest)
+	a.stmt(i.Then(), then)
+	n := i.ElseIfs().Len()
+	elseLast := i.Else().IsNil() || throwsOnly(i.Else())
+	for k, elseIf := range i.ElseIfs().All() {
+		a.flow.last = last
+		if k == n-1 && elseLast {
+			a.flow.last = elseIf.Cond().ID()
+		}
+		branch := a.branch(elseIf.Cond(), rest)
 		a.stmt(elseIf.Body(), branch)
 		a.absorb(then, branch)
 		a.release(branch)
-		a.narrow(elseIf.Cond(), rest, false)
 	}
 	a.stmt(i.Else(), rest)
 	a.absorb(then, rest)
@@ -126,111 +113,33 @@ func (a *Analyzer) ifStmt(i ast.If, s *scope) {
 	a.replace(s, then)
 }
 
-func (a *Analyzer) loop(s *scope, cond ast.Expr, run func(*scope)) {
-	widened := a.iterations(s, run)
-	a.absorb(s, widened)
-	a.release(widened)
-	if !cond.IsNil() {
-		a.quiet++
-		a.narrow(cond, s, false)
-		a.quiet--
+func (a *Analyzer) branch(cond ast.Expr, s *scope) *scope {
+	if s.exited {
+		return a.clone(s)
 	}
-	a.leave(s)
-}
-
-func (a *Analyzer) doWhile(d ast.DoWhile, s *scope) {
-	a.exits = append(a.exits, exit{})
-	first := a.clone(s)
-	a.quiet++
-	a.stmt(d.Body(), first)
-	a.expr(d.Cond(), first)
-	a.narrow(d.Cond(), first, true)
-	a.quiet--
-	first.exited = false
-	widened := a.clone(s)
-	a.absorb(widened, first)
-	a.release(first)
-	widened.exited = false
-	a.stmt(d.Body(), widened)
-	a.expr(d.Cond(), widened)
-	a.quiet++
-	a.narrow(d.Cond(), widened, false)
-	a.quiet--
-	a.replace(s, widened)
-	a.leave(s)
-}
-
-func (a *Analyzer) iterations(s *scope, run func(*scope)) *scope {
-	a.exits = append(a.exits, exit{})
-	first := a.clone(s)
-	a.quiet++
-	run(first)
-	a.quiet--
-	first.exited = false
-	widened := a.clone(s)
-	a.absorb(widened, first)
-	a.release(first)
-	widened.exited = false
-	run(widened)
-	return widened
-}
-
-type exit struct {
-	scope *scope
-}
-
-func (a *Analyzer) leave(s *scope) {
-	if e := a.exits[len(a.exits)-1]; e.scope != nil {
-		a.absorb(s, e.scope)
-		a.release(e.scope)
+	a.expr(cond, s)
+	truth := a.truthAfter(cond)
+	if !a.checked(cond) {
+		a.condition(cond, truth)
 	}
-	a.exits = a.exits[:len(a.exits)-1]
+	then := a.clone(s)
+	a.narrow(cond, then, true)
+	a.narrow(cond, s, false)
+	switch truth {
+	case types.AlwaysTruthy:
+		s.exited = true
+	case types.AlwaysFalsy:
+		then.exited = true
+	}
+	return then
 }
 
-func (a *Analyzer) jump(levels ast.Expr, s *scope) {
-	depth := 1
-	if !levels.IsNil() {
-		if l := a.expr(levels, s); l.Kind() == types.KindIntLit {
-			depth = int(l.IntValue())
-		}
+func throwsOnly(st ast.Stmt) bool {
+	b, ok := ast.As[ast.Block](st)
+	if !ok {
+		return throws(st)
 	}
-	if i := len(a.exits) - depth; i >= a.fn.exits && depth > 0 {
-		e := &a.exits[i]
-		switch {
-		case e.scope != nil:
-			a.absorb(e.scope, s)
-		case !s.exited:
-			e.scope = a.clone(s)
-		}
-	}
-	s.exited = true
-}
-
-func (a *Analyzer) forStmt(f ast.For, s *scope) {
-	a.exprs(f.Init(), s)
-	a.exprs(f.Cond(), s)
-	var cond ast.Expr
-	if n := f.Cond().Len(); n > 0 {
-		cond = f.Cond().At(n - 1)
-	}
-	a.loop(s, cond, func(body *scope) {
-		for _, e := range f.Cond().All() {
-			a.narrow(e, body, true)
-		}
-		a.stmt(f.Body(), body)
-		a.exprs(f.Loop(), body)
-	})
-}
-
-func (a *Analyzer) foreach(f ast.Foreach, s *scope) {
-	key, value := a.iterate(a.expr(f.Subject(), s))
-	a.loop(s, ast.Expr{}, func(body *scope) {
-		if !f.Key().IsNil() {
-			a.assign(f.Key(), key, body)
-		}
-		a.assign(f.Value(), value, body)
-		a.stmt(f.Body(), body)
-	})
+	return b.Stmts().Len() == 1 && throws(b.Stmts().At(0))
 }
 
 func (a *Analyzer) switchStmt(sw ast.Switch, s *scope) {
@@ -266,8 +175,13 @@ func (a *Analyzer) switchStmt(sw ast.Switch, s *scope) {
 }
 
 func (a *Analyzer) try(t ast.Try, s *scope) {
+	catching := a.enterTry(t)
 	body := a.clone(s)
 	a.block(t.Body().Stmts(), body)
+	states := body
+	if catching {
+		states = a.leaveTry()
+	}
 	after := a.clone(body)
 	finally := !t.Finally().IsNil()
 	var final *scope
@@ -275,12 +189,10 @@ func (a *Analyzer) try(t ast.Try, s *scope) {
 		final = a.clone(s)
 		final.exited = false
 		a.absorbLive(final, body)
+		a.absorb(final, states)
 	}
 	for _, c := range t.Catches().All() {
-		branch := a.clone(s)
-		branch.exited = false
-		a.absorb(branch, body)
-		branch.exited = false
+		branch := a.thrownFrom(s, body, states)
 		if !c.Var().IsNil() {
 			branch.set(variableName(c.Var(), a.src.Text), a.caught(c))
 		}
@@ -290,6 +202,9 @@ func (a *Analyzer) try(t ast.Try, s *scope) {
 			a.absorbLive(final, branch)
 		}
 		a.release(branch)
+	}
+	if catching {
+		a.release(states)
 	}
 	a.release(body)
 	if finally {
@@ -302,6 +217,17 @@ func (a *Analyzer) try(t ast.Try, s *scope) {
 		after.exited = after.exited || exited
 	}
 	a.replace(s, after)
+}
+
+func (a *Analyzer) thrownFrom(entry, body, states *scope) *scope {
+	if states != body && !states.exited {
+		return a.clone(states)
+	}
+	branch := a.clone(entry)
+	branch.exited = false
+	a.absorb(branch, body)
+	branch.exited = false
+	return branch
 }
 
 func (a *Analyzer) caught(c ast.Catch) types.Type {
@@ -317,10 +243,12 @@ func (a *Analyzer) caught(c ast.Catch) types.Type {
 
 func (a *Analyzer) returnStmt(r ast.Return, s *scope) {
 	if r.Value().IsNil() {
+		a.flow.returned = append(a.flow.returned, a.arena.Void())
 		s.exited = true
 		return
 	}
 	t := a.expr(r.Value(), s)
+	a.flow.returned = append(a.flow.returned, t)
 	s.exited = true
 	if a.fn.returns.IsNil() || !a.reports(returnCodes) || a.generator() {
 		return

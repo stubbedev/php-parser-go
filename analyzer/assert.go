@@ -18,6 +18,7 @@ func (a *Analyzer) noteCall(e ast.Expr, kind CallKind, d declared) {
 	if !d.ok {
 		return
 	}
+	a.throwsOf(e.Span(), d.member)
 	asserts := d.member.NumAssertions() > 0
 	specs := a.specifies(kind, d)
 	if !asserts && !specs {
@@ -86,6 +87,28 @@ func (a *Analyzer) applyAssertions(e ast.Expr, s *scope, want codex.AssertKind) 
 }
 
 func (a *Analyzer) assertions(call asserting, site callSite, argTypes []types.Type, s *scope, want codex.AssertKind) {
+	mark := len(a.flow.asserted)
+	for _, target := range a.asserted(call, site, argTypes, want) {
+		if target.negated {
+			a.refine(target.arg, s, refinement{removed: target.typ})
+		} else {
+			a.refine(target.arg, s, refinement{to: target.typ})
+		}
+	}
+	a.flow.asserted = a.flow.asserted[:mark]
+}
+
+type assertedArg struct {
+	arg      ast.Expr
+	index    int
+	typ      types.Type
+	kind     codex.AssertKind
+	negated  bool
+	equality bool
+}
+
+func (a *Analyzer) asserted(call asserting, site callSite, argTypes []types.Type, want codex.AssertKind) []assertedArg {
+	mark := len(a.flow.asserted)
 	var params []parameter
 	if call.kind == FunctionCall {
 		params = a.memberParams(call.declared.member)
@@ -99,14 +122,14 @@ func (a *Analyzer) assertions(call asserting, site callSite, argTypes []types.Ty
 		if !arg.Name().IsNil() {
 			name = arg.Name().Span().Text(a.src.Text)
 		}
-		if p, ok := c.paramFor(i, name); ok {
+		if p, ok := c.paramFor(i, name); ok && i < len(argTypes) {
 			a.infer(p.typ, argTypes[i], &binds)
 		}
 	}
 	for n := range call.declared.member.NumAssertions() {
 		assertion := call.declared.member.Assertion(n)
 		negated, applies := assertion.Negated(), assertion.Kind() == want
-		if !applies && opposite(assertion.Kind(), want) {
+		if !applies && !assertion.Equality() && opposite(assertion.Kind(), want) {
 			negated, applies = !negated, true
 		}
 		if !applies {
@@ -117,14 +140,10 @@ func (a *Analyzer) assertions(call asserting, site callSite, argTypes []types.Ty
 				continue
 			}
 			asserted := a.expand(a.bind(assertion.Type(), binds, callee{}))
-			target := assigned(site.args.Args().At(i).Value())
-			if negated {
-				a.refine(target, s, refinement{removed: asserted})
-			} else {
-				a.refine(target, s, refinement{to: asserted})
-			}
+			a.flow.asserted = append(a.flow.asserted, assertedArg{arg: assigned(site.args.Args().At(i).Value()), index: i, typ: asserted, kind: assertion.Kind(), negated: negated, equality: assertion.Equality()})
 		}
 	}
+	return a.flow.asserted[mark:len(a.flow.asserted):len(a.flow.asserted)]
 }
 
 func opposite(x, y codex.AssertKind) bool {

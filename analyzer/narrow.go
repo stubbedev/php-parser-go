@@ -5,8 +5,22 @@ import (
 
 	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/codex"
+	"github.com/stubbedev/php-parser-go/symbols"
 	"github.com/stubbedev/php-parser-go/token"
 	"github.com/stubbedev/php-parser-go/types"
+)
+
+const (
+	functionCount          = "count"
+	functionSizeof         = "sizeof"
+	functionGettype        = "gettype"
+	functionGetClass       = "get_class"
+	functionInArray        = "in_array"
+	functionArrayKeyExists = "array_key_exists"
+	functionKeyExists      = "key_exists"
+	typeNameNull           = "NULL"
+	typeNameResource       = "resource"
+	strictArgument         = 2
 )
 
 func (a *Analyzer) narrow(cond ast.Expr, s *scope, truthy bool) {
@@ -94,6 +108,12 @@ func (a *Analyzer) refine(target ast.Expr, s *scope, r refinement) {
 
 func (a *Analyzer) isSet(e ast.Expr, s *scope) {
 	a.define(e, s)
+	if d, ok := ast.As[ast.ArrayDimFetch](e); ok && d.Dim().Kind() == ast.KindLiteral {
+		a.quiet++
+		key := a.arena.CastKey(a.expr(d.Dim(), s))
+		a.quiet--
+		a.requireKey(d.Array(), key, s)
+	}
 	null := a.arena.Null()
 	for ; pathable(e); e = inner(e) {
 		key, _ := a.pathOf(e)
@@ -125,6 +145,9 @@ func (a *Analyzer) define(e ast.Expr, s *scope) {
 	name := variableName(v, a.src.Text)
 	if i := s.find(name); i >= 0 {
 		s.vars[i].maybe = false
+		return
+	}
+	if superglobals[name] {
 		return
 	}
 	s.set(name, a.arena.Mixed(types.MixedAny))
@@ -212,10 +235,19 @@ func (a *Analyzer) narrowBinary(b ast.Binary, s *scope, truthy bool) {
 		}
 		return
 	case token.IsIdentical, token.IsNotIdentical:
+	case token.IsEqual, token.IsNotEqual, token.LessThan, token.GreaterThan, token.IsSmallerOrEqual, token.IsGreaterOrEqual:
+		a.narrowCount(b, s, truthy)
+		return
 	default:
 		return
 	}
+	if a.narrowCount(b, s, truthy) {
+		return
+	}
 	positive := (b.Op() == token.IsIdentical) == truthy
+	if a.narrowKind(b.Left(), b.Right(), s, positive) || a.narrowKind(b.Right(), b.Left(), s, positive) {
+		return
+	}
 	if !positive && (a.coalesced(b.Left(), b.Right(), s) || a.coalesced(b.Right(), b.Left(), s)) {
 		return
 	}
@@ -236,6 +268,139 @@ func (a *Analyzer) narrowBinary(b ast.Binary, s *scope, truthy bool) {
 		}
 		return
 	}
+}
+
+var flipped = [token.NumKinds]token.Kind{
+	token.LessThan: token.GreaterThan, token.GreaterThan: token.LessThan,
+	token.IsSmallerOrEqual: token.IsGreaterOrEqual, token.IsGreaterOrEqual: token.IsSmallerOrEqual,
+	token.IsIdentical: token.IsIdentical, token.IsNotIdentical: token.IsNotIdentical,
+	token.IsEqual: token.IsEqual, token.IsNotEqual: token.IsNotEqual,
+}
+
+var negated = [token.NumKinds]token.Kind{
+	token.LessThan: token.IsGreaterOrEqual, token.GreaterThan: token.IsSmallerOrEqual,
+	token.IsSmallerOrEqual: token.GreaterThan, token.IsGreaterOrEqual: token.LessThan,
+	token.IsIdentical: token.IsNotIdentical, token.IsNotIdentical: token.IsIdentical,
+	token.IsEqual: token.IsNotEqual, token.IsNotEqual: token.IsEqual,
+}
+
+func (a *Analyzer) narrowCount(b ast.Binary, s *scope, truthy bool) bool {
+	op, bound := b.Op(), b.Right()
+	target, ok := a.counted(b.Left())
+	if !ok {
+		if target, ok = a.counted(b.Right()); !ok {
+			return false
+		}
+		op, bound = flipped[op], b.Left()
+	}
+	if !truthy {
+		op = negated[op]
+	}
+	a.quiet++
+	n := a.expr(bound, s)
+	a.quiet--
+	if n.Kind() != types.KindIntLit {
+		return true
+	}
+	limit := n.IntValue()
+	switch {
+	case op == token.GreaterThan && limit >= 0,
+		op == token.IsGreaterOrEqual && limit >= 1,
+		(op == token.IsIdentical || op == token.IsEqual) && limit >= 1,
+		(op == token.IsNotIdentical || op == token.IsNotEqual) && limit == 0:
+		a.refine(target, s, refinement{to: a.arena.Array(a.arena.ArrayKey(), a.arena.Mixed(types.MixedAny), types.NonEmptySize), exact: true})
+	}
+	return true
+}
+
+func (a *Analyzer) counted(e ast.Expr) (ast.Expr, bool) {
+	name, args, ok := a.calledFunction(e)
+	if !ok || name != functionCount && name != functionSizeof || args.Args().Len() == 0 {
+		return ast.Expr{}, false
+	}
+	target := args.Args().At(0).Value()
+	return target, a.narrowable(target)
+}
+
+func (a *Analyzer) narrowKind(probe, other ast.Expr, s *scope, positive bool) bool {
+	target, of, ok := a.probed(probe)
+	if !ok {
+		return false
+	}
+	a.quiet++
+	value := a.expr(other, s)
+	a.quiet--
+	var t types.Type
+	switch {
+	case of == probeType && value.Kind() == types.KindStringLit:
+		build, known := typeNames[value.Literal()]
+		if !known {
+			return true
+		}
+		t = build(a.arena)
+	case of == probeClass && (value.Kind() == types.KindStringLit || value.Kind() == types.KindClassStringLit):
+		class := value.Literal()
+		if value.Kind() == types.KindClassStringLit {
+			class = value.Class()
+		}
+		k, exists := a.cb.Class(class)
+		if !exists {
+			return true
+		}
+		t = a.arena.Named(k.Name(), types.Exact)
+		if !positive && k.Decl().Flags()&symbols.Final == 0 {
+			return true
+		}
+	default:
+		return true
+	}
+	if positive {
+		a.refine(target, s, refinement{to: t, exact: true})
+	} else {
+		a.refine(target, s, refinement{removed: t})
+	}
+	return true
+}
+
+type probe uint8
+
+const (
+	probeType probe = iota
+	probeClass
+)
+
+func (a *Analyzer) probed(e ast.Expr) (ast.Expr, probe, bool) {
+	if c, ok := ast.As[ast.ClassConstFetch](e); ok && strings.EqualFold(c.Name().Span().Text(a.src.Text), token.TextClass) && a.narrowable(c.Class()) {
+		return c.Class(), probeClass, true
+	}
+	name, args, ok := a.calledFunction(e)
+	if !ok || args.Args().Len() == 0 {
+		return ast.Expr{}, 0, false
+	}
+	target := args.Args().At(0).Value()
+	if !a.narrowable(target) {
+		return ast.Expr{}, 0, false
+	}
+	switch name {
+	case functionGettype:
+		return target, probeType, true
+	case functionGetClass:
+		return target, probeClass, true
+	}
+	return ast.Expr{}, 0, false
+}
+
+var typeNames = map[string]func(*types.Arena) types.Type{
+	token.TextString:  func(a *types.Arena) types.Type { return a.String(0) },
+	token.TextInteger: (*types.Arena).Int,
+	token.TextDouble:  (*types.Arena).Float,
+	token.TextBoolean: (*types.Arena).Bool,
+	token.TextArray: func(a *types.Arena) types.Type {
+		return a.Array(a.ArrayKey(), a.Mixed(types.MixedAny), types.MaybeEmpty)
+	},
+	token.TextObject: (*types.Arena).Object,
+	typeNameNull:     (*types.Arena).Null,
+	typeNameResource: func(a *types.Arena) types.Type { return a.Resource(types.AnyResource) },
 }
 
 func (a *Analyzer) coalesced(side, other ast.Expr, s *scope) bool {
@@ -266,8 +431,10 @@ func (a *Analyzer) eitherFailed(b ast.Binary, s *scope, truthy bool) {
 	short := a.clone(s)
 	a.narrow(b.Left(), short, truthy)
 	both := a.clone(s)
-	a.bothRan(b, both, truthy)
 	a.narrow(b.Left(), both, !truthy)
+	a.quiet++
+	a.expr(b.Right(), both)
+	a.quiet--
 	a.narrow(b.Right(), both, truthy)
 	a.absorb(short, both)
 	a.release(both)
@@ -300,6 +467,70 @@ func (a *Analyzer) narrowCall(c ast.Expr, s *scope, truthy bool) {
 	if truthy {
 		want = codex.AssertsIfTrue
 		a.narrowGuard(c, s)
+		a.narrowMembership(c, s)
 	}
 	a.applyAssertions(c, s, want)
+}
+
+func (a *Analyzer) narrowMembership(c ast.Expr, s *scope) {
+	name, args, ok := a.calledFunction(c)
+	if !ok || args.Args().Len() < 2 {
+		return
+	}
+	needle, haystack := args.Args().At(0).Value(), args.Args().At(1).Value()
+	switch name {
+	case functionInArray:
+		if args.Args().Len() <= strictArgument || !a.narrowable(needle) {
+			return
+		}
+		a.quiet++
+		strict, values := a.expr(args.Args().At(strictArgument).Value(), s), a.expr(haystack, s)
+		a.quiet--
+		if strict.Kind() != types.KindTrue || !a.allOf(values, isArray) {
+			return
+		}
+		if _, v := a.keyValue(values); settled(v) {
+			a.refine(needle, s, refinement{to: v, exact: true})
+		}
+	case functionArrayKeyExists, functionKeyExists:
+		a.quiet++
+		key := a.arena.CastKey(a.expr(needle, s))
+		a.quiet--
+		a.requireKey(haystack, key, s)
+	}
+}
+
+func (a *Analyzer) requireKey(array ast.Expr, key types.Type, s *scope) {
+	v, ok := ast.As[ast.Variable](array)
+	if !ok || !literalKey(key) {
+		return
+	}
+	name := variableName(v, a.src.Text)
+	i := s.find(name)
+	if i < 0 || s.vars[i].typ.IsNil() {
+		return
+	}
+	s.vars[i].typ = a.arena.Map(s.vars[i].typ, func(atom types.Type) (types.Type, bool) {
+		if atom.Kind() != types.KindShape {
+			return types.Type{}, false
+		}
+		return a.required(atom, key)
+	})
+}
+
+func (a *Analyzer) required(shape, key types.Type) (types.Type, bool) {
+	mark := len(a.typeBuf)
+	defer func() { a.typeBuf = a.typeBuf[:mark] }()
+	changed := false
+	for item := range shape.Elems() {
+		if item.Optional() && types.Equal(item.Key(), key) {
+			item, changed = a.arena.ShapeItem(item.Key(), item.Value(), false), true
+		}
+		a.typeBuf = append(a.typeBuf, item)
+	}
+	if !changed {
+		return types.Type{}, false
+	}
+	items := a.typeBuf[mark:]
+	return a.arena.Shape(types.ShapeSpec{Items: items, List: shape.IsList(), Unsealed: shape.Unsealed(), RestKey: shape.Key(), RestValue: shape.Value()}), true
 }

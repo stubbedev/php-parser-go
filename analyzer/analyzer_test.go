@@ -244,16 +244,16 @@ func (nonNull) Specify(c analyzer.Call, when codex.AssertKind) []analyzer.Narrow
 
 type magic struct{}
 
-func (magic) Method(dst *types.Arena, class codex.Class, name string) (types.Type, bool) {
-	if class.Name() != extMagic || name != extMagicName {
+func (magic) Method(dst *types.Arena, x analyzer.MemberAccess) (types.Type, bool) {
+	if x.Class.Name() != extMagic || x.Name != extMagicName {
 		return types.Type{}, false
 	}
 	param := dst.Param(types.ParamSpec{Type: dst.Int(), Name: extMagicParam})
 	return dst.Callable(types.CallableSpec{Form: types.Closure, Signature: true, Params: []types.Type{param}, Return: dst.String(0)}), true
 }
 
-func (magic) Property(dst *types.Arena, class codex.Class, name string) (types.Type, bool) {
-	if class.Name() != extMagic || name != extProperty {
+func (magic) Property(dst *types.Arena, x analyzer.MemberAccess) (types.Type, bool) {
+	if x.Class.Name() != extMagic || x.Name != extProperty {
 		return types.Type{}, false
 	}
 	return dst.String(0), true

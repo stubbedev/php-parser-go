@@ -1,0 +1,173 @@
+package analyzer
+
+import (
+	"strings"
+
+	"github.com/stubbedev/php-parser-go/ast"
+	"github.com/stubbedev/php-parser-go/codex"
+	"github.com/stubbedev/php-parser-go/symbols"
+	"github.com/stubbedev/php-parser-go/token"
+	"github.com/stubbedev/php-parser-go/types"
+)
+
+const (
+	functionCompact        = "compact"
+	functionExtract        = "extract"
+	functionGetDefinedVars = "get_defined_vars"
+	functionFuncGetArgs    = "func_get_args"
+	functionFuncGetArg     = "func_get_arg"
+	functionFuncNumArgs    = "func_num_args"
+	ignoredPrefix          = "_"
+)
+
+var unusedCodes = codes(UnusedVariable, UnusedParameter)
+
+type variableUse struct {
+	name    string
+	written ast.Span
+	write   bool
+	read    bool
+	param   bool
+}
+
+type variableUses struct {
+	a      *Analyzer
+	list   []variableUse
+	writes []ast.NodeID
+	opaque bool
+	args   bool
+}
+
+func (u *variableUses) entry(name string) int {
+	for i := range u.list {
+		if u.list[i].name == name {
+			return i
+		}
+	}
+	u.list = append(u.list, variableUse{name: name})
+	return len(u.list) - 1
+}
+
+func (u *variableUses) readName(name string) { u.list[u.entry(name)].read = true }
+
+func (u *variableUses) visit(n ast.Node) bool {
+	switch n.Kind() {
+	case ast.KindVariableVariable, ast.KindInclude, ast.KindEval:
+		u.opaque = true
+	case ast.KindClosure:
+		for _, use := range ast.Narrow[ast.Closure](n).Uses().All() {
+			u.readName(variableName(use.Var(), u.a.src.Text))
+		}
+		return false
+	case ast.KindFunctionDecl:
+		return false
+	case ast.KindAssign:
+		as := ast.Narrow[ast.Assign](n)
+		if v, ok := ast.As[ast.Variable](as.Target()); ok && as.Op() == token.Equals && !as.ByRef() {
+			u.writes = append(u.writes, v.ID())
+		}
+	case ast.KindCall:
+		u.call(ast.Narrow[ast.Call](n))
+	case ast.KindVariable:
+		u.variable(ast.Narrow[ast.Variable](n))
+	}
+	return !isDeclaration(n)
+}
+
+func (u *variableUses) call(c ast.Call) {
+	name, args, ok := u.a.calledFunction(c.Expr())
+	if !ok {
+		return
+	}
+	switch strings.ToLower(name) {
+	case functionExtract, functionGetDefinedVars:
+		u.opaque = true
+	case functionFuncGetArgs, functionFuncGetArg, functionFuncNumArgs:
+		u.args = true
+	case functionCompact:
+		for _, arg := range args.Args().All() {
+			if lit, ok := ast.As[ast.Literal](arg.Value()); ok {
+				if t := codex.LiteralType(u.a.arena, lit, u.a.src.Text); t.Kind() == types.KindStringLit {
+					u.readName(t.Literal())
+				}
+			}
+		}
+	}
+}
+
+func (u *variableUses) variable(v ast.Variable) {
+	name := variableName(v, u.a.src.Text)
+	i := u.entry(name)
+	for _, id := range u.writes {
+		if id == v.ID() {
+			if !u.list[i].write {
+				u.list[i].written, u.list[i].write = v.Span(), true
+			}
+			return
+		}
+	}
+	u.list[i].read = true
+}
+
+func (a *Analyzer) unused(body ast.Block) {
+	if !a.reports(unusedCodes) || a.inClosure() {
+		return
+	}
+	member, ok := a.current()
+	if !ok {
+		return
+	}
+	u := variableUses{a: a, list: a.flow.uses[:0]}
+	for p := range member.Params() {
+		u.list = append(u.list, variableUse{name: p.Name(), written: p.Span(), param: p.Flags()&(symbols.ByRef|symbols.Promoted) == 0})
+	}
+	params := len(u.list)
+	ast.Walk(body.Node(), u.visit)
+	a.flow.uses = u.list[:0]
+	if u.opaque {
+		return
+	}
+	for i, v := range u.list {
+		switch {
+		case v.read || strings.HasPrefix(v.name, ignoredPrefix):
+		case i < params:
+			if v.param && !u.args && a.enabled.has(UnusedParameter) && !a.overridesAncestor() {
+				a.report(named(UnusedParameter, v.written, v.name))
+			}
+		case v.write && v.name != thisVariable && !superglobals[v.name]:
+			a.report(named(UnusedVariable, v.written, v.name))
+		}
+	}
+}
+
+func (a *Analyzer) inClosure() bool {
+	return a.fn.subject.class == token.TextNone && a.fn.subject.name == token.TextFunction
+}
+
+func (a *Analyzer) overridesAncestor() bool {
+	if !a.fn.inClass {
+		return false
+	}
+	k := a.fn.class
+	if k.Decl().Kind() == symbols.Interface || k.Decl().Kind() == symbols.Trait {
+		return true
+	}
+	for ancestor := range k.Ancestors() {
+		if strings.EqualFold(ancestor.Name(), k.Name()) {
+			continue
+		}
+		if declares(ancestor, a.fn.subject.name) {
+			return true
+		}
+	}
+	return false
+}
+
+func declares(c codex.ClassLike, method string) bool {
+	for m := range c.Members() {
+		if m.Kind() == symbols.Method && strings.EqualFold(m.Name(), method) {
+			return true
+		}
+	}
+	return false
+}

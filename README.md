@@ -339,17 +339,49 @@ the start of every statement: `TypeOf(node)`, `TypeAt(offset)`,
 `Variables(stmt)` and `VariablesAt(offset)` read them, for a language
 server's hovers and completions. `File` records nothing.
 
-Variables carry types through each body: branches, loops, `switch`
-fallthrough, `break`, `continue` and `finally` merge them, and
+Variables carry types through each body: branches, ternaries, `switch`
+fallthrough, `break`, `continue` and `finally` merge them; a loop is
+walked until the variables at its head stop changing, with literal types
+widened after two rounds; a `catch` sees the variables as they were at
+each call or `throw` of the `try` that could have thrown; `$a = &$b` and
+`foreach (... as &$v)` keep aliases in step; `++` and `--` widen to
+`int`; and after `extract()` unknown variables are not reported.
 `instanceof`, comparisons with `null` and literals, `isset`, `empty`,
-truthiness, `match (true)`, `switch (true)`, `assert()`,
+truthiness, `match (true)`, `switch (true)`, `assert()`, `count()`
+compared with a number, `gettype()`, `get_class()` and `::class`
+compared with a name, strict `in_array()`, `array_key_exists()`,
 `function_exists`, `defined`, `class_exists` and the `@assert` tags of the
 called function or method narrow them, for variables and for
-`$var->property` and `$var['key']` chains alike. Narrowing intersects and
-subtracts types, so `$suit !== Suit::Hearts` leaves the other cases.
-By-reference arguments define their variables. Calls bind class templates
-from the receiver's type arguments, infer method and function templates
-from the arguments and resolve conditional return types.
+`$var->property` and `$var['key']` chains alike; `isset` and
+`array_key_exists` make an optional shape key present. Narrowing
+intersects and subtracts types, so `$suit !== Suit::Hearts` leaves the
+other cases. A parameter's doc type counts where the native type allows
+it, with the native union members it does not describe and a `null`
+default added, as PHPStan decides it. By-reference arguments define their
+variables. Calls bind class templates from the receiver's type arguments,
+infer method and function templates from the arguments and resolve
+conditional return types; a closure without a return type returns what
+its `return` statements do.
+
+Control flow is checked as PHPStan does it: a function, method or closure
+with a return type other than `void`, `never` or `mixed` whose end can be
+reached (`missing-return-statement`); the first statement after a
+`return`, `throw`, `exit`, `break`, `continue`, a call that returns
+`never` or a branch that always ends (`unreachable-code`); `instanceof`,
+`===`, `!==`, type-checking calls and their `@phpstan-assert-if-true`,
+`&&`, `||`, `!`, ternaries and `if`, `elseif` and loop conditions that are
+always true or always false (`redundant-condition`,
+`impossible-condition`), except on `mixed`, on properties, in traits, in a
+loop's first pass, on `while (true)` and on the last condition of a chain
+whose `else` throws; and a `match` without `default` whose arms leave
+values of the subject unhandled (`match-not-exhaustive`). A branch whose
+condition is always false is not analysed. The optional
+`unused-variable` and `unused-parameter` codes report variables written
+but never read and parameters never read (`compact()` reads, and
+`extract()`, `func_get_args()`, by-reference and promoted parameters and
+methods that implement or override another are left alone);
+`missing-throws-docblock` reports exceptions thrown or declared by a
+called function that no `catch` and no `@throws` of the function covers.
 
 It reports undefined and possibly undefined variables; classes,
 functions, methods, properties and constants that do not exist; too few
@@ -358,7 +390,30 @@ or of a type that might be wrong; method calls and property reads on
 `null`, possibly `null`, or a scalar; and the codex's doc types that do
 not convert. Below level 9 `mixed`, plain `array` and the keys of plain
 arrays are accepted where a more precise type is expected, and `int`
-where `float` is.
+where `float` is. Outside `declare(strict_types=1)` an object with
+`__toString` is accepted where a `string` is.
+
+It checks access: private and protected methods, properties and
+constants used outside the classes that may see them (traits and closures
+outside a class are not judged), writes past `private(set)` and
+`protected(set)`, instance methods called statically, readonly properties
+written outside the declaring class or its constructor, and named
+arguments that match no parameter. It checks values: property
+assignments against the property's type, offsets on sealed and optional
+shape keys and on values that have no offsets, arithmetic and
+concatenation on arrays and objects, arrays and objects without
+`__toString` echoed, printed, interpolated or cast to `string`, and
+yielded keys and values against the declared `Generator`. Once per
+class it checks declarations: `new` on abstract classes, interfaces and
+enums, abstract methods left unimplemented, overrides of final methods
+and classes, `#[\Override]` on a method that overrides nothing,
+overrides whose return or parameter types share no value with the
+overridden ones, doc types the native type rules out, enum case values of
+the wrong type, and generic classes named without type arguments. The
+optional codes report use of `@deprecated` and `@internal` (outside the
+root namespace) elements, and calls from `@pure` functions to functions
+that return `void`. `str_replace`, `preg_replace` and their kin return a
+string or an array as the subject is one, and `hrtime` follows its flag.
 
 Comments suppress issues: `@phpstan-ignore-line`,
 `@phpstan-ignore-next-line` and `@phpstan-ignore identifier, ...` (on a
@@ -376,7 +431,8 @@ gives the return type of the functions and methods it names, given the
 argument types and the receiver; a `TypeSpecifyingExtension` narrows
 arguments or the receiver of such calls in a condition; a
 `MethodsExtension` and a `PropertiesExtension` supply the methods and
-properties a class has at run time. Without extensions the analysis pays
+properties a class has at run time, given the class, the receiver's type
+and the name in a `MemberAccess`. Without extensions the analysis pays
 nothing for them.
 
 ```go

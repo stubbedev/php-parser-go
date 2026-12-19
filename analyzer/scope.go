@@ -9,6 +9,7 @@ import (
 )
 
 const (
+	extractedKey  = "\\extract\\"
 	pathSeparator = token.TextObjectOperator
 	dimOpen       = string(rune(token.CharLeftBracket))
 )
@@ -16,6 +17,7 @@ const (
 type variable struct {
 	name  string
 	typ   types.Type
+	alias uint32
 	maybe bool
 	path  bool
 }
@@ -44,7 +46,21 @@ func (s *scope) get(name string) (variable, bool) {
 
 func (s *scope) set(name string, t types.Type) {
 	s.forget(name)
-	s.put(variable{name: name, typ: t})
+	i := s.find(name)
+	if i < 0 {
+		s.vars = append(s.vars, variable{name: name, typ: t})
+		return
+	}
+	alias := s.vars[i].alias
+	s.vars[i] = variable{name: name, typ: t, alias: alias}
+	if alias == 0 {
+		return
+	}
+	for j := range s.vars {
+		if j != i && s.vars[j].alias == alias {
+			s.vars[j].typ, s.vars[j].maybe = t, false
+		}
+	}
 }
 
 func (s *scope) setPath(key string, t types.Type) {
@@ -71,6 +87,10 @@ func (s *scope) forget(name string) {
 func within(rest string) bool {
 	return strings.HasPrefix(rest, pathSeparator) || strings.HasPrefix(rest, dimOpen)
 }
+
+func (s *scope) extracted() bool { return s.find(extractedKey) >= 0 }
+
+func (s *scope) extract() { s.put(variable{name: extractedKey, path: true}) }
 
 func (s *scope) unset(name string) {
 	s.forget(name)
@@ -117,10 +137,11 @@ func (a *Analyzer) absorb(dst, src *scope) {
 		other, ok := src.get(v.name)
 		switch {
 		case ok:
-			if v.typ != other.typ {
-				v.typ = a.arena.Union(v.typ, other.typ)
-			}
+			v.typ = a.join(v.typ, other.typ)
 			v.maybe = v.maybe || other.maybe
+			if v.alias != other.alias {
+				v.alias = 0
+			}
 		case v.path:
 			continue
 		default:
@@ -135,6 +156,16 @@ func (a *Analyzer) absorb(dst, src *scope) {
 			dst.vars = append(dst.vars, v)
 		}
 	}
+}
+
+func (a *Analyzer) join(x, y types.Type) types.Type {
+	switch {
+	case x == y:
+		return x
+	case x.IsNil() || y.IsNil():
+		return types.Type{}
+	}
+	return a.arena.Union(x, y)
 }
 
 func (a *Analyzer) absorbLive(dst, src *scope) {

@@ -1,0 +1,43 @@
+app.php:28:5 missing-return-statement Flow\missing can end without returning int
+app.php:44:5 missing-return-statement Flow\docOnly can end without returning list<int>
+app.php:44:5 unused-variable variable $items is never read
+app.php:49:5 unused-variable variable $value is never read
+app.php:75:5 missing-return-statement Flow\infiniteWithBreak can end without returning int
+app.php:90:5 missing-throws-docblock Flow\throwing can throw LogicException, which it does not declare
+app.php:129:5 unreachable-code code after return is unreachable
+app.php:136:5 unreachable-code code after throw is unreachable
+app.php:135:5 missing-throws-docblock Flow\afterThrow can throw LogicException, which it does not declare
+app.php:136:5 unused-variable variable $x is never read
+app.php:143:9 unreachable-code code after break is unreachable
+app.php:147:9 unreachable-code code after continue is unreachable
+app.php:158:5 unreachable-code code after if is unreachable
+app.php:180:5 unreachable-code code after if is unreachable
+app.php:185:9 redundant-condition $leaf instanceof Node is always true
+app.php:188:9 impossible-condition $text instanceof Node is always false
+app.php:201:9 impossible-condition $node === null is always false
+app.php:204:9 redundant-condition $node !== null is always true
+app.php:210:9 impossible-condition $text === 1 is always false
+app.php:214:9 redundant-condition $one === 1 is always true
+app.php:224:9 redundant-condition is_string($text) is always true
+app.php:227:9 impossible-condition is_int($text) is always false
+app.php:236:10 redundant-condition is_string($text) is always true
+app.php:243:18 impossible-condition $text === 1 is always false
+app.php:243:9 impossible-condition $flag && $text === 1 is always false
+app.php:246:18 redundant-condition $node !== null is always true
+app.php:246:9 redundant-condition $flag || $node !== null is always true
+app.php:252:14 redundant-condition $node ? 'object' : 'none' is always true
+app.php:258:9 impossible-condition false is always false
+app.php:280:20 match-not-exhaustive match on $suit does not handle Flow\Suit::Clubs
+app.php:288:23 match-not-exhaustive match on $number does not handle int<min, 0>|int<3, max>
+app.php:334:34 unused-parameter parameter $unused is never read
+app.php:336:5 unused-variable variable $never is never read
+app.php:358:25 unused-parameter parameter $event is never read
+app.php:382:5 missing-throws-docblock Flow\undeclared can throw Flow\Failure, which it does not declare
+app.php:387:5 missing-throws-docblock Flow\callsDeclared can throw Flow\Failure, which it does not declare
+app.php:445:16 invalid-argument argument $items of Flow\needsItems expects non-empty-array<int>, array<int> given
+app.php:466:15 invalid-argument argument $mode of Flow\needsMode expects 'a'|'b', string given
+app.php:543:12 possibly-undefined-array-index offset 'name' might not exist on array{name?: string}
+app.php:551:5 invalid-return-statement Flow\references returns 'text', declared int
+app.php:561:5 possibly-invalid-return-statement Flow\referencedLoop returns int|'text', declared int
+app.php:583:5 invalid-return-statement Flow\inferredMismatch returns 1, declared string
+app.php:590:13 missing-throws-docblock Flow\throwsInLoop can throw Flow\Failure, which it does not declare

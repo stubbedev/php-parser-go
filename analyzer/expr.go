@@ -37,7 +37,7 @@ func (a *Analyzer) expr(e ast.Expr, s *scope) types.Type {
 	if e.IsNil() {
 		return types.Type{}
 	}
-	t := a.exprType(e, s)
+	t := a.settle(e, s)
 	if a.rec != nil {
 		a.rec.expr(e, t)
 	}
@@ -50,7 +50,7 @@ func (a *Analyzer) exprType(e ast.Expr, s *scope) types.Type {
 	case ast.KindLiteral:
 		return codex.LiteralType(ar, ast.Narrow[ast.Literal](e), a.src.Text)
 	case ast.KindInterpolatedString:
-		a.exprs(ast.Narrow[ast.InterpolatedString](e).Parts(), s)
+		a.interpolated(ast.Narrow[ast.InterpolatedString](e).Parts(), s)
 		return ar.String(0)
 	case ast.KindMagicConst:
 		return codex.MagicConstType(ar, ast.Narrow[ast.MagicConst](e).Token())
@@ -73,7 +73,10 @@ func (a *Analyzer) exprType(e ast.Expr, s *scope) types.Type {
 		return a.ternary(ast.Narrow[ast.Ternary](e), s)
 	case ast.KindCast:
 		c := ast.Narrow[ast.Cast](e)
-		a.expr(c.Operand(), s)
+		operand := a.expr(c.Operand(), s)
+		if c.Token() == token.StringCast {
+			a.convertsToString(operand, conversionCast, c.Span())
+		}
 		if build := casts[c.Token()]; build != nil {
 			return build(ar)
 		}
@@ -100,7 +103,8 @@ func (a *Analyzer) exprType(e ast.Expr, s *scope) types.Type {
 		a.args(ast.Narrow[ast.Exit](e).Args(), s)
 		return ar.Never()
 	case ast.KindPrint:
-		a.expr(ast.Narrow[ast.Print](e).Operand(), s)
+		p := ast.Narrow[ast.Print](e)
+		a.convertsToString(a.expr(p.Operand(), s), token.Print.Text(), p.Span())
 		return ar.IntLit(1)
 	case ast.KindClone:
 		c := ast.Narrow[ast.Clone](e)
@@ -111,8 +115,8 @@ func (a *Analyzer) exprType(e ast.Expr, s *scope) types.Type {
 		return ar.Never()
 	case ast.KindYield:
 		y := ast.Narrow[ast.Yield](e)
-		a.expr(y.Key(), s)
-		a.expr(y.Value(), s)
+		key := a.expr(y.Key(), s)
+		a.yielded(y, key, a.expr(y.Value(), s))
 	case ast.KindYieldFrom:
 		a.expr(ast.Narrow[ast.YieldFrom](e).Operand(), s)
 	case ast.KindCall:
@@ -159,6 +163,8 @@ func (a *Analyzer) variable(v ast.Variable, s *scope) types.Type {
 		return types.Type{}
 	case !ok && superglobals[name]:
 		return a.arena.Array(a.arena.ArrayKey(), a.arena.Mixed(types.MixedAny), types.MaybeEmpty)
+	case !ok && s.extracted():
+		return types.Type{}
 	case !ok:
 		a.report(named(UndefinedVariable, v.Span(), name))
 		return types.Type{}
@@ -195,15 +201,16 @@ func (a *Analyzer) assign(target ast.Expr, value types.Type, s *scope) {
 	case ast.KindArray, ast.KindList:
 		a.destructure(target, value, s)
 	case ast.KindPropertyFetch:
-		a.expr(target, s)
-		if key, ok := a.pathOf(target); ok {
-			s.setPath(key, value)
-		}
+		a.assignProperty(ast.Narrow[ast.PropertyFetch](target), value, s)
+	case ast.KindStaticPropertyFetch:
+		a.assignStaticProperty(ast.Narrow[ast.StaticPropertyFetch](target), value, s)
 	case ast.KindArrayDimFetch:
 		d := ast.Narrow[ast.ArrayDimFetch](target)
 		v, ok := ast.As[ast.Variable](d.Array())
 		if !ok {
+			outer := a.silence(offsetCodes)
 			a.expr(target, s)
+			a.silent = outer
 			if r, ok := root(target); ok {
 				s.forget(variableName(r, a.src.Text))
 			}
@@ -389,6 +396,7 @@ func (a *Analyzer) binary(op token.Kind, left, right ast.Expr, s *scope) types.T
 		return ar.Bool()
 	}
 	l, r := a.expr(left, s), a.expr(right, s)
+	a.operands(op, l, r, ast.Span{Start: left.Span().Start, End: right.Span().End})
 	switch op {
 	case token.Dot:
 		if types.Truthiness(l) == types.AlwaysTruthy || types.Truthiness(r) == types.AlwaysTruthy {
@@ -479,9 +487,10 @@ func (a *Analyzer) ternary(t ast.Ternary, s *scope) types.Type {
 		then = a.expr(t.Then(), whenTrue)
 	}
 	otherwise := a.expr(t.Else(), whenFalse)
-	a.release(whenTrue)
+	a.absorb(whenTrue, whenFalse)
 	a.release(whenFalse)
-	return a.arena.Union(then, otherwise)
+	a.replace(s, whenTrue)
+	return a.join(then, otherwise)
 }
 
 func (a *Analyzer) match(m ast.Match, s *scope) types.Type {
@@ -513,6 +522,7 @@ func (a *Analyzer) dimFetch(d ast.ArrayDimFetch, s *scope) types.Type {
 			return s.vars[i].typ
 		}
 	}
+	a.offsetRead(d, array, key)
 	if array.IsNil() {
 		return types.Type{}
 	}
@@ -521,8 +531,12 @@ func (a *Analyzer) dimFetch(d ast.ArrayDimFetch, s *scope) types.Type {
 		atom := array.Atom(i)
 		switch atom.Kind() {
 		case types.KindShape:
-			if found, ok := shapeItem(atom, a.arena.CastKey(key)); ok {
+			cast := a.arena.CastKey(key)
+			if found, ok := shapeItem(atom, cast); ok {
 				parts = append(parts, found)
+				continue
+			}
+			if literalKey(cast) && !atom.Unsealed() {
 				continue
 			}
 			_, v := a.keyValue(atom)
@@ -561,10 +575,10 @@ func (a *Analyzer) closure(c ast.Closure, s *scope) types.Type {
 		name := variableName(use.Var(), a.src.Text)
 		v, ok := s.get(name)
 		switch {
+		case use.ByRef():
+			inner.set(name, types.Type{})
 		case ok:
 			inner.set(name, v.typ)
-		case use.ByRef():
-			inner.set(name, a.arena.Null())
 		default:
 			a.report(named(UndefinedVariable, use.Var().Span(), name))
 		}
@@ -580,7 +594,7 @@ func (a *Analyzer) closure(c ast.Closure, s *scope) types.Type {
 	f.returns, f.subject = returns, subject{name: token.TextFunction}
 	a.body(f, c.Body(), inner)
 	a.release(inner)
-	return a.arena.Callable(types.CallableSpec{Form: types.Closure, Signature: true, Params: params, Return: a.orMixed(returns)})
+	return a.arena.Callable(types.CallableSpec{Form: types.Closure, Signature: true, Params: params, Return: a.orMixed(a.inferred(returns))})
 }
 
 func (a *Analyzer) arrow(f ast.ArrowFunction, s *scope) types.Type {
