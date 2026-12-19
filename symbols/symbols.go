@@ -165,7 +165,7 @@ type includeRecord struct {
 	span  ast.Span
 	kind  token.Kind
 	base  PathBase
-	_     uint8
+	_     [2]uint8
 }
 
 type aliasRecord struct {

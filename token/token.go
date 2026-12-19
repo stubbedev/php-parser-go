@@ -59,7 +59,7 @@ func (v Version) String() string {
 	return strconv.Itoa(major) + versionSeparator + strconv.Itoa(minor)
 }
 
-type Kind uint16
+type Kind uint8
 
 const (
 	Invalid Kind = iota
@@ -253,6 +253,8 @@ const (
 
 	NumKinds
 )
+
+var _ [math.MaxUint8 + 1 - int(NumKinds)]struct{}
 
 type spec struct {
 	php  string
