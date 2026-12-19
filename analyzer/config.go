@@ -40,7 +40,7 @@ func Configure(level Level) Config {
 	return c
 }
 
-type codeSet uint32
+type codeSet uint64
 
 func (s codeSet) has(c Code) bool { return s&(1<<c) != 0 }
 
