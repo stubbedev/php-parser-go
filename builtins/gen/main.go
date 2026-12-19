@@ -28,7 +28,7 @@ const (
 	stubsDir         = "stubs"
 	stubExtension    = ".php.gz"
 	metaPath         = "releases_generated.go"
-	dirMode          = 0o755
+	dirMode          = 0o750
 	tempPattern      = ".*.tmp"
 )
 
