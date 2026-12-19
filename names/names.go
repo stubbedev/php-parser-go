@@ -9,6 +9,7 @@ import (
 
 	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/internal/intern"
+	"github.com/stubbedev/php-parser-go/internal/packed"
 	"github.com/stubbedev/php-parser-go/lexer"
 	"github.com/stubbedev/php-parser-go/token"
 )
@@ -102,10 +103,19 @@ func Update(prev *Table, tree *ast.File, src string, reused []ast.Relocation) *T
 	}
 	r.scan(prev, reused)
 	slices.SortFunc(r.entries, func(a, b entry) int { return cmp.Compare(a.id, b.id) })
-	return &Table{
-		entries: slices.Clone(r.entries), text: string(r.text), scopes: slices.Clone(r.scopes),
-		imports: slices.Clone(r.imports), shapeLength: uint32(len(r.scoped.text)),
-	}
+	return r.pack()
+}
+
+func (r *resolver) pack() *Table {
+	entries, scopes, imports := uint32(len(r.entries)), uint32(len(r.scopes)), uint32(len(r.imports))
+	block := packed.Block(packed.Size[entry](entries) + packed.Size[scope](scopes) + packed.Size[importAt](imports) + len(r.text))
+	at := copy(block, packed.Bytes(r.entries))
+	at += copy(block[at:], packed.Bytes(r.scopes))
+	at += copy(block[at:], packed.Bytes(r.imports))
+	copy(block[at:], r.text)
+	t := &Table{shapeLength: uint32(len(r.scoped.text))}
+	t.text = packed.Text(packed.Cut(&t.imports, packed.Cut(&t.scopes, packed.Cut(&t.entries, block, entries), scopes), imports))
+	return t
 }
 
 func (r *resolver) release() {
@@ -121,7 +131,7 @@ func (r *resolver) readScopes(program ast.Program) {
 		r.topLevel(s)
 	}
 	r.closeScope()
-	r.scoped = view{string(r.text), r.imports}
+	r.scoped = view{packed.Text(r.text), r.imports}
 	for _, sc := range r.scopes {
 		slices.SortStableFunc(r.imports[sc.imports.at:sc.imports.at+sc.imports.length], byKey(r.scoped.text))
 	}
