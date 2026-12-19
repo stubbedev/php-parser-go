@@ -30,13 +30,15 @@ go get github.com/stubbedev/php-parser-go
 | `consteval` | Evaluates constant expressions: literals, `.`, `dirname()`, `__DIR__`, `Foo::class`, arrays |
 | `composer` | `composer.Load` reads a project's effective Composer autoload configuration and finds the file for a class as Composer does |
 | `project` | `project.Index` maps every class, function and constant of a project to the files that declare it |
-| `builtins` | Stubs for the functions, classes and constants PHP itself provides, generated from Reflection |
+| `builtins` | Stubs for the functions, classes and constants each PHP version provides, generated from Reflection |
+| `hostfs` | Reads absolute host paths, Windows drives and shares included, through an `fs.FS` |
 
 Positions are byte offsets into the source (`ast.Span{Start, End}`), so
 `n.Span().Text(src)` returns the text of any node. `ast.NewLines(src)` maps offsets to
 lines and columns and back, counting columns in bytes (`Position`,
 `Offset`) or in UTF-16 code units as the Language Server Protocol does
-(`UTF16Position`, `UTF16Offset`).
+(`UTF16Position`, `UTF16Offset`). A line ends at `\n`, `\r\n` or a lone
+`\r`, as in PHP, so files written on Windows read the same.
 
 ## The tree
 
@@ -129,14 +131,15 @@ relative paths try Composer's include paths, the working directory and
 then the including file's dir. `Set` and `Remove` keep the index current
 as files change.
 
-Paths are absolute and files are read through a file system rooted at
-`/`, such as `os.DirFS("/")`; on Windows pass a file system that maps
-drive letters. `composer.Load(host, dir)` finds the manifest and vendor
-dir as Composer does: `COMPOSER` and `COMPOSER_VENDOR_DIR`, then the
-project's `config`, then the global `config.json` in Composer's home
-(`COMPOSER_HOME`, the XDG config dir or `~/.composer`), with `~`,
-`$VAR` and `{$home}` expanded; the vendor dir may sit outside the
-project. It reads the autoload maps Composer generated in
+Paths are absolute native paths (`/srv/app` or `C:\app`), and files are
+read through an `fs.FS` that names them as `hostfs.Name` does;
+`hostfs.OS()` is the host's own, on Linux, macOS and Windows alike.
+`composer.Load(host, dir)` finds the manifest and vendor dir as Composer
+does: `COMPOSER` and `COMPOSER_VENDOR_DIR`, then the project's `config`,
+then the global `config.json` in Composer's home (`COMPOSER_HOME`, else
+the XDG config dir or `~/.composer`, or `%APPDATA%\Composer` on
+Windows), with `~`, `$VAR`, `%VAR%` and `{$home}` expanded; the vendor
+dir may sit outside the project. It reads the autoload maps Composer generated in
 `vendor/composer`.
 Those already merge the rules of every package and plugin, so nothing
 framework-specific is needed. Before `composer install` it reads the
@@ -149,7 +152,7 @@ check a namespace against its path or suggest one for a new file.
 `IncludePaths()` lists the dirs Composer adds to the include path.
 
 ```go
-fsys := os.DirFS("/")
+fsys := hostfs.OS()
 autoload, err := composer.Load(composer.Host{FS: fsys, LookupEnv: os.LookupEnv}, root)
 if err != nil {
 	return err
@@ -158,8 +161,8 @@ files, err := project.Workspace{FS: fsys, Dir: root, Autoload: autoload, Exclude
 if err != nil {
 	return err
 }
-index := project.New(autoload)
-if err := index.Parse(fsys, files, token.PHP84); err != nil {
+index := project.New(autoload, token.PHP84)
+if err := index.Parse(fsys, files); err != nil {
 	return err
 }
 if decl, ok := index.Class(`Illuminate\Support\Str`); ok {
@@ -176,10 +179,15 @@ aliases that `class_alias()` makes in a loop over a config array, are
 not in any declaration; index a stub file that declares them, such as
 the `_ide_helper.php` that barryvdh/laravel-ide-helper writes.
 
-`builtins.Table()` holds PHP's own functions, classes, interfaces, enums
-and constants, from stubs that `go generate ./builtins` writes with
-Reflection on a local PHP; `PHPVersion` and `Extensions()` say which.
-Every index declares them, so a polyfill never shadows the real class.
+`builtins.Table(version)` holds the functions, classes, interfaces, enums
+and constants of one PHP version, from stubs that `go generate
+./builtins` writes with Reflection on each PHP from 7.4 up, run in the
+official Docker images with the same extensions; `Release` and
+`Extensions` say which build each comes from. Constants whose value
+depends on the host, such as `PHP_EOL` or `PHP_OS`, have none. An index
+declares the builtins of its target version, so a polyfill never
+shadows a real class, while on PHP 7.4 the polyfill of `str_contains`
+is the one that counts.
 
 ## Doc comments
 
