@@ -1,0 +1,92 @@
+package cakephp
+
+import (
+	"strings"
+
+	"github.com/stubbedev/php-parser-go/token"
+)
+
+const (
+	cakeNamespace   = "Cake"
+	dirModelTable   = `Model\Table`
+	dirModelBehave  = `Model\Behavior`
+	dirORMBehavior  = `ORM\Behavior`
+	dirComponent    = `Controller\Component`
+	dirHelper       = `View\Helper`
+	dirModelEntity  = `Model\Entity`
+	dirController   = `\Controller`
+	suffixTable     = "Table"
+	suffixBehavior  = "Behavior"
+	suffixComponent = "Component"
+	suffixHelper    = "Helper"
+	suffixControl   = "Controller"
+)
+
+type registry uint8
+
+const (
+	tables registry = iota
+	behaviors
+	components
+	helpers
+	entities
+)
+
+type layout struct {
+	dirs   []string
+	suffix string
+}
+
+var layouts = [...]layout{
+	tables:     {[]string{dirModelTable}, suffixTable},
+	behaviors:  {[]string{dirModelBehave, dirORMBehavior}, suffixBehavior},
+	components: {[]string{dirComponent}, suffixComponent},
+	helpers:    {[]string{dirHelper}, suffixHelper},
+	entities:   {[]string{dirModelEntity}, token.TextNone},
+}
+
+type registered struct {
+	in   registry
+	name string
+}
+
+func (r *resolver) lookup(in registry, name string) (string, bool) {
+	key := registered{in, name}
+	class, ok := r.names[key]
+	if !ok {
+		class = strings.Clone(r.find(in, name))
+		key.name = strings.Clone(name)
+		r.names[key] = class
+	}
+	return class, class != token.TextNone
+}
+
+func (r *resolver) find(in registry, name string) string {
+	if strings.Contains(name, textBackslash) {
+		return r.existing(name)
+	}
+	plugin, base := pluginSplit(name)
+	prefixes := [...]string{r.app.namespace, cakeNamespace}
+	candidates := prefixes[:]
+	if plugin != token.TextNone {
+		prefixes[0] = strings.ReplaceAll(plugin, textSlash, textBackslash)
+		candidates = prefixes[:1]
+	}
+	l := layouts[in]
+	for _, dir := range l.dirs {
+		for _, prefix := range candidates {
+			if class := r.existing(prefix + textBackslash + dir + textBackslash + base + l.suffix); class != token.TextNone {
+				return class
+			}
+		}
+	}
+	return token.TextNone
+}
+
+func (r *resolver) existing(name string) string {
+	k, ok := r.cb.Class(name)
+	if !ok {
+		return token.TextNone
+	}
+	return k.Name()
+}

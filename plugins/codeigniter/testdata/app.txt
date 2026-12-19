@@ -1,0 +1,46 @@
+Home.php:13 $news = model('NewsModel') => App\Models\NewsModel
+Home.php:14 $byClass = model(NewsModel::class) => App\Models\NewsModel
+Home.php:15 $qualified = model('App\Models\UserModel') => App\Models\UserModel
+Home.php:16 $unknownModel = model('Nope') => null
+Home.php:17 $app = config('App') => Config\App
+Home.php:18 $pager = config('Pager') => CodeIgniter\Config\Pager
+Home.php:19 $unknownConfig = config('Nope') => null
+Home.php:20 $request = service('request') => CodeIgniter\HTTP\CLIRequest|CodeIgniter\HTTP\IncomingRequest
+Home.php:21 $cache = single_service('cache') => CodeIgniter\Cache\CacheInterface
+Home.php:22 $greeter = service('greeter') => App\Libraries\Greeter
+Home.php:23 $unknownService = service('nope') => null
+Home.php:24 $static = Services::session() => CodeIgniter\Session\Session
+Home.php:25 $staticOwn = Services::greeter() => App\Libraries\Greeter
+Home.php:26 $factory = Factories::get('models', 'UserModel') => App\Models\UserModel
+Home.php:27 $factoryConfig = Factories::get('config', 'App') => Config\App
+Home.php:28 $one = $news->find(1) => App\Entities\News|null
+Home.php:29 $all = $news->findAll() => list<App\Entities\News>
+Home.php:30 $many = $news->find([1, 2]) => list<App\Entities\News>
+Home.php:31 $none = $news->find() => list<App\Entities\News>
+Home.php:32 $first = $news->where('id', 1)->first() => App\Entities\News|null
+Home.php:33 $users = model('UserModel')->findAll() => list<array{id: int, email: string, nickname: string|null}>
+Home.php:34 $user = model('UserModel')->find(1) => array{id: int, email: string, nickname: string|null}|null
+Home.php:35 $object = model('ObjectModel')->first() => object{id: int, email: string, nickname: string|null}|null
+Home.php:36 $plain = model('PlainModel')->first() => array<string, mixed>|null
+Home.php:37 $item = $news->find(1) => App\Entities\News|null
+Home.php:41 $id = $item->id => int
+Home.php:42 $title = $item->title => string
+Home.php:43 $headline = $item->headline => string
+Home.php:44 $body = $item->body => string|null
+Home.php:45 $views = $item->views => int
+Home.php:46 $score = $item->score => float|null
+Home.php:47 $published = $item->published => bool
+Home.php:48 $tags = $item->tags => list<string>
+Home.php:49 $meta = $item->meta => array
+Home.php:50 $link = $item->link => CodeIgniter\HTTP\URI
+Home.php:51 $created = $item->created_at => CodeIgniter\I18n\Time|null
+Home.php:52 $slug = $item->slug => string
+Home.php:53 $other = $item->other => 
+Home.php:55 $incoming = new \CodeIgniter\HTTP\IncomingRequest() => CodeIgniter\HTTP\IncomingRequest
+Home.php:56 $get = $incoming->getGet() => array<string, mixed>
+Home.php:57 $post = $incoming->getPost('name') => string|array|null
+Home.php:58 $filteredPost = $incoming->getPost('name', FILTER_VALIDATE_INT) => mixed
+Home.php:59 $server = $incoming->getServer() => array<string, mixed>
+Home.php:60 $time = $incoming->getServer('REQUEST_TIME') => int|null
+Home.php:61 $host = $incoming->getServer('HTTP_HOST') => string|null
+Home.php:54:9 non-existent-method method App\Entities\News::missingMethod() does not exist

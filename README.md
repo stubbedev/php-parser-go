@@ -41,6 +41,8 @@ go get github.com/stubbedev/php-parser-go
 | `plugins/mockery` | Mockery's mocks and expectations, as phpstan-mockery does |
 | `plugins/prophecy` | Prophecy's object prophecies, as phpstan-prophecy does |
 | `plugins/assert` | Narrowing after webmozart/assert and beberlei/assert checks |
+| `plugins/cakephp` | CakePHP's tables, associations, behaviors, entities and components, as cakephp-phpstan does |
+| `plugins/codeigniter` | CodeIgniter 4's models, services, config and entities, as phpstan-codeigniter does |
 | `hostfs` | Reads absolute host paths, Windows drives and shares included, through an `fs.FS`, and compares them as the host does |
 
 Positions are byte offsets into the source (`ast.Span{Start, End}`), so
@@ -534,6 +536,27 @@ prophesied class's methods are `MethodProphecy`. webmozart/assert's
 `Assert::*` and beberlei/assert's `Assertion::*` checks, with their
 `nullOr*`, `all*` and `allNullOr*` forms, narrow the asserted value.
 Data providers, `@covers` and `Assert::that()` chains are not checked.
+
+`plugins/cakephp` adapts the analyzer to a CakePHP app.
+`cakephp.Discover(fsys, autoload, sources)` reads, once per project and
+without running PHP, the app namespace of `config/app.php` and, from the
+given sources, tables' associations, behaviors and entity classes and
+the columns migrations add. `cakephp.Extensions(codebase, app)` types
+`fetchTable()` and `getTableLocator()->get()` as the table class, a
+table's finders and `get()`, `newEntity()` and the rest by its entity,
+associations read as table properties with the target table's methods,
+behaviors' methods, `findBy{Field}` finders, components and helpers, and
+entity properties from accessors, associations and migration columns.
+
+`plugins/codeigniter` adapts the analyzer to a CodeIgniter 4 app.
+`codeigniter.Discover(fsys, sources)` reads the app namespace, the models
+and the tables migrations create with `$this->forge`.
+`codeigniter.Extensions(codebase, app)` types `model()`, `config()`,
+`service()`, `single_service()` and `Factories::get()` as the class they
+return, `find()`, `findAll()` and `first()` by the model's
+`$returnType`, entity attributes through `$datamap`, `$dates`, `$casts`,
+getters and migrated columns, and the request's `getGet()`, `getPost()`
+and `getServer()`. Neither plugin reads the database.
 
 ## Doc comments
 
