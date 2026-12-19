@@ -28,9 +28,8 @@ const (
 	stubsDir         = "stubs"
 	stubExtension    = ".php.gz"
 	metaPath         = "releases_generated.go"
-	outputMode       = 0o644
 	dirMode          = 0o755
-	tempSuffix       = ".tmp"
+	tempPattern      = ".*.tmp"
 )
 
 var (
@@ -164,12 +163,16 @@ func compress(data []byte) ([]byte, error) {
 }
 
 func write(name string, data []byte) error {
-	tmp := name + tempSuffix
-	if err := os.WriteFile(tmp, data, outputMode); err != nil {
-		return fmt.Errorf("writing %s: %w", tmp, err)
+	tmp, err := os.CreateTemp(filepath.Dir(name), filepath.Base(name)+tempPattern)
+	if err != nil {
+		return fmt.Errorf("creating a temporary file for %s: %w", name, err)
 	}
-	if err := os.Rename(tmp, name); err != nil {
-		return fmt.Errorf("renaming %s to %s: %w", tmp, name, err)
+	_, err = tmp.Write(data)
+	if err := errors.Join(err, tmp.Close()); err != nil {
+		return errors.Join(fmt.Errorf("writing %s: %w", tmp.Name(), err), os.Remove(tmp.Name()))
+	}
+	if err := os.Rename(tmp.Name(), name); err != nil {
+		return errors.Join(fmt.Errorf("renaming %s to %s: %w", tmp.Name(), name, err), os.Remove(tmp.Name()))
 	}
 	return nil
 }
