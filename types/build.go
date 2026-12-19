@@ -1,6 +1,9 @@
 package types
 
-import "math"
+import (
+	"math"
+	"strings"
+)
 
 const (
 	conditionSubject = iota
@@ -139,6 +142,13 @@ func (a *Arena) ClassStringLit(class string) Type {
 }
 
 func (a *Arena) Resource(s ResourceState) Type { return a.add(node{kind: KindResource, aux: uint8(s)}) }
+
+func (a *Arena) Class(class string) Type {
+	if strings.EqualFold(class, ClassClosure) {
+		return a.Callable(CallableSpec{Form: Closure})
+	}
+	return a.Named(class, Exact)
+}
 
 func (a *Arena) Named(class string, late Late, args ...Type) Type {
 	n := a.textNode(KindNamed, class)

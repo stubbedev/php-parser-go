@@ -179,11 +179,7 @@ func (r *docReader) name(t phpdoc.Type) (Type, error) {
 			return r.a.Import(alias), nil
 		}
 	}
-	class := r.scope.Class(text, t.Span().Start)
-	if strings.EqualFold(class, ClassClosure) {
-		return r.a.Callable(CallableSpec{Form: Closure}), nil
-	}
-	return r.a.Named(class, Exact), nil
+	return r.a.Class(r.scope.Class(text, t.Span().Start)), nil
 }
 
 func (r *docReader) literal(t phpdoc.Type) (Type, error) {
