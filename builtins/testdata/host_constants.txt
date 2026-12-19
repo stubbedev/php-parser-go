@@ -1,0 +1,4 @@
+# Constants whose value differs between hosts, so the stubs give them none.
+PHP_EOL
+PHP_OS
+DIRECTORY_SEPARATOR

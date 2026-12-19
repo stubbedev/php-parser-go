@@ -1,6 +1,10 @@
 package consteval
 
-import "slices"
+import (
+	"slices"
+
+	"github.com/stubbedev/php-parser-go/token"
+)
 
 type PartKind uint8
 
@@ -13,8 +17,16 @@ const (
 	numPartKinds
 )
 
+const (
+	textPartName             = "text"
+	dirPartName              = "dir"
+	filePartName             = "file"
+	constantPartName         = "constant"
+	constantOrGlobalPartName = constantPartName + " or global"
+)
+
 var partKindNames = [numPartKinds]string{
-	PartText: "text", PartDir: "dir", PartFile: "file", PartConstant: "constant", PartConstantOrGlobal: "constant or global",
+	PartText: textPartName, PartDir: dirPartName, PartFile: filePartName, PartConstant: constantPartName, PartConstantOrGlobal: constantOrGlobalPartName,
 }
 
 func (k PartKind) String() string { return partKindNames[k] }
@@ -55,7 +67,7 @@ func composite(left, right Value) (Value, bool) {
 			parts[last].Text += p.Text
 			continue
 		}
-		if p.Kind != PartText || p.Text != "" {
+		if p.Kind != PartText || p.Text != token.TextNone {
 			parts = append(parts, p)
 		}
 	}

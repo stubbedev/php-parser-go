@@ -1,0 +1,9 @@
+# What the name is, the table that lists it, the name, then the first and the last PHP version that has it (latest is token.Latest).
+class classes Exception 7.4 latest
+interface classes Stringable 8.0 latest
+enum classes "Random\\IntervalBoundary" 8.3 latest
+function functions strlen 7.4 latest
+function functions str_contains 8.0 latest
+"removed function" functions each 7.4 7.4
+constant constants E_ALL 7.4 latest
+"host constant" constants PHP_EOL 7.4 latest

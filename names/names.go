@@ -103,13 +103,13 @@ func (r *resolver) pack() *Table {
 
 func (r *resolver) release() {
 	r.interned.Reset()
-	r.tree, r.src, r.scoped = nil, "", view{}
+	r.tree, r.src, r.scoped = nil, token.TextNone, view{}
 	r.scopes, r.imports, r.claimed, r.entries, r.text = r.scopes[:0], r.imports[:0], r.claimed[:0], r.entries[:0], r.text[:0]
 	resolvers.Put(r)
 }
 
 func (r *resolver) readScopes(program ast.Program) {
-	r.open(0, "")
+	r.open(0, token.TextNone)
 	for _, s := range program.Stmts().All() {
 		r.topLevel(s)
 	}
@@ -140,7 +140,7 @@ func (r *resolver) topLevel(s ast.Stmt) {
 	switch s.Kind() {
 	case ast.KindNamespace:
 		ns := ast.Narrow[ast.Namespace](s)
-		name := ""
+		name := token.TextNone
 		if n := ns.Name(); !n.IsNil() {
 			name = r.canonical(n.Span().Text(r.src))
 		}
@@ -151,14 +151,14 @@ func (r *resolver) topLevel(s ast.Stmt) {
 		for _, inner := range ns.Stmts().All() {
 			r.topLevel(inner)
 		}
-		r.open(ns.Span().End, "")
+		r.open(ns.Span().End, token.TextNone)
 	case ast.KindUse:
 		r.use(ast.Narrow[ast.Use](s))
 	}
 }
 
 func (r *resolver) use(u ast.Use) {
-	prefix := ""
+	prefix := token.TextNone
 	if p := u.Prefix(); !p.IsNil() {
 		prefix = strings.TrimPrefix(r.canonical(p.Span().Text(r.src)), string(separator))
 	}
@@ -169,7 +169,7 @@ func (r *resolver) use(u ast.Use) {
 		name := item.Name()
 		sym := importSymbol(item.Token())
 		r.out = r.out[:0]
-		if prefix != "" {
+		if prefix != token.TextNone {
 			r.out = append(append(r.out, prefix...), separator)
 		}
 		r.out = append(r.out, strings.TrimPrefix(r.canonical(name.Span().Text(r.src)), string(separator))...)

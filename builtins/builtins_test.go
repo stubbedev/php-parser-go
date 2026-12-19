@@ -6,10 +6,38 @@ import (
 	"testing"
 
 	"github.com/stubbedev/php-parser-go/builtins"
+	"github.com/stubbedev/php-parser-go/internal/casefile"
 	"github.com/stubbedev/php-parser-go/parser"
 	"github.com/stubbedev/php-parser-go/symbols"
 	"github.com/stubbedev/php-parser-go/token"
 )
+
+const (
+	tableCases        = "tables.txt"
+	hostConstantCases = "host_constants.txt"
+	tableClasses      = "classes"
+	tableFunctions    = "functions"
+	tableConstants    = "constants"
+	latestVersion     = "latest"
+	coreExtension     = "Core"
+	releaseSeparator  = "."
+	unknownConstant   = "UNKNOWN"
+	allErrors         = "E_ALL"
+	errStubError      = "PHP %s: %v"
+	errHas            = "PHP %s has %s %s: %t, want %t"
+	errRelease        = "PHP %s stubs come from PHP %s with %q"
+	errTable          = "unknown table %q"
+	errVersion        = "reading version %q: %v"
+	errHostConstant   = "%s = %v, which differs between hosts"
+	errAllErrors      = "E_ALL = %v"
+	errKeyword        = "PHP %s: %s is a language construct, not a function"
+)
+
+var tables = map[string]func(*symbols.Table) []string{
+	tableClasses:   classes,
+	tableFunctions: functions,
+	tableConstants: constants,
+}
 
 func TestStubsParseCleanly(t *testing.T) {
 	for v := token.PHP74; v <= token.Latest; v++ {
@@ -18,7 +46,7 @@ func TestStubsParseCleanly(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, e := range tree.Errors {
-			t.Errorf("PHP %s: %v", v, e)
+			t.Errorf(errStubError, v, e)
 		}
 		if err := tree.Close(); err != nil {
 			t.Error(err)
@@ -34,46 +62,50 @@ func names[S interface{ Name() string }](seq func(func(S) bool)) []string {
 	return out
 }
 
+func version(tb testing.TB, field string) token.Version {
+	tb.Helper()
+	if field == latestVersion {
+		return token.Latest
+	}
+	v, err := token.ParseVersion(field)
+	if err != nil {
+		tb.Fatalf(errVersion, field, err)
+	}
+	return v
+}
+
 func TestTables(t *testing.T) {
-	for _, c := range []struct {
-		what     string
-		have     func(*symbols.Table) []string
-		name     string
-		from, to token.Version
-	}{
-		{"class", classes, "Exception", token.PHP74, token.Latest},
-		{"interface", classes, "Stringable", token.PHP80, token.Latest},
-		{"enum", classes, `Random\IntervalBoundary`, token.PHP83, token.Latest},
-		{"function", functions, "strlen", token.PHP74, token.Latest},
-		{"function", functions, "str_contains", token.PHP80, token.Latest},
-		{"removed function", functions, "each", token.PHP74, token.PHP74},
-		{"constant", constants, "E_ALL", token.PHP74, token.Latest},
-		{"host constant", constants, "PHP_EOL", token.PHP74, token.Latest},
-	} {
+	for _, c := range casefile.Fixed(t, tableCases, 5) {
+		what, name, from, to := c[0], c[2], version(t, c[3]), version(t, c[4])
+		have, ok := tables[c[1]]
+		if !ok {
+			t.Fatalf(errTable, c[1])
+		}
 		for v := token.PHP74; v <= token.Latest; v++ {
-			want := v >= c.from && v <= c.to
-			if got := slices.Contains(c.have(builtins.Table(v)), c.name); got != want {
-				t.Errorf("PHP %s has %s %s: %t, want %t", v, c.what, c.name, got, want)
+			want := v >= from && v <= to
+			if got := slices.Contains(have(builtins.Table(v)), name); got != want {
+				t.Errorf(errHas, v, what, name, got, want)
 			}
 		}
 	}
 	for v := token.PHP74; v <= token.Latest; v++ {
-		if !slices.Contains(builtins.Extensions(v), "Core") || !strings.HasPrefix(builtins.Release(v), v.String()+".") {
-			t.Errorf("PHP %s stubs come from PHP %s with %q", v, builtins.Release(v), builtins.Extensions(v))
+		if !slices.Contains(builtins.Extensions(v), coreExtension) || !strings.HasPrefix(builtins.Release(v), v.String()+releaseSeparator) {
+			t.Errorf(errRelease, v, builtins.Release(v), builtins.Extensions(v))
 		}
 	}
 }
 
 func TestHostConstantsHaveNoValue(t *testing.T) {
+	hostConstants := casefile.Strings(t, hostConstantCases)
 	for c := range builtins.Table(token.Latest).Constants() {
-		switch c.Name() {
-		case "PHP_EOL", "PHP_OS", "DIRECTORY_SEPARATOR":
-			if len(c.Parts()) != 1 || c.Parts()[0].Text != "UNKNOWN" {
-				t.Errorf("%s = %v, which differs between hosts", c.Name(), c.Parts())
+		switch {
+		case slices.Contains(hostConstants, c.Name()):
+			if len(c.Parts()) != 1 || c.Parts()[0].Text != unknownConstant {
+				t.Errorf(errHostConstant, c.Name(), c.Parts())
 			}
-		case "E_ALL":
-			if len(c.Parts()) != 1 || c.Parts()[0].Text == "UNKNOWN" {
-				t.Errorf("E_ALL = %v", c.Parts())
+		case c.Name() == allErrors:
+			if len(c.Parts()) != 1 || c.Parts()[0].Text == unknownConstant {
+				t.Errorf(errAllErrors, c.Parts())
 			}
 		}
 	}
@@ -81,9 +113,9 @@ func TestHostConstantsHaveNoValue(t *testing.T) {
 
 func TestKeywordsAreNotFunctions(t *testing.T) {
 	for v := token.PHP74; v <= token.Latest; v++ {
-		for _, keyword := range []string{"exit", "die"} {
+		for _, keyword := range []string{token.TextExit, token.TextDie} {
 			if slices.Contains(functions(builtins.Table(v)), keyword) {
-				t.Errorf("PHP %s: %s is a language construct, not a function", v, keyword)
+				t.Errorf(errKeyword, v, keyword)
 			}
 		}
 	}

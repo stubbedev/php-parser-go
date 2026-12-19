@@ -1,0 +1,5 @@
+# A case name, the source before an edit, then the source after it.
+`edit a body` "<?php\nnamespace A;\nuse B\\C;\nfunction f() { return new C; }\nfunction g() { return D; }\n" "<?php\nnamespace A;\nuse B\\C;\nfunction f() { return new C; }\nfunction g() { return E; }\n"
+`change an import` "<?php\nnamespace A;\nuse B\\C;\nfunction f() { return new C; }\nfunction g() {}\n" "<?php\nnamespace A;\nuse B\\D as C;\nfunction f() { return new C; }\nfunction g() {}\n"
+`move an import` "<?php\nfunction f() { return new C; }\nuse B\\C;\nfunction g() { return new C; }\n" "<?php\nuse B\\C;\nfunction f() { return new C; }\nfunction g() { return new C; }\n"
+`rename the namespace` "<?php\nnamespace A;\nfunction f() { return g(); }\n" "<?php\nnamespace AB;\nfunction f() { return g(); }\n"

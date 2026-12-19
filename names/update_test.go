@@ -4,6 +4,7 @@ import (
 	"maps"
 	"testing"
 
+	"github.com/stubbedev/php-parser-go/internal/casefile"
 	"github.com/stubbedev/php-parser-go/internal/edittest"
 	"github.com/stubbedev/php-parser-go/lexer"
 	"github.com/stubbedev/php-parser-go/names"
@@ -11,16 +12,23 @@ import (
 	"github.com/stubbedev/php-parser-go/token"
 )
 
+const (
+	updateCases  = "updates.txt"
+	backSuffix   = " and back"
+	errUpdate    = "%s: %v"
+	errUpdatedAs = "%s: updated names differ from resolving\n%s"
+)
+
 func checkUpdate(t *testing.T, name string, d *parser.Document, prev *names.Table, src string) *names.Table {
 	t.Helper()
 	tree, err := d.Update(src)
 	if err != nil {
-		t.Fatalf("%s: %v", name, err)
+		t.Fatalf(errUpdate, name, err)
 	}
 	got := names.Update(prev, tree, src, d.Reused())
 	want := names.Resolve(tree, src)
 	if g, w := maps.Collect(got.All()), maps.Collect(want.All()); !maps.Equal(g, w) {
-		t.Errorf("%s: updated names differ from resolving\n%s", name, src)
+		t.Errorf(errUpdatedAs, name, src)
 	}
 	return got
 }
@@ -40,17 +48,12 @@ func newDocument(t *testing.T, src string, version token.Version) *parser.Docume
 }
 
 func TestUpdateMatchesResolve(t *testing.T) {
-	cases := []struct{ name, before, after string }{
-		{"edit a body", "<?php\nnamespace A;\nuse B\\C;\nfunction f() { return new C; }\nfunction g() { return D; }\n", "<?php\nnamespace A;\nuse B\\C;\nfunction f() { return new C; }\nfunction g() { return E; }\n"},
-		{"change an import", "<?php\nnamespace A;\nuse B\\C;\nfunction f() { return new C; }\nfunction g() {}\n", "<?php\nnamespace A;\nuse B\\D as C;\nfunction f() { return new C; }\nfunction g() {}\n"},
-		{"move an import", "<?php\nfunction f() { return new C; }\nuse B\\C;\nfunction g() { return new C; }\n", "<?php\nuse B\\C;\nfunction f() { return new C; }\nfunction g() { return new C; }\n"},
-		{"rename the namespace", "<?php\nnamespace A;\nfunction f() { return g(); }\n", "<?php\nnamespace AB;\nfunction f() { return g(); }\n"},
-	}
-	for _, c := range cases {
-		d := newDocument(t, c.before, token.Latest)
-		prev := names.Resolve(d.File(), c.before)
-		prev = checkUpdate(t, c.name, d, prev, c.after)
-		checkUpdate(t, c.name+" and back", d, prev, c.before)
+	for _, c := range casefile.Fixed(t, updateCases, 3) {
+		name, before, after := c[0], c[1], c[2]
+		d := newDocument(t, before, token.Latest)
+		prev := names.Resolve(d.File(), before)
+		prev = checkUpdate(t, name, d, prev, after)
+		checkUpdate(t, name+backSuffix, d, prev, before)
 	}
 }
 

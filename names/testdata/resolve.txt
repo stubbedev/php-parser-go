@@ -1,0 +1,70 @@
+# A resolve line names a case, its PHP version (latest for the newest) and its source; the want lines after it describe each name the source resolves, in source order.
+resolve `global namespace` latest `<?php new Foo; foo(); BAR; \A\B::c(); namespace\C\d();`
+want `Foo -> Foo class`
+want `foo -> foo function`
+want `BAR -> BAR constant`
+want `\A\B -> A\B class`
+want `namespace\C\d -> C\d function`
+resolve `namespace and imports` latest "<?php\nnamespace App\\Http;\nuse Lib\\Model, Lib\\View as V;\nuse function Lib\\helper;\nuse const Lib\\LIMIT;\nuse Lib\\{Query\\Builder, function fmt as format, const Lib\\MAX};\nnew Model; new v; new Builder\\Grammar; new Local; new \\Root;\nhelper(); format(); strlen(); Sub\\call();\nLIMIT; MAX; limit; PHP_EOL;"
+want `Lib\Model -> Lib\Model class imported`
+want `Lib\View -> Lib\View class imported`
+want `Lib\helper -> Lib\helper function imported`
+want `Lib\LIMIT -> Lib\LIMIT constant imported`
+want `Query\Builder -> Lib\Query\Builder class imported`
+want `fmt -> Lib\fmt function imported`
+want `Lib\MAX -> Lib\Lib\MAX constant imported`
+want `Model -> Lib\Model class`
+want `v -> Lib\View class`
+want `Builder\Grammar -> Lib\Query\Builder\Grammar class`
+want `Local -> App\Http\Local class`
+want `\Root -> Root class`
+want `helper -> Lib\helper function`
+want `format -> Lib\fmt function`
+want `strlen -> App\Http\strlen function or global strlen`
+want `Sub\call -> App\Http\Sub\call function`
+want `LIMIT -> Lib\LIMIT constant`
+want `MAX -> Lib\Lib\MAX constant`
+want `limit -> App\Http\limit constant or global limit`
+want `PHP_EOL -> App\Http\PHP_EOL constant or global PHP_EOL`
+resolve `braced namespaces reset imports` latest "<?php\nnamespace A { use X\\Y; new Y; }\nnamespace { new Y; }"
+want `X\Y -> X\Y class imported`
+want `Y -> X\Y class`
+want `Y -> Y class`
+resolve `declarations` latest "<?php\nnamespace N;\nfunction f() { function g() {} }\nclass C { const K = 1; function m() {} }\ninterface I {} trait T {} enum E {}\nconst A = 1, B = 2;\n$x = new class {};"
+want `f -> N\f function declared`
+want `g -> N\g function declared`
+want `C -> N\C class declared`
+want `I -> N\I class declared`
+want `T -> N\T class declared`
+want `E -> N\E class declared`
+want `A -> N\A constant declared`
+want `B -> N\B constant declared`
+resolve `class positions` latest "<?php\nnamespace N;\n#[Attr] class C extends P implements I1, I2 { use T1, T2 { T1::m insteadof T2; } }\ninterface I extends J {}\nenum E: string implements K {}\ntry {} catch (E1 | \\E2 $e) {}\n$a instanceof Z; Z::K; Z::$p; Z::class;"
+want `Attr -> N\Attr class`
+want `C -> N\C class declared`
+want `P -> N\P class`
+want `I1 -> N\I1 class`
+want `I2 -> N\I2 class`
+want `T1 -> N\T1 class`
+want `T2 -> N\T2 class`
+want `T1 -> N\T1 class`
+want `T2 -> N\T2 class`
+want `I -> N\I class declared`
+want `J -> N\J class`
+want `E -> N\E class declared`
+want `K -> N\K class`
+want `E1 -> N\E1 class`
+want `\E2 -> E2 class`
+want `Z -> N\Z class`
+want `Z -> N\Z class`
+want `Z -> N\Z class`
+want `Z -> N\Z class`
+resolve `types and special names` latest "<?php\nnamespace N;\nfunction f(int $a, ?Foo $b, Bar|null $c, array $d, self $e, MIXED $f, Q\\R $g): static {\n\tnew self; parent::x(); static::y(); TRUE; null;\n}"
+want `f -> N\f function declared`
+want `Foo -> N\Foo class`
+want `Bar -> N\Bar class`
+want `Q\R -> N\Q\R class`
+resolve `names with spaces on PHP 7.4` 7.4 "<?php\nnamespace N;\nuse A \\ B;\nnew B \\ /* c */ C; namespace \\ D::e();"
+want `A \ B -> A\B class imported`
+want `B \ /* c */ C -> A\B\C class`
+want `namespace \ D -> N\D class`

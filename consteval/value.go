@@ -3,6 +3,8 @@ package consteval
 import (
 	"path"
 	"strconv"
+
+	"github.com/stubbedev/php-parser-go/token"
 )
 
 type Kind uint8
@@ -19,7 +21,13 @@ const (
 	numKinds
 )
 
-var kindNames = [numKinds]string{Null: "null", Bool: "bool", Int: "int", String: "string", Path: "path", ThisFile: "this file", Composite: "composite", Array: "array"}
+const (
+	pathName      = "path"
+	thisFileName  = "this file"
+	compositeName = "composite"
+)
+
+var kindNames = [numKinds]string{Null: token.TextNull, Bool: token.TextBool, Int: token.TextInt, String: token.TextString, Path: pathName, ThisFile: thisFileName, Composite: compositeName, Array: token.TextArray}
 
 func (k Kind) String() string { return kindNames[k] }
 
@@ -82,24 +90,24 @@ func pathValue(p string) Value { return Value{kind: Path, text: p} }
 func (v Value) concatText() (string, bool) {
 	switch v.kind {
 	case Null:
-		return "", true
+		return token.TextNone, true
 	case Bool:
 		if v.num != 0 {
 			return trueText, true
 		}
-		return "", true
+		return token.TextNone, true
 	case Int:
 		return strconv.FormatInt(v.num, decimal), true
 	case String:
 		return v.text, true
 	}
-	return "", false
+	return token.TextNone, false
 }
 
 func arrayKey(k Value) Value {
 	switch k.kind {
 	case Null:
-		return stringValue("")
+		return stringValue(token.TextNone)
 	case Bool:
 		return intValue(k.num)
 	case String:

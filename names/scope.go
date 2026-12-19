@@ -98,7 +98,7 @@ func (b *buffers) resolve(v view, sc scope, ref reference) (fallback bool) {
 
 func (b *buffers) imported(v view, sc scope, sym Symbol, alias string, at uint32) (string, bool) {
 	if sc.imports.length == 0 {
-		return "", false
+		return token.TextNone, false
 	}
 	key := b.aliasKey(alias, sym)
 	list := v.imports[sc.imports.at : sc.imports.at+sc.imports.length]
@@ -114,7 +114,7 @@ func (b *buffers) imported(v view, sc scope, sym Symbol, alias string, at uint32
 			return imp.target.in(v.text), true
 		}
 	}
-	return "", false
+	return token.TextNone, false
 }
 
 func compareKey(s string, key []byte) int {

@@ -1,0 +1,62 @@
+# PHP source after "<?php ", then the value it returns as the test shows it, or unknown when it is not evaluated.
+`return 'a' . "b\n";` `"ab\n"`
+`return __DIR__ . '/x.php';` `path x.php`
+`return dirname(__DIR__) . '/vendor/autoload.php';` `path ../vendor/autoload.php`
+`return \dirname(__DIR__, 2);` `path ../..`
+`return dirname(__FILE__) . '/a.php';` `path a.php`
+`return dirname(__FILE__, 2);` `path ..`
+`return __DIR__ . DIRECTORY_SEPARATOR . 'a';` `path a`
+`return __DIR__ . '/lib' . '.php';` `path lib.php`
+`return __DIR__ . '/a/../b/./c.php';` `path b/c.php`
+`return __DIR__ . '/' . 'a.php';` `path a.php`
+`return dirname(__DIR__) . '/sub/' . 'a.php';` `path ../sub/a.php`
+`return dirname(__DIR__ . '/a/');` `path .`
+`return __DIR__ . 'a';` `parts dir ".", text "a"`
+`return dirname(__DIR__) . 'a';` `parts dir "..", text "a"`
+`return 'x' . __DIR__;` `parts text "x", dir "."`
+`return __FILE__ . '.bak';` `parts file "", text ".bak"`
+`return ABSPATH . WPINC . '/load.php';` `parts constant "ABSPATH", constant "WPINC", text "/load.php"`
+`return __DIR__ . '/' . ROOT . 1;` `parts dir "./", constant "ROOT", text "1"`
+`namespace N; return X . '/a';` `parts constant or global "N\\X", text "/a"`
+`namespace N; return \Y\X;` `parts constant "Y\\X"`
+`return dirname(ABSPATH);` unknown
+`return [ABSPATH => 1];` unknown
+`return dirname(__DIR__, 0);` unknown
+`return dirname(path: __DIR__);` unknown
+`return dirname('/a/b/');` `"/a"`
+`return dirname('a');` `"."`
+`return dirname('/');` `"/"`
+`return dirname('');` `""`
+`return dirname('/a/b/c', 2);` `"/a"`
+`namespace N; return \Foo\Bar::class;` `"Foo\\Bar"`
+`namespace N; use A\B; return B::class;` `"A\\B"`
+`namespace N; return Bar::class;` `"N\\Bar"`
+`return static::class;` unknown
+`namespace N\M; return __NAMESPACE__ . '\X';` `"N\\M\\X"`
+`namespace N { return __NAMESPACE__; }` `"N"`
+`return 0x1F;` `31`
+`return 1_000;` `1000`
+`return 017;` `15`
+`return 0x1F + 1;` unknown
+`return true;` `true`
+`return \FALSE;` `false`
+`return null;` `null`
+`return 'a' . 1 . true . false . null;` `"a11"`
+`return PHP_EOL;` `parts constant "PHP_EOL"`
+`return f();` unknown
+`return ['a' => 1, 'b', 5 => 'c', 'd', '7' => 'e', 'a' => 2, '07' => 'f', true => 'g', null => 'h'];` `["a" => 2, 0 => "b", 5 => "c", 6 => "d", 7 => "e", "07" => "f", 1 => "g", "" => "h"]`
+`return array(array());` `[0 => []]`
+`return [...$x];` unknown
+`return [&$x];` unknown
+`return [[] => 1];` unknown
+`$a = __DIR__; $b = dirname($a); return $b . '/x';` `path ../x`
+`$a = 'x'; echo 'hi'; return $a;` `"x"`
+`$a = 'x'; if (true) { $a = 'y'; } return $a;` unknown
+`$a = 'x'; require 'f.php'; return $a;` unknown
+`$a = 'x'; extract([]); return $a;` unknown
+`$a = 'x'; $$b = 1; return $a;` unknown
+`$a = 'x'; $a .= 'y'; return $a;` unknown
+`$a = f(); return $a;` unknown
+`return $undefined;` unknown
+`return;` unknown
+"$vendorDir = dirname(__DIR__);\n$baseDir = dirname($vendorDir);\nreturn array(\n    'A\\\\' => array($vendorDir . '/a/src'),\n    'B\\\\' => array($baseDir . '/app'),\n);" `["A\\" => [0 => path ../a/src], "B\\" => [0 => path ../../app]]`

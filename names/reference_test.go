@@ -36,12 +36,16 @@ const (
 	minComparedFile = 100
 	maxShownDiffs   = 5
 	lineSeparator   = "\n"
+	lineFormat      = "%d-%d %s"
+	errMismatch     = "%s on PHP %s:\n%s"
+	skipNoNikic     = "nikic/php-parser isn't installed in the corpus"
+	errMismatches   = "%d of %d files resolve names differently from nikic/php-parser on PHP %s"
 )
 
 func resolvedLines(src string, version token.Version) (string, bool) {
 	tree, err := parser.Parse(src, version)
 	if err != nil || len(tree.Errors) > 0 {
-		return "", false
+		return token.TextNone, false
 	}
 	defer tree.Close()
 	var lines []string
@@ -50,7 +54,7 @@ func resolvedLines(src string, version token.Version) (string, bool) {
 			continue
 		}
 		span := tree.Node(id).Span()
-		line := fmt.Sprintf("%d-%d %s", span.Start, span.End, r.Name)
+		line := fmt.Sprintf(lineFormat, span.Start, span.End, r.Name)
 		if r.Fallback {
 			line += fallbackMark
 		}
@@ -78,15 +82,15 @@ func TestResolvedNamesMatchPHPParser(t *testing.T) {
 			if got != want[path] {
 				mismatched++
 				if mismatched <= maxShownDiffs {
-					t.Errorf("%s on PHP %s:\n%s", path, version, phpref.LineDiff(src, got, want[path]))
+					t.Errorf(errMismatch, path, version, phpref.LineDiff(src, got, want[path]))
 				}
 			}
 		}
 		if compared < minComparedFile {
-			t.Skip("nikic/php-parser isn't installed in the corpus")
+			t.Skip(skipNoNikic)
 		}
 		if mismatched > 0 {
-			t.Errorf("%d of %d files resolve names differently from nikic/php-parser on PHP %s", mismatched, compared, version)
+			t.Errorf(errMismatches, mismatched, compared, version)
 		}
 	}
 }

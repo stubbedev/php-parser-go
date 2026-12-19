@@ -1,0 +1,5 @@
+# The text in the namespace source at whose offset to ask, then the namespace there.
+`<?php` ``
+`$x` `A\B`
+`$y` `C`
+`$z` ``

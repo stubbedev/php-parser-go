@@ -30,8 +30,8 @@ func dirname(v Value, levels int64) (Value, bool) {
 }
 
 func dirnameText(s string) string {
-	if s == "" {
-		return ""
+	if s == token.TextNone {
+		return token.TextNone
 	}
 	end := trimSeparators(s, len(s))
 	if end == 0 {
@@ -56,7 +56,7 @@ func trimSeparators(s string, end int) int {
 }
 
 func appendToPath(dir, suffix string) (Value, bool) {
-	if suffix == "" {
+	if suffix == token.TextNone {
 		return pathValue(dir), true
 	}
 	if !strings.HasPrefix(suffix, separator) && !takesName(dir) {

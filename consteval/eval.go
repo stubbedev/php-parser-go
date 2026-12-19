@@ -10,19 +10,14 @@ import (
 )
 
 const (
-	trueText           = "1"
-	decimal            = 10
-	anyBase            = 0
-	constantTrue       = "true"
-	constantFalse      = "false"
-	constantNull       = "null"
-	directorySeparator = "DIRECTORY_SEPARATOR"
-	classKeyword       = "class"
-	minDirnameLevels   = 1
+	trueText         = "1"
+	decimal          = 10
+	anyBase          = 0
+	minDirnameLevels = 1
 )
 
 var functions = map[string]func([]Value) (Value, bool){
-	"dirname": func(args []Value) (Value, bool) {
+	token.TextDirname: func(args []Value) (Value, bool) {
 		switch len(args) {
 		case 1:
 			return dirname(args[0], minDirnameLevels)
@@ -37,7 +32,7 @@ var functions = map[string]func([]Value) (Value, bool){
 	},
 }
 
-var scopeWriters = map[string]bool{"extract": true, "parse_str": true}
+var scopeWriters = map[string]bool{token.TextExtract: true, token.TextParseStr: true}
 
 type Evaluator struct {
 	src   string
@@ -80,15 +75,15 @@ func (e *Evaluator) Exec(s ast.Stmt) {
 func (e *Evaluator) assignment(s ast.Stmt) (string, ast.Expr, bool) {
 	stmt, ok := ast.As[ast.ExprStmt](s)
 	if !ok {
-		return "", ast.Expr{}, false
+		return token.TextNone, ast.Expr{}, false
 	}
 	assign, ok := ast.As[ast.Assign](stmt.Expr())
 	if !ok || assign.Op() != token.Equals || assign.ByRef() {
-		return "", ast.Expr{}, false
+		return token.TextNone, ast.Expr{}, false
 	}
 	v, ok := ast.As[ast.Variable](assign.Target())
 	if !ok {
-		return "", ast.Expr{}, false
+		return token.TextNone, ast.Expr{}, false
 	}
 	return e.variableName(v), assign.Value(), true
 }
@@ -148,7 +143,7 @@ func (e *Evaluator) literal(lit ast.Literal) (Value, bool) {
 		s, ok := ast.StringValue(lit.Expr(), e.src)
 		return stringValue(s), ok
 	case token.IntegerLiteral:
-		digits := strings.ReplaceAll(lit.Span().Text(e.src), string(rune(token.CharUnderscore)), "")
+		digits := strings.ReplaceAll(lit.Span().Text(e.src), string(rune(token.CharUnderscore)), token.TextNone)
 		n, err := strconv.ParseInt(digits, anyBase, 64)
 		return intValue(n), err == nil
 	}
@@ -177,13 +172,13 @@ func (e *Evaluator) globalName(n ast.Name) string {
 func (e *Evaluator) constant(fetch ast.ConstFetch) (Value, bool) {
 	name := e.globalName(fetch.Name())
 	switch {
-	case strings.EqualFold(name, constantTrue):
+	case strings.EqualFold(name, token.TextTrue):
 		return boolValue(true), true
-	case strings.EqualFold(name, constantFalse):
+	case strings.EqualFold(name, token.TextFalse):
 		return boolValue(false), true
-	case strings.EqualFold(name, constantNull):
+	case strings.EqualFold(name, token.TextNull):
 		return Value{}, true
-	case name == directorySeparator:
+	case name == token.TextDirectorySeparator:
 		return stringValue(separator), true
 	}
 	ref := Part{PartConstant, name}
@@ -198,7 +193,7 @@ func (e *Evaluator) constant(fetch ast.ConstFetch) (Value, bool) {
 
 func (e *Evaluator) className(fetch ast.ClassConstFetch) (Value, bool) {
 	id, ok := ast.As[ast.IdentifierExpr](fetch.Name())
-	if !ok || !strings.EqualFold(id.Span().Text(e.src), classKeyword) {
+	if !ok || !strings.EqualFold(id.Span().Text(e.src), token.TextClass) {
 		return Value{}, false
 	}
 	class, ok := ast.As[ast.ConstFetch](fetch.Class())

@@ -1,0 +1,11 @@
+# A class name, the text in the class source at whose offset it is written, then the class it resolves to.
+`C` `/** after` `B\C`
+`c` `/** after` `B\C`
+`C` `/** first` `A\C`
+`F` `/** after` `D\E`
+`F\G` `/** after` `D\E\G`
+`\X` `/** after` `X`
+`namespace\Y` `/** after` `A\Y`
+`Z` `/** after` `A\Z`
+`C` `/** braced` `H\C`
+`C` `<?php` `C`

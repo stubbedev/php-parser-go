@@ -1,0 +1,4 @@
+# A key looked up in the array returned by the lookup source, then the value it holds, or unknown when it has none.
+`a` `"x"`
+`3` `"y"`
+`b` unknown
