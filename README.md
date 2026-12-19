@@ -34,6 +34,7 @@ go get github.com/stubbedev/php-parser-go
 | `laravel` | `laravel.Discover` reads the facade aliases a Laravel app registers when it boots |
 | `types` | PHP types as PHPStan and Psalm write them, in flat arenas: conversion from doc types, unions, subtyping, template binding |
 | `codex` | `codex.Scan` reads a file's classes, functions and constants with their types; `codex.Codebase` follows inheritance, templates and members across a project |
+| `analyzer` | `analyzer.New(codebase).File` checks function bodies for type errors as PHPStan and Psalm do |
 | `hostfs` | Reads absolute host paths, Windows drives and shares included, through an `fs.FS`, and compares them as the host does |
 
 Positions are byte offsets into the source (`ast.Span{Start, End}`), so
@@ -289,6 +290,41 @@ for path, src := range sources {
 if users, ok := cb.Class(`App\Users`); ok {
 	all, _ := users.Method("all")
 	fmt.Println(all.Type(types.NewArena()))
+}
+```
+
+## Analyzer
+
+`analyzer.New(codebase)` checks function, method and closure bodies
+against the codex, as PHPStan and Psalm do at their default levels.
+`File(tree, src, names, scan)` walks a file whose scan the codebase
+holds and returns its issues, each with a code, a span and a message;
+the codes follow mago's names (`undefined-variable`,
+`non-existent-method`, `invalid-argument`, `possibly-null-method-call`,
+...). An `Analyzer` keeps its working memory between files and serves
+one goroutine; make one per goroutine over the same codebase.
+
+Variables carry types through each body: branches and loops merge them,
+and `instanceof`, comparisons with `null` and literals, `isset`,
+truthiness, `match (true)` and the `@assert` tags of the called
+function or method narrow them, for variables and `$var->property`
+alike. By-reference arguments define their variables. Calls bind class
+templates from the receiver's type arguments, infer method and function
+templates from the arguments and resolve conditional return types.
+
+It reports undefined and possibly undefined variables; classes,
+functions, methods, properties and constants that do not exist; too few
+or too many arguments; arguments and return values of the wrong type,
+or of a type that might be wrong; method calls and property reads on
+`null`, possibly `null`, or a scalar; and the codex's doc types that do
+not convert. As at PHPStan's default levels, `mixed` and plain `array`
+are accepted where a more precise type is expected, and `int` where
+`float` is.
+
+```go
+a := analyzer.New(cb)
+for _, issue := range a.File(tree, src, resolved, scan) {
+	fmt.Println(issue.Span, issue.Code, issue.Message)
 }
 ```
 
