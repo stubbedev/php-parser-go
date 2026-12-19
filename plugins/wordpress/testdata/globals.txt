@@ -1,0 +1,7 @@
+$wpdb => wpdb true
+$wp_query => WP_Query true
+$post => WP_Post true
+$wp_rewrite => WP_Rewrite true
+$pagenow => string true
+$wp_filter => array<WP_Hook> true
+$not_a_wordpress_global =>  false

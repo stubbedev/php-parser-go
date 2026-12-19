@@ -1,0 +1,45 @@
+<?php
+
+
+namespace {
+    /**
+ * @param int    $post
+ * @param string $output
+ * @return WP_Post|array|null
+ * @phpstan-param 'OBJECT'|'ARRAY_A' $output
+ * @phpstan-return (
+     *     $output is 'ARRAY_A' ? array<string, mixed>|null : WP_Post|null
+     * )
+ */
+    function get_post($post = \null, $output = \OBJECT)
+    {
+    }
+    
+    function plain()
+    {
+    }
+    /**
+ * @param mixed $thing
+ * @param $broken
+ * @phpstan-assert-if-true WP_Error $thing
+ */
+    function is_wp_error($thing, $broken = null)
+    {
+    }
+    class wpdb
+    {
+        /**
+ * @param string $query
+ * @phpstan-return ($query is non-falsy-string ? list<stdClass> : null)
+ */
+        public function get_results($query = \null)
+        {
+        }
+        /**
+ * @return string
+ */
+        public function prepare()
+        {
+        }
+    }
+}

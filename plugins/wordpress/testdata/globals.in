@@ -1,0 +1,7 @@
+wpdb
+wp_query
+post
+wp_rewrite
+pagenow
+wp_filter
+not_a_wordpress_global

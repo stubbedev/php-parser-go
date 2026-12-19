@@ -1,0 +1,9 @@
+parameters:
+    dynamicConstantNames:
+        # Debug constants
+        - WP_DEBUG
+        - ABSPATH
+
+        - WP_CONTENT_DIR
+    earlyTerminatingFunctionCalls:
+        - wp_send_json

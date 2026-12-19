@@ -1,0 +1,12 @@
+wp-content/plugins/demo/demo.php:8 $post = get_post($id) => WP_Post|null
+wp-content/plugins/demo/demo.php:9 $row = get_post($id, ARRAY_A) => non-empty-array<string, mixed>|null
+wp-content/plugins/demo/demo.php:10 $now = current_time('timestamp') => int
+wp-content/plugins/demo/demo.php:11 $mysql = current_time('mysql') => string
+wp-content/plugins/demo/demo.php:12 $objects = $db->get_results('SELECT 1') => list<stdClass>|null
+wp-content/plugins/demo/demo.php:13 $arrays = $db->get_results('SELECT 1', ARRAY_A) => list<array>
+wp-content/plugins/demo/demo.php:14 $title = apply_filters('the_title', null, $id) => string
+wp-content/plugins/demo/demo.php:15 $count = apply_filters('demo_count', 3) => int
+wp-content/plugins/demo/demo.php:20 $result = wp_insert_post(['post_title' => 'x'], true) => int<1, max>|WP_Error
+wp-content/plugins/demo/demo.php:22 $message = $result->get_error_message() => string
+wp-content/plugins/demo/demo.php:25 $id = $result => int<1, max>
+wp-content/plugins/demo/demo.php:34 $title = $post->post_title => string

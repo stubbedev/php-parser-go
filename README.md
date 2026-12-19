@@ -44,6 +44,7 @@ go get github.com/stubbedev/php-parser-go
 | `plugins/cakephp` | CakePHP's tables, associations, behaviors, entities and components, as cakephp-phpstan does |
 | `plugins/codeigniter` | CodeIgniter 4's models, services, config and entities, as phpstan-codeigniter does |
 | `plugins/yii` | Yii 2 and Yii 3 components, containers, ActiveRecord queries, relations and behaviors, as phpstan-yii2 does |
+| `plugins/wordpress` | WordPress stubs, argument-dependent returns, filters and narrowing, as phpstan-wordpress does |
 | `hostfs` | Reads absolute host paths, Windows drives and shares included, through an `fs.FS`, and compares them as the host does |
 
 Positions are byte offsets into the source (`ast.Span{Start, End}`), so
@@ -573,6 +574,24 @@ the class or id asked for, `find()`, relations, `one()` and `all()` with
 the model bound, relation getters and other getters read as properties,
 and attached behaviors' members. Attribute types come from `@property`
 tags only.
+
+`plugins/wordpress` adapts the analyzer to WordPress plugins and themes,
+as szepeviktor/phpstan-wordpress does for PHPStan.
+`wordpress.Discover(fsys, sources)` reads the project once: whether it
+contains WordPress core, WooCommerce or WP-CLI, and the doc comment above
+each `apply_filters()` call, whose first `@param` is the type the hook
+returns. `Site.Stubs(wordpress.Core)` gives the declarations the project
+lacks, from php-stubs/wordpress-stubs and phpstan-wordpress's
+constants, to index under `wordpress.Scheme` paths, with
+`wordpress.WooCommerce` and `wordpress.WPCLI` for those stubs; a project
+that contains core gets none, and `Site.Excludes()` lists the core files
+WordPress never loads with the rest. `wordpress.Extensions(codebase,
+site)` types `get_post()`, `get_posts()`, `current_time()`,
+`wpdb::get_results()` and others by their arguments, narrows after
+`is_wp_error()`, ends the flow at `wp_die()`, types documented filters,
+and `shortcode_atts`, `wp_slash`, `trailingslashit`, `wp_parse_url` and
+`esc_sql` by their arguments. `go generate ./plugins/wordpress` fetches
+the pinned, checksummed stub releases again.
 
 ## Doc comments
 
