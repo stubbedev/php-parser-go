@@ -2,17 +2,11 @@ package codex_test
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/stubbedev/php-parser-go/codex"
-	"github.com/stubbedev/php-parser-go/names"
-	"github.com/stubbedev/php-parser-go/parser"
-	"github.com/stubbedev/php-parser-go/project"
-	"github.com/stubbedev/php-parser-go/symbols"
-	"github.com/stubbedev/php-parser-go/token"
+	"github.com/stubbedev/php-parser-go/internal/codextest"
 	"github.com/stubbedev/php-parser-go/types"
 )
 
@@ -27,31 +21,10 @@ const (
 
 func codebase(tb testing.TB, dir string) (*codex.Codebase, []string) {
 	tb.Helper()
-	sources, err := filepath.Glob(filepath.Join(dir, sourceGlob))
-	if err != nil || len(sources) == 0 {
-		tb.Fatalf(errGlob, dir)
-	}
-	index := project.New(nil, token.Latest)
-	cb := codex.New(index, token.Latest)
+	cb, files := codextest.Load(tb, dir)
 	var classes []string
-	for _, path := range sources {
-		src, err := os.ReadFile(path)
-		if err != nil {
-			tb.Fatal(err)
-		}
-		abs, err := filepath.Abs(path)
-		if err != nil {
-			tb.Fatal(err)
-		}
-		tree, err := parser.Parse(string(src), token.Latest)
-		if err != nil {
-			tb.Fatal(err)
-		}
-		resolved := names.Resolve(tree, string(src))
-		index.Set(abs, symbols.Build(tree, string(src), resolved))
-		file := codex.Scan(tree, string(src), resolved)
-		cb.Set(abs, file)
-		for c := range file.Classes() {
+	for _, f := range files {
+		for c := range f.Scan.Classes() {
 			classes = append(classes, c.Name())
 		}
 	}
