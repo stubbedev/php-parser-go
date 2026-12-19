@@ -92,19 +92,9 @@ func (r *docReader) read(t phpdoc.Type) (Type, error) {
 		}
 		return a.Union(inner, a.Null()), nil
 	case phpdoc.KindUnion:
-		defer a.drop(len(a.parts))
-		parts, err := r.all(t)
-		if err != nil {
-			return Type{}, err
-		}
-		return a.Union(parts...), nil
+		return r.joined(t, a.Union)
 	case phpdoc.KindIntersection:
-		defer a.drop(len(a.parts))
-		parts, err := r.all(t)
-		if err != nil {
-			return Type{}, err
-		}
-		return a.Intersection(parts...), nil
+		return r.joined(t, a.Intersection)
 	case phpdoc.KindArray:
 		inner, err := r.read(t.Inner())
 		if err != nil {
@@ -179,6 +169,15 @@ func (r *docReader) keyword(t phpdoc.Type) (Type, error) {
 		return Type{}, fmt.Errorf(errUnknownKeyword, t.Text())
 	}
 	return out, nil
+}
+
+func (r *docReader) joined(t phpdoc.Type, join func(...Type) Type) (Type, error) {
+	defer r.a.drop(len(r.a.parts))
+	parts, err := r.all(t)
+	if err != nil {
+		return Type{}, err
+	}
+	return join(parts...), nil
 }
 
 func (r *docReader) name(t phpdoc.Type) (Type, error) {

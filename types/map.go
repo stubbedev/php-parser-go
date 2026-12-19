@@ -13,7 +13,6 @@ func (a *Arena) Map(t Type, replace Mapping) Type {
 	}
 	if t.IsUnion() {
 		mark := len(a.parts)
-		defer a.drop(mark)
 		changed := t.a != a
 		for at := range t.Len() {
 			atom := t.At(at)
@@ -21,10 +20,12 @@ func (a *Arena) Map(t Type, replace Mapping) Type {
 			changed = changed || sub.a != atom.a || sub.id != atom.id
 			a.parts = append(a.parts, sub)
 		}
-		if !changed {
-			return t
+		out := t
+		if changed {
+			out = a.Union(a.parts[mark:]...)
 		}
-		return a.Union(a.parts[mark:]...)
+		a.drop(mark)
+		return out
 	}
 	src := *t.n()
 	n := src
@@ -55,17 +56,18 @@ func (a *Arena) Map(t Type, replace Mapping) Type {
 		changed = changed || sub.a != child.a || sub.id != child.id
 		a.parts = append(a.parts, sub)
 	}
-	defer a.drop(mark)
-	if !changed {
-		return t
+	out := t
+	if changed {
+		if f.has(textAB) {
+			n.a, n.b = a.intern(t.text())
+		}
+		if f.has(textCD) {
+			n.c, n.d = a.intern(t.second())
+		}
+		out = a.withList(n, a.parts[mark:])
 	}
-	if f.has(textAB) {
-		n.a, n.b = a.intern(t.text())
-	}
-	if f.has(textCD) {
-		n.c, n.d = a.intern(t.second())
-	}
-	return a.withList(n, a.parts[mark:])
+	a.drop(mark)
+	return out
 }
 
 func (a *Arena) drop(mark int) { a.parts = a.parts[:mark] }

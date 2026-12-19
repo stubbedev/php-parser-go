@@ -21,6 +21,7 @@ const (
 	floatFormat   = 'f'
 	shortestFloat = -1
 	float64Bits   = 64
+	keywordBuffer = 64
 )
 
 var (
@@ -213,7 +214,11 @@ func (t Type) appendNamed(b []byte) []byte {
 	case This:
 		b = append(append(b, wordThis...), token.CharLeftParen)
 	}
-	b = append(b, t.Class()...)
+	if class := t.Class(); keywordName(class) {
+		b = append(append(b, token.CharBackslash), class...)
+	} else {
+		b = append(b, class...)
+	}
 	if t.Len() > 0 {
 		b = append(t.appendElems(append(b, token.CharLessThan)), token.CharGreaterThan)
 	}
@@ -221,6 +226,15 @@ func (t Type) appendNamed(b []byte) []byte {
 		b = append(b, token.CharRightParen)
 	}
 	return b
+}
+
+func keywordName(class string) bool {
+	if len(class) > keywordBuffer {
+		return false
+	}
+	var buf [keywordBuffer]byte
+	_, ok := keywordTypes[string(token.AppendLowerASCII(buf[:0], class))]
+	return ok
 }
 
 func (t Type) appendElems(b []byte) []byte {

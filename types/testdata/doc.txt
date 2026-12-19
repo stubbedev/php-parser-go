@@ -21,6 +21,7 @@ array<string> array<string>
 "non-empty-array<int, Foo>" "non-empty-array<int, Foo>"
 list<int> list<int>
 Foo[] array<Foo>
+\string[] "array<\\string>"
 "array{a: int, 'b c'?: string, 0: bool}" "array{a: int, 'b c'?: string, 0: bool}"
 "array{int, string}" "array{0: int, 1: string}"
 "list{int, string}" "list{0: int, 1: string}"
@@ -81,6 +82,7 @@ list<int>|list<string> list<int|string>
 "array{a: int}|array{a: string, b: bool}" "array{a: int|string, b?: bool}"
 "array{}|array{a: int}" "array{a?: int}"
 array{}|list<int> list<int>
+"array{a: int, b: int, c: int, d: int, e: int, f: int, g: int, h: int, 9: int, a: bool}|array{9: string, j: int, k: int, l: int, m: int, n: int, o: int, p: int, a: string, j: float}" "array{a: int|string, b?: int, c?: int, d?: int, e?: int, f?: int, g?: int, h?: int, 9: int|string, j?: int, k?: int, l?: int, m?: int, n?: int, o?: int, p?: int}"
 Foo<int>|Foo<string> Foo<int|string>
 object|Foo object
 Foo|Foo Foo

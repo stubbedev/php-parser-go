@@ -349,7 +349,7 @@ func (c *Checker) inNamed(y, x Type) bool {
 	}
 	for i := range min(y.Len(), lifted.Len()) {
 		want, got := y.At(i), lifted.At(i)
-		if isMixed(got) {
+		if isMixed(want) || isMixed(got) {
 			continue
 		}
 		var fits bool

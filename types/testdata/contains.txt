@@ -28,6 +28,8 @@ static App\Model no
 App\Model static yes
 Box<Base> Box<Base> yes
 Box<Base> Box<Child> no
+Box<mixed> Box<Child> yes
+Box<Child> Box<mixed> yes
 array<int> list<int> yes
 list<int> array<int> no
 "array<string, int>" "array{a: int, b: int}" yes

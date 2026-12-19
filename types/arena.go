@@ -59,31 +59,30 @@ var layouts = [numKinds]fields{
 func (f fields) has(x fields) bool { return f&x != 0 }
 
 type Arena struct {
-	nodes   []node
-	lists   []ID
-	text    []byte
-	texts   intern.Set
-	seen    map[uint64]ID
-	chain   []ID
-	scratch []ID
-	norm    *Checker
-	parts   []Type
+	nodes    []node
+	lists    []ID
+	text     []byte
+	texts    intern.Set
+	seen     []slot
+	scratch  []ID
+	norm     *Checker
+	parts    []Type
+	keyIndex map[ID]keySlots
 }
 
 func NewArena() *Arena {
-	return &Arena{nodes: []node{{}}, texts: intern.New(), seen: map[uint64]ID{}, chain: []ID{0}}
+	return &Arena{nodes: []node{{}}, texts: intern.New()}
 }
 
 func (a *Arena) Reset() {
 	a.nodes, a.lists, a.text = a.nodes[:1], a.lists[:0], a.text[:0]
 	a.texts.Reset()
 	clear(a.seen)
-	a.chain = a.chain[:1]
 }
 
 func (a *Arena) Freeze() {
 	a.nodes, a.lists, a.text = slices.Clip(a.nodes), slices.Clip(a.lists), slices.Clip(a.text)
-	a.texts, a.seen, a.chain, a.scratch, a.norm, a.parts = intern.Set{}, nil, nil, nil, nil, nil
+	a.texts, a.seen, a.scratch, a.norm, a.parts, a.keyIndex = intern.Set{}, nil, nil, nil, nil, nil
 }
 
 func (a *Arena) Len() int { return len(a.nodes) - 1 }
@@ -159,27 +158,61 @@ func (a *Arena) templated(n node) bool {
 	return false
 }
 
+type slot struct {
+	hash uint32
+	id   ID
+}
+
+const (
+	minSlots     = 16
+	loadNumer    = 3
+	loadDenom    = 4
+	growthFactor = 2
+)
+
 func (a *Arena) add(n node) Type {
 	n.flags &^= flagTemplate
 	if a.templated(n) {
 		n.flags |= flagTemplate
 	}
-	h := a.hash(n)
-	head := a.seen[h]
-	for id := head; id != 0; id = a.chain[id] {
-		if !a.same(a.nodes[id], n) {
+	if loadDenom*len(a.nodes) >= loadNumer*len(a.seen) {
+		a.rehash()
+	}
+	h := uint32(a.hash(n))
+	mask := uint32(len(a.seen) - 1)
+	for i := h & mask; ; i = (i + 1) & mask {
+		s := a.seen[i]
+		if s.id == 0 {
+			id := ID(len(a.nodes))
+			a.nodes = append(a.nodes, n)
+			a.seen[i] = slot{h, id}
+			return a.Type(id)
+		}
+		if s.hash != h || !a.same(a.nodes[s.id], n) {
 			continue
 		}
 		if layouts[n.kind].has(listCD) && n.c+n.d == uint32(len(a.lists)) {
 			a.lists = a.lists[:n.c]
 		}
-		return a.Type(id)
+		return a.Type(s.id)
 	}
-	id := ID(len(a.nodes))
-	a.nodes = append(a.nodes, n)
-	a.chain = append(a.chain, head)
-	a.seen[h] = id
-	return a.Type(id)
+}
+
+func (a *Arena) rehash() {
+	size := max(minSlots, growthFactor*len(a.seen))
+	for loadDenom*len(a.nodes) >= loadNumer*size {
+		size *= growthFactor
+	}
+	a.seen = make([]slot, size)
+	mask := uint32(len(a.seen) - 1)
+	for id := 1; id < len(a.nodes); id++ {
+		h := uint32(a.hash(a.nodes[id]))
+		i := h & mask
+		for a.seen[i].id != 0 {
+			i = (i + 1) & mask
+		}
+		a.seen[i] = slot{h, ID(id)}
+	}
 }
 
 func (a *Arena) own(t Type) ID {

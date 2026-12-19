@@ -7,9 +7,16 @@ import (
 	"github.com/stubbedev/php-parser-go/token"
 )
 
+var interned = kinds(KindIntLit, KindStringLit, KindClassStringLit)
+
 func Equal(x, y Type) bool {
-	if x.a == y.a && x.id == y.id {
-		return true
+	if x.a == y.a {
+		if x.id == y.id {
+			return true
+		}
+		if k := x.Kind(); k == y.Kind() && interned.has(k) {
+			return false
+		}
 	}
 	return Compare(x, y) == 0
 }
