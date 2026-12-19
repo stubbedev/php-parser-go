@@ -1,0 +1,2 @@
+# File, then the classes ClassesAt finds for it from the generated maps.
+app/Kernel.php App\Kernel

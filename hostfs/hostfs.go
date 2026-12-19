@@ -5,6 +5,15 @@ import (
 	"os"
 	"path/filepath"
 	"unsafe"
+
+	"github.com/stubbedev/php-parser-go/token"
+)
+
+const (
+	opOpen          = "open"
+	opRead          = "read"
+	opReadDirectory = "readdir"
+	opStat          = "stat"
 )
 
 type host struct{}
@@ -12,7 +21,7 @@ type host struct{}
 func OS() fs.FS { return host{} }
 
 func (host) Open(name string) (fs.File, error) {
-	abs, err := absOf("open", name)
+	abs, err := absOf(opOpen, name)
 	if err != nil {
 		return nil, err
 	}
@@ -20,7 +29,7 @@ func (host) Open(name string) (fs.File, error) {
 }
 
 func (host) ReadFile(name string) ([]byte, error) {
-	abs, err := absOf("read", name)
+	abs, err := absOf(opRead, name)
 	if err != nil {
 		return nil, err
 	}
@@ -28,7 +37,7 @@ func (host) ReadFile(name string) ([]byte, error) {
 }
 
 func (host) ReadDir(name string) ([]fs.DirEntry, error) {
-	abs, err := absOf("readdir", name)
+	abs, err := absOf(opReadDirectory, name)
 	if err != nil {
 		return nil, err
 	}
@@ -36,7 +45,7 @@ func (host) ReadDir(name string) ([]fs.DirEntry, error) {
 }
 
 func (host) Stat(name string) (fs.FileInfo, error) {
-	abs, err := absOf("stat", name)
+	abs, err := absOf(opStat, name)
 	if err != nil {
 		return nil, err
 	}
@@ -45,7 +54,7 @@ func (host) Stat(name string) (fs.FileInfo, error) {
 
 func absOf(op, name string) (string, error) {
 	if !fs.ValidPath(name) {
-		return "", &fs.PathError{Op: op, Path: name, Err: fs.ErrInvalid}
+		return token.TextNone, &fs.PathError{Op: op, Path: name, Err: fs.ErrInvalid}
 	}
 	return Abs(name), nil
 }
@@ -63,7 +72,7 @@ func IsDir(fsys fs.FS, abs string) bool {
 }
 
 func OnVolumeOf(p, ref string) string {
-	if filepath.VolumeName(p) == "" {
+	if filepath.VolumeName(p) == token.TextNone {
 		p = filepath.VolumeName(ref) + p
 	}
 	return filepath.Clean(p)

@@ -1,0 +1,6 @@
+# Name, global config path, global config, composer.json, vendor dir, source, first candidate of App\A, then environment variables and values.
+appdata /Users/u/AppData/Roaming/Composer/config.json `{"config": {"vendor-dir": "roaming"}}` {} roaming manifest "" APPDATA /Users/u/AppData/Roaming
+"user profile" /unused/config.json {} `{"config": {"vendor-dir": "~/deps"}}` /Users/u/deps manifest "" USERPROFILE /Users/u
+"home alias" /unused/config.json {} `{"config": {"vendor-dir": "$HOME/deps"}}` /Users/u/deps manifest "" USERPROFILE /Users/u
+percent /unused/config.json {} `{"config": {"vendor-dir": "%SHARED%\\deps"}}` /srv/deps manifest "" SHARED /srv
+backslashes /unused/config.json {} `{"config": {"vendor-dir": "lib\\deps"}}` lib/deps manifest ""

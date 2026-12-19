@@ -3,8 +3,13 @@ package composer
 import "errors"
 
 var (
-	ErrFormat       = errors.New("not in the form Composer writes")
-	errNotGenerated = errors.New("no generated autoload maps")
+	ErrFormat       = errors.New(msgFormat)
+	errNotGenerated = errors.New(msgNotGenerated)
+)
+
+const (
+	msgFormat       = "not in the form Composer writes"
+	msgNotGenerated = "no generated autoload maps"
 )
 
 const (

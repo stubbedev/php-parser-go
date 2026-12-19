@@ -10,6 +10,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/stubbedev/php-parser-go/token"
 )
 
 const (
@@ -25,8 +27,8 @@ const (
 )
 
 var (
-	currentDir = []byte(".")
-	parentDir  = []byte("..")
+	currentDir = []byte(token.TextCurrentDir)
+	parentDir  = []byte(token.TextParentDir)
 )
 
 type dirEntry struct {

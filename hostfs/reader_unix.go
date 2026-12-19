@@ -9,8 +9,6 @@ import (
 	"syscall"
 )
 
-const opOpen = "open"
-
 func (r *Reader) readHost(abs string) ([]byte, error) {
 	fd, err := openPath(abs, syscall.O_RDONLY|syscall.O_CLOEXEC)
 	if err != nil {

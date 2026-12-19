@@ -1,0 +1,5 @@
+# Pairs of names that fold to the same key exactly when strings.EqualFold says they match.
+ABC abc
+Straße STRASSE
+K "\u212a"
+Ǆ ǆ

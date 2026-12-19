@@ -1,0 +1,5 @@
+# Name, global config path, global config, composer.json, vendor dir, source, first candidate of App\A, then environment variables and values.
+"global xdg" /home/u/.config/composer/config.json `{"config": {"vendor-dir": "xdg"}}` {} xdg manifest "" HOME /home/u
+"global xdg env" /cfg/composer/config.json `{"config": {"vendor-dir": "xdg-env"}}` {} xdg-env manifest "" HOME /home/u XDG_CONFIG_HOME /cfg
+"global legacy" /home/u/.composer/config.json `{"config": {"vendor-dir": "legacy"}}` {} legacy manifest "" HOME /home/u
+"no home" /home/u/.composer/config.json `{"config": {"vendor-dir": "legacy"}}` {} vendor manifest ""

@@ -1,0 +1,2 @@
+# File, then the classes ClassesAt finds for it from manifest.json however the case of its path is written.
+src/Http/Kernel.php App\Http\Kernel

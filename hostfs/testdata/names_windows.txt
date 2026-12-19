@@ -1,0 +1,6 @@
+# Absolute host path and its fs.FS name.
+`C:\` C:
+`C:\a` C:/a
+`D:\a\b.php` D:/a/b.php
+`\\server\share` UNC/server/share
+`\\server\share\a.php` UNC/server/share/a.php

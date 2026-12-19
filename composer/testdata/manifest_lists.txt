@@ -1,0 +1,3 @@
+# List, then the paths manifest.json gives it.
+files helpers.php tests/helpers.php
+roots Kernel.php database fallback helpers.php http lib old src tests

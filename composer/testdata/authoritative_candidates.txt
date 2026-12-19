@@ -1,0 +1,3 @@
+# Check, class, then the files Candidates yields for it from authoritative generated maps.
+"authoritative kernel" App\Kernel app/Kernel.php
+"authoritative user" App\User

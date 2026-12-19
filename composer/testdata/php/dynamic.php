@@ -1,0 +1,1 @@
+<?php return array('A\\' => array(getenv('X')));

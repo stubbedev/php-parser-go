@@ -1,0 +1,4 @@
+# Absolute host path and its fs.FS name.
+/ .
+/a a
+/a/b.php a/b.php

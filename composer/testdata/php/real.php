@@ -1,0 +1,1 @@
+<?php class Init { static function getLoader() {} }

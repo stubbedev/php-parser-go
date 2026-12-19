@@ -1,0 +1,4 @@
+# Classes no package of the corpus declares.
+Nope\Missing
+Missing_Pear_Class
+Illuminate\Support\Missing

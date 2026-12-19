@@ -1,0 +1,5 @@
+# Name, dir of the generated maps, composer.json ("" for {}), vendor dir, source, first candidate of App\A, then environment variables and values.
+generated vendor "" vendor generated src/A.php
+"generated elsewhere" lib/deps `{"config": {"vendor-dir": "lib/deps"}}` lib/deps generated lib/src/A.php
+"outside the project" /shared/vendor `{"config": {"vendor-dir": "../shared/vendor"}}` /shared/vendor generated /shared/src/A.php
+absolute /opt/vendor "" /opt/vendor generated /opt/src/A.php COMPOSER_VENDOR_DIR /opt/vendor

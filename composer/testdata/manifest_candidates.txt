@@ -1,0 +1,9 @@
+# Class, then the files Candidates yields for it from manifest.json, in order.
+App\Http\Kernel http/Kernel.php src/Http/Kernel.php src/Http/Kernel.php fallback/App/Http/Kernel.php
+App\Tests\UserTest tests/UserTest.php src/Tests/UserTest.php fallback/App/Tests/UserTest.php
+Legacy_Foo_Bar fallback/Legacy_Foo_Bar.php lib/Legacy/Foo/Bar.php
+Old\Name_Space\A_B fallback/Old/Name_Space/A_B.php old/Old/Name_Space/A/B.php
+Other\Thing fallback/Other/Thing.php
+NoNamespace fallback/NoNamespace.php
+App\Models\User src/Models/User.php fallback/App/Models/User.php
+App\Http\Sub\Action http/Sub/Action.php src/Http/Sub/Action.php src/Http/Sub/Action.php fallback/App/Http/Sub/Action.php

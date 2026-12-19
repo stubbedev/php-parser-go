@@ -1,0 +1,1 @@
+{"packages": [{"name": "acme/a", "install-path": "../acme/a", "extra": {"x": 1}}, {"name": "acme/b", "install-path": "/opt/b"}], "dev": true}

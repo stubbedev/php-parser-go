@@ -1,0 +1,1 @@
+{"autoload": {"psr-4": {"Illuminate\\": "vendor/laravel/framework/src/Illuminate/"}}, "extra": {"laravel": {"dont-discover": ["*"]}}}

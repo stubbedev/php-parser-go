@@ -96,7 +96,7 @@ func (g generated) path(v consteval.Value) (string, bool) {
 	if s, ok := v.Text(); ok && isAbsolute(s) {
 		return resolve(g.dir, s), true
 	}
-	return "", false
+	return token.TextNone, false
 }
 
 func (g generated) badEntry(file string, key consteval.Value) error {

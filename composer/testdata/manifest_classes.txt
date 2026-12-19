@@ -1,0 +1,9 @@
+# File, then the classes ClassesAt finds for it from manifest.json.
+src/Http/Kernel.php App\Http\Kernel
+http/Kernel.php App\Http\Kernel
+src/my-file.php
+src/Models/User.txt
+tests/UserTest.php App\Tests\UserTest
+lib/Legacy/Foo/Bar.php Legacy_Foo_Bar
+old/Old/A/B.php Old\A\B Old\A_B
+fallback/X/Y.php X\Y

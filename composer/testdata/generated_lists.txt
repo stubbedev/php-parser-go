@@ -1,0 +1,3 @@
+# List, then the paths the generated maps give it.
+files vendor/symfony/polyfill-mbstring/bootstrap.php app/helpers.php
+roots app fallback vendor/acme/app/src vendor/acme/lib/src vendor/composer/InstalledVersions.php vendor/symfony/polyfill-mbstring/bootstrap.php vendor/symfony/polyfill-php80/Resources/stubs/Attribute.php vendor/twig/twig/lib

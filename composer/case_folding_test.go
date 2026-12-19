@@ -7,16 +7,27 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/stubbedev/php-parser-go/composer"
+	"github.com/stubbedev/php-parser-go/internal/casefile"
+	"github.com/stubbedev/php-parser-go/token"
+)
+
+const (
+	ignoringCaseCases = "classes_ignoring_case.txt"
+	errClassesAt      = "classes at %q: %q"
 )
 
 func TestClassesAtIgnoresCase(t *testing.T) {
-	a := load(t, fstest.MapFS{"composer.json": file(manifest)}, nil)
-	for _, path := range []string{
-		strings.ToUpper(projectDir) + strings.TrimPrefix(abs("src/Http/Kernel.php"), projectDir),
-		strings.TrimSuffix(abs("src/Http/Kernel.php"), ".php") + ".PHP",
-	} {
-		if got := a.ClassesAt(path); !slices.Equal(got, []string{`App\Http\Kernel`}) {
-			t.Errorf("classes at %q: %q", path, got)
+	a := load(t, fstest.MapFS{composer.ManifestFile: file(fixture(t, manifestFixture))}, nil)
+	for _, c := range casefile.Read(t, ignoringCaseCases) {
+		for _, path := range []string{
+			strings.ToUpper(projectDir) + strings.TrimPrefix(abs(c[0]), projectDir),
+			strings.TrimSuffix(abs(c[0]), token.TextSourceExtension) + strings.ToUpper(token.TextSourceExtension),
+		} {
+			if got := a.ClassesAt(path); !slices.Equal(got, c[1:]) {
+				t.Errorf(errClassesAt, path, got)
+			}
 		}
 	}
 }

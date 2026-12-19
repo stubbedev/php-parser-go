@@ -86,7 +86,7 @@ func (a *Autoload) ClassesAt(file string) []string {
 		}
 	}
 	for _, dir := range a.psr4Fallback {
-		if class, ok := psr4Class("", dir, stem); ok {
+		if class, ok := psr4Class(token.TextNone, dir, stem); ok {
 			add(class)
 		}
 	}
@@ -109,7 +109,7 @@ func (a *Autoload) ClassesAt(file string) []string {
 
 func cutExtension(file string) (string, bool) {
 	if !hostfs.HasSuffix(file, phpExtension) {
-		return "", false
+		return token.TextNone, false
 	}
 	return file[:len(file)-len(phpExtension)], true
 }
@@ -125,12 +125,12 @@ func segmentsWithin(dir, file string) ([]string, bool) {
 func psr4Class(prefix, dir, stem string) (string, bool) {
 	segments, ok := segmentsWithin(dir, stem)
 	if !ok {
-		return "", false
+		return token.TextNone, false
 	}
 	if !slices.ContainsFunc(segments, func(s string) bool { return !lexer.IsLabel(s) }) {
 		return prefix + strings.Join(segments, classSeparator), true
 	}
-	return "", false
+	return token.TextNone, false
 }
 
 func psr0Classes(dir, stem string) iter.Seq[string] {

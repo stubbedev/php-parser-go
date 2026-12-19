@@ -39,16 +39,20 @@ const (
 	allMethod        = "all"
 	sourceHeader     = "<?php\n"
 	sourceAlias      = "class_alias('%s', '%s');\n"
-	classSeparator   = `\`
+	classSeparator   = string(rune(token.CharBackslash))
+	escapedBackslash = classSeparator + classSeparator
+	quote            = string(rune(token.CharSingleQuote))
+	escapedQuote     = classSeparator + quote
+	emptyArrayJSON   = "[]"
 )
 
 var (
-	ErrNotLaravel = errors.New("laravel/framework is not installed")
-	ErrNotStatic  = errors.New("not an alias list that can be read without running it")
-	errNoAliases  = errors.New("no aliases entry")
+	ErrNotLaravel = errors.New(msgNotLaravel)
+	ErrNotStatic  = errors.New(msgNotStatic)
+	errNoAliases  = errors.New(msgNoAliases)
 
-	emptyArray = []byte("[]")
-	quoter     = strings.NewReplacer(`\`, `\\`, `'`, `\'`)
+	emptyArray = []byte(emptyArrayJSON)
+	quoter     = strings.NewReplacer(classSeparator, escapedBackslash, quote, escapedQuote)
 )
 
 type Aliases map[string]string
@@ -351,11 +355,11 @@ func (r reader) defaultsIn(f *file) (Aliases, error) {
 func (f *file) className(x ast.Expr) string {
 	fetch, ok := ast.As[ast.ConstFetch](x)
 	if !ok {
-		return ""
+		return token.TextNone
 	}
 	r, ok := f.names.Lookup(fetch.Name().ID())
 	if !ok {
-		return ""
+		return token.TextNone
 	}
 	return r.Name
 }
@@ -363,7 +367,7 @@ func (f *file) className(x ast.Expr) string {
 func (f *file) function(fetch ast.ConstFetch) string {
 	r, ok := f.names.Lookup(fetch.Name().ID())
 	if !ok {
-		return ""
+		return token.TextNone
 	}
 	return strings.ToLower(r.Effective())
 }

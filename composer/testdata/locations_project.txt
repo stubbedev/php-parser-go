@@ -1,0 +1,3 @@
+# Name, path of manifest.json, vendor dir, source, first candidate of App\A, then environment variables and values.
+default composer.json vendor manifest src/A.php
+"env manifest" sub/app.json sub/vendor manifest sub/src/A.php COMPOSER sub/app.json

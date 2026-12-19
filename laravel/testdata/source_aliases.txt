@@ -1,0 +1,3 @@
+# Alias and class the generated source declares.
+Quote'd Back\Slash
+App Illuminate\Support\Facades\App

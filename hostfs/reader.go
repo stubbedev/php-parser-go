@@ -7,10 +7,7 @@ import (
 	"slices"
 )
 
-const (
-	minReadBuffer = 64 << 10
-	opRead        = "read"
-)
+const minReadBuffer = 64 << 10
 
 type Reader struct {
 	fsys fs.FS

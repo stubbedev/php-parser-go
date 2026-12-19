@@ -1,0 +1,1 @@
+[{"name": "acme/a", "extra": {"x": 1}}, {"name": "acme/b", "install-path": "/opt/b"}]

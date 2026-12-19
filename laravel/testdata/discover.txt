@@ -1,0 +1,10 @@
+# Name, project file to replace, replacement from replacements/ ("" removes the file), expected error, then each alias and its class.
+"framework config" "" "" "" App Illuminate\Support\Facades\App Redis Illuminate\Support\Facades\Redis Example App\Facades\Example A Acme\A B Acme\B
+"app config without aliases" config/app.php app_without_aliases.php "" App Illuminate\Support\Facades\App Redis Illuminate\Support\Facades\Redis Example App\Facades\Example A Acme\A B Acme\B
+"app config with an array" config/app.php app_with_array.php "" Str Illuminate\Support\Str Log Illuminate\Support\Facades\Log A Acme\A B Acme\B
+"app config with collect and except" config/app.php app_with_collect.php "" App Illuminate\Support\Facades\App Str Illuminate\Support\Str A Acme\A B Acme\B
+"root ignores a package" composer.json ignore_package.json "" App Illuminate\Support\Facades\App Redis Illuminate\Support\Facades\Redis Example App\Facades\Example A Acme\A
+"root ignores every package" composer.json ignore_all.json "" App Illuminate\Support\Facades\App Redis Illuminate\Support\Facades\Redis Example App\Facades\Example
+"aliases made at run time" config/app.php app_at_run_time.php not-static
+"no Facade class" vendor/laravel/framework/src/Illuminate/Support/Facades/Facade.php "" not-exist
+"no framework" vendor/composer/installed.json no_packages.json not-laravel

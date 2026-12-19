@@ -1,6 +1,10 @@
 package composer
 
-import "path/filepath"
+import (
+	"path/filepath"
+
+	"github.com/stubbedev/php-parser-go/token"
+)
 
 const (
 	userProfileEnv = "USERPROFILE"
@@ -27,7 +31,7 @@ func (l loader) envValue(name string) string {
 func (l loader) defaultHome() (string, bool) {
 	appData, ok := l.env(appDataEnv)
 	if !ok {
-		return "", false
+		return token.TextNone, false
 	}
 	return filepath.Join(appData, appDataHomeDir), true
 }

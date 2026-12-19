@@ -27,9 +27,15 @@ const (
 	numSources
 )
 
-var sourceNames = [numSources]string{Generated: "generated", Manifest: "manifest"}
+var sourceNames = [numSources]string{Generated: generatedName, Manifest: manifestName}
 
 func (s Source) String() string { return sourceNames[s] }
+
+const (
+	generatedName       = "generated"
+	manifestName        = "manifest"
+	envReferencePattern = `^(?:\$(\w+)|%(\w+)%)(.*)$`
+)
 
 const (
 	manifestEnv      = "COMPOSER"
@@ -46,7 +52,7 @@ const (
 	uncPrefix        = string(rune(token.CharBackslash)) + string(rune(token.CharBackslash))
 )
 
-var envReference = regexp.MustCompile(`^(?:\$(\w+)|%(\w+)%)(.*)$`)
+var envReference = regexp.MustCompile(envReferencePattern)
 
 type rule struct {
 	prefix string
@@ -78,7 +84,7 @@ type loader struct {
 
 func (l loader) env(name string) (string, bool) {
 	v, ok := l.host.LookupEnv(name)
-	return v, ok && v != ""
+	return v, ok && v != token.TextNone
 }
 
 func (l loader) home() (string, bool) {
@@ -89,7 +95,7 @@ func (l loader) home() (string, bool) {
 }
 
 func (l loader) expand(p, base string) string {
-	if rest, ok := strings.CutPrefix(p, userHome); ok && rest != "" && isSeparator(rest[0]) {
+	if rest, ok := strings.CutPrefix(p, userHome); ok && rest != token.TextNone && isSeparator(rest[0]) {
 		if user, ok := l.userDir(); ok {
 			p = user + rest
 		}
@@ -157,7 +163,7 @@ func (l loader) vendorDir(m manifest) (string, error) {
 	if v, ok := l.env(vendorDirEnv); ok {
 		return v, nil
 	}
-	if m.Config.VendorDir != "" {
+	if m.Config.VendorDir != token.TextNone {
 		return m.Config.VendorDir, nil
 	}
 	home, ok := l.home()
@@ -169,8 +175,8 @@ func (l loader) vendorDir(m manifest) (string, error) {
 	case errors.Is(err, fs.ErrNotExist):
 		return defaultVendorDir, nil
 	case err != nil:
-		return "", err
-	case g.Config.VendorDir != "":
+		return token.TextNone, err
+	case g.Config.VendorDir != token.TextNone:
 		return g.Config.VendorDir, nil
 	}
 	return defaultVendorDir, nil
@@ -184,7 +190,7 @@ func (a *Autoload) IncludePaths() []string { return append([]string(nil), a.incl
 func (a *Autoload) Extra() json.RawMessage { return slices.Clone(a.extra) }
 
 func (a *Autoload) addPSR4(prefix string, dirs []string) {
-	if prefix == "" {
+	if prefix == token.TextNone {
 		a.psr4Fallback = append(a.psr4Fallback, dirs...)
 		return
 	}
@@ -197,7 +203,7 @@ func (a *Autoload) addPSR4(prefix string, dirs []string) {
 }
 
 func (a *Autoload) addPSR0(prefix string, dirs []string) {
-	if prefix == "" {
+	if prefix == token.TextNone {
 		a.psr0Fallback = append(a.psr0Fallback, dirs...)
 		return
 	}

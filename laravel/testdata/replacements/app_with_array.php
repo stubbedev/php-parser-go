@@ -1,0 +1,1 @@
+<?php return ['aliases' => ['Str' => Illuminate\Support\Str::class, 'Log' => '\Illuminate\Support\Facades\Log']];

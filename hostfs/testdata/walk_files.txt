@@ -1,0 +1,8 @@
+# Files the walk tests create, relative to the walked directory.
+a.php
+b/c.php
+b/d/e.php
+b/d/f.php
+b/Z.php
+skip/x.php
+z.txt

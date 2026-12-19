@@ -1,0 +1,8 @@
+{"packages": [
+        {"name": "laravel/framework", "install-path": "../laravel/framework"},
+        {"name": "acme/a", "install-path": "../acme/a", "extra": {"laravel": {"aliases": {"A": "Acme\\A"}, "dont-discover": ["acme/c"]}}},
+        {"name": "acme/b", "install-path": "../acme/b", "extra": {"laravel": {"aliases": {"B": "Acme\\B"}}}},
+        {"name": "acme/c", "install-path": "../acme/c", "extra": {"laravel": {"aliases": {"C": "Acme\\C"}}}},
+        {"name": "acme/d", "install-path": "../acme/d", "extra": []},
+        {"name": "acme/e", "install-path": "../acme/e", "extra": {"laravel": []}}
+    ]}

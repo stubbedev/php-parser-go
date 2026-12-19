@@ -4,6 +4,8 @@ import (
 	"os"
 	"strings"
 	"unicode"
+
+	"github.com/stubbedev/php-parser-go/token"
 )
 
 func Key(p string) string {
@@ -25,11 +27,11 @@ func HasSuffix(p, suffix string) bool {
 }
 
 func Within(dir, p string) (string, bool) {
-	if dir != "" && os.IsPathSeparator(dir[len(dir)-1]) {
+	if dir != token.TextNone && os.IsPathSeparator(dir[len(dir)-1]) {
 		dir = dir[:len(dir)-1]
 	}
 	if len(p) <= len(dir)+1 || !os.IsPathSeparator(p[len(dir)]) || !Same(p[:len(dir)], dir) {
-		return "", false
+		return token.TextNone, false
 	}
 	return p[len(dir)+1:], true
 }

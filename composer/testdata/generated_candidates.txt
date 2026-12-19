@@ -1,0 +1,4 @@
+# Check, class, then the files Candidates yields for it from the generated maps, in order.
+kernel App\Kernel app/Kernel.php
+user App\User app/User.php vendor/acme/app/src/User.php fallback/App/User.php
+twig Twig_Environment fallback/Twig_Environment.php vendor/twig/twig/lib/Twig/Environment.php

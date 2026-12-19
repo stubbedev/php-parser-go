@@ -1,0 +1,1 @@
+<?php return ['aliases' => array_merge($base, [])];

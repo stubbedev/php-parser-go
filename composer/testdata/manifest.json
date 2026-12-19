@@ -1,0 +1,12 @@
+{
+	"autoload": {
+		"psr-4": {"App\\": "src/", "App\\Http\\": ["http/", "src/Http"], "": "fallback/"},
+		"psr-0": {"Legacy_": "lib/", "Old\\": "old/"},
+		"classmap": ["database/", "Kernel.php"],
+		"files": ["helpers.php"]
+	},
+	"autoload-dev": {
+		"psr-4": {"App\\Tests\\": "tests/"},
+		"files": ["tests/helpers.php"]
+	}
+}

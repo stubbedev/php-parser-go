@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 
 	"github.com/stubbedev/php-parser-go/hostfs"
+	"github.com/stubbedev/php-parser-go/token"
 )
 
 const (
@@ -25,7 +26,7 @@ func (l loader) envValue(name string) string {
 func (l loader) defaultHome() (string, bool) {
 	user, ok := l.userDir()
 	if !ok {
-		return "", false
+		return token.TextNone, false
 	}
 	xdg, ok := l.env(xdgConfigEnv)
 	if !ok {
@@ -36,5 +37,5 @@ func (l loader) defaultHome() (string, bool) {
 			return dir, true
 		}
 	}
-	return "", false
+	return token.TextNone, false
 }

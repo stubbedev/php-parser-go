@@ -1,0 +1,6 @@
+# Name, composer.json, vendor dir, source, first candidate of App\A, then environment variables and values.
+config `{"config": {"vendor-dir": "lib/deps/"}}` lib/deps manifest ""
+"env vendor" `{"config": {"vendor-dir": "deps"}}` other manifest "" COMPOSER_VENDOR_DIR other
+home `{"config": {"vendor-dir": "~/deps"}}` /home/u/deps manifest "" HOME /home/u
+"unset env var" `{"config": {"vendor-dir": "$UNSET/deps"}}` /deps manifest ""
+"env var" `{"config": {"vendor-dir": "$SHARED/deps"}}` /srv/deps manifest "" SHARED /srv

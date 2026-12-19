@@ -4,12 +4,15 @@ import (
 	"errors"
 	"io/fs"
 	"maps"
-	"strings"
+	"os"
+	"path"
+	"path/filepath"
 	"testing"
 	"testing/fstest"
 
 	"github.com/stubbedev/php-parser-go/composer"
 	"github.com/stubbedev/php-parser-go/hostfs"
+	"github.com/stubbedev/php-parser-go/internal/casefile"
 	"github.com/stubbedev/php-parser-go/internal/hostfstest"
 	"github.com/stubbedev/php-parser-go/internal/phpref"
 	"github.com/stubbedev/php-parser-go/laravel"
@@ -19,143 +22,105 @@ import (
 )
 
 const (
-	frameworkConfig = `<?php
-use Illuminate\Support\Facades\Facade;
-return [
-    'name' => env('APP_NAME', 'Laravel'),
-    'aliases' => Facade::defaultAliases()->merge([
-        'Example' => App\Facades\Example::class,
-    ])->toArray(),
-];`
-	facade = `<?php
-namespace Illuminate\Support\Facades;
-
-use Illuminate\Support\Collection;
-
-abstract class Facade
-{
-    public static function defaultAliases()
-    {
-        return new Collection([
-            'App' => App::class,
-            'Redis' => Redis::class,
-        ]);
-    }
-}`
-	composerJSON = `{"autoload": {"psr-4": {"Illuminate\\": "vendor/laravel/framework/src/Illuminate/"}}%s}`
-	installed    = `{"packages": [
-        {"name": "laravel/framework", "install-path": "../laravel/framework"},
-        {"name": "acme/a", "install-path": "../acme/a", "extra": {"laravel": {"aliases": {"A": "Acme\\A"}, "dont-discover": ["acme/c"]}}},
-        {"name": "acme/b", "install-path": "../acme/b", "extra": {"laravel": {"aliases": {"B": "Acme\\B"}}}},
-        {"name": "acme/c", "install-path": "../acme/c", "extra": {"laravel": {"aliases": {"C": "Acme\\C"}}}},
-        {"name": "acme/d", "install-path": "../acme/d", "extra": []},
-        {"name": "acme/e", "install-path": "../acme/e", "extra": {"laravel": []}}
-    ]}`
+	projectName      = "proj"
+	projectFixture   = "testdata/project"
+	replacementsDir  = "testdata/replacements"
+	discoverCases    = "discover.txt"
+	sourceAliasCases = "source_aliases.txt"
+	notStatic        = "not-static"
+	notExist         = "not-exist"
+	notLaravel       = "not-laravel"
+	routeFacade      = `Illuminate\Support\Facades\Route`
+	routeAlias       = "Route"
+	errFixture       = "reading fixture %s: %v"
+	errDiscover      = "%s: error %v, want %v"
+	errFailed        = "%s: %v"
+	errAliases       = "%s:\n got %v\nwant %v"
+	errDeclared      = "declared %v, want %v"
+	errRoute         = "Route resolves to %+v, %v"
 )
 
-var defaults = laravel.Aliases{
-	"App": `Illuminate\Support\Facades\App`, "Redis": `Illuminate\Support\Facades\Redis`, "Example": `App\Facades\Example`,
-	"A": `Acme\A`, "B": `Acme\B`,
+var wantErrors = map[string]error{
+	token.TextNone: nil,
+	notStatic:      laravel.ErrNotStatic,
+	notExist:       fs.ErrNotExist,
+	notLaravel:     laravel.ErrNotLaravel,
 }
 
-func fixture(files map[string]string, rootExtra string) fstest.MapFS {
-	fsys := fstest.MapFS{
-		"proj/composer.json":                                                      {Data: []byte(strings.Replace(composerJSON, "%s", rootExtra, 1))},
-		"proj/vendor/composer/installed.json":                                     {Data: []byte(installed)},
-		"proj/vendor/laravel/framework/config/app.php":                            {Data: []byte(frameworkConfig)},
-		"proj/vendor/laravel/framework/src/Illuminate/Support/Facades/Facade.php": {Data: []byte(facade)},
+func readFile(t *testing.T, name string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(name)
+	if err != nil {
+		t.Fatalf(errFixture, name, err)
 	}
-	for name, src := range files {
-		if src == "" {
-			delete(fsys, "proj/"+name)
-			continue
+	return data
+}
+
+func fixture(t *testing.T, replaced, replacement string) fstest.MapFS {
+	t.Helper()
+	files := map[string]*fstest.MapFile{}
+	err := fs.WalkDir(os.DirFS(projectFixture), token.TextCurrentDir, func(name string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
 		}
-		fsys["proj/"+name] = &fstest.MapFile{Data: []byte(src)}
+		files[path.Join(projectName, name)] = &fstest.MapFile{Data: readFile(t, filepath.Join(projectFixture, filepath.FromSlash(name)))}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf(errFixture, projectFixture, err)
 	}
-	return hostfstest.FS(fsys)
+	switch {
+	case replaced == token.TextNone:
+	case replacement == token.TextNone:
+		delete(files, path.Join(projectName, replaced))
+	default:
+		files[path.Join(projectName, replaced)] = &fstest.MapFile{Data: readFile(t, filepath.Join(replacementsDir, replacement))}
+	}
+	return hostfstest.FS(files)
+}
+
+func pairs(fields []string) laravel.Aliases {
+	aliases := laravel.Aliases{}
+	for i := 0; i < len(fields); i += 2 {
+		aliases[fields[i]] = fields[i+1]
+	}
+	return aliases
 }
 
 func discover(fsys fstest.MapFS) (laravel.Aliases, error) {
-	host := composer.Host{FS: fsys, LookupEnv: func(string) (string, bool) { return "", false }}
-	a, err := composer.Load(host, hostfstest.Path("proj"))
+	host := composer.Host{FS: fsys, LookupEnv: func(string) (string, bool) { return token.TextNone, false }}
+	a, err := composer.Load(host, hostfstest.Path(projectName))
 	if err != nil {
 		return nil, err
 	}
 	return laravel.Discover(fsys, a)
 }
 
-func with(changes laravel.Aliases, removed ...string) laravel.Aliases {
-	want := maps.Clone(defaults)
-	maps.Copy(want, changes)
-	for _, alias := range removed {
-		delete(want, alias)
-	}
-	return want
-}
-
 func TestDiscover(t *testing.T) {
-	for _, c := range []struct {
-		name      string
-		files     map[string]string
-		rootExtra string
-		want      laravel.Aliases
-		err       error
-	}{
-		{name: "framework config", want: defaults},
-		{
-			name:  "app config without aliases",
-			files: map[string]string{"config/app.php": `<?php return ['name' => env('APP_NAME')];`},
-			want:  defaults,
-		},
-		{
-			name:  "app config with an array",
-			files: map[string]string{"config/app.php": `<?php return ['aliases' => ['Str' => Illuminate\Support\Str::class, 'Log' => '\Illuminate\Support\Facades\Log']];`},
-			want:  laravel.Aliases{"Str": `Illuminate\Support\Str`, "Log": `Illuminate\Support\Facades\Log`, "A": `Acme\A`, "B": `Acme\B`},
-		},
-		{
-			name: "app config with collect and except",
-			files: map[string]string{"config/app.php": `<?php
-use Illuminate\Support\Facades\Facade;
-return ['aliases' => collect(Facade::defaultAliases()->all())->except(['Redis'])->merge(['Str' => 'Illuminate\Support\Str'])->toArray()];`},
-			want: laravel.Aliases{"App": `Illuminate\Support\Facades\App`, "Str": `Illuminate\Support\Str`, "A": `Acme\A`, "B": `Acme\B`},
-		},
-		{name: "root ignores a package", rootExtra: `, "extra": {"laravel": {"dont-discover": ["acme/b"]}}`, want: with(nil, "B")},
-		{name: "root ignores every package", rootExtra: `, "extra": {"laravel": {"dont-discover": ["*"]}}`, want: with(nil, "A", "B")},
-		{
-			name:  "aliases made at run time",
-			files: map[string]string{"config/app.php": `<?php return ['aliases' => array_merge($base, [])];`},
-			err:   laravel.ErrNotStatic,
-		},
-		{
-			name:  "no Facade class",
-			files: map[string]string{"vendor/laravel/framework/src/Illuminate/Support/Facades/Facade.php": ""},
-			err:   fs.ErrNotExist,
-		},
-		{
-			name:  "no framework",
-			files: map[string]string{"vendor/composer/installed.json": `{"packages": []}`},
-			err:   laravel.ErrNotLaravel,
-		},
-	} {
-		got, err := discover(fixture(c.files, c.rootExtra))
-		if c.err != nil {
-			if !errors.Is(err, c.err) {
-				t.Errorf("%s: error %v, want %v", c.name, err, c.err)
+	for _, c := range casefile.Read(t, discoverCases) {
+		name, want, wantErr := c[0], pairs(c[4:]), wantErrors[c[3]]
+		got, err := discover(fixture(t, c[1], c[2]))
+		if wantErr != nil {
+			if !errors.Is(err, wantErr) {
+				t.Errorf(errDiscover, name, err, wantErr)
 			}
 			continue
 		}
 		if err != nil {
-			t.Errorf("%s: %v", c.name, err)
+			t.Errorf(errFailed, name, err)
 			continue
 		}
-		if !maps.Equal(got, c.want) {
-			t.Errorf("%s:\n got %v\nwant %v", c.name, got, c.want)
+		if !maps.Equal(got, want) {
+			t.Errorf(errAliases, name, got, want)
 		}
 	}
 }
 
 func TestSourceDeclaresEveryAlias(t *testing.T) {
-	aliases := laravel.Aliases{"Quote'd": `Back\Slash`, "App": `Illuminate\Support\Facades\App`}
+	aliases := laravel.Aliases{}
+	for _, c := range casefile.Fixed(t, sourceAliasCases, 2) {
+		aliases[c[0]] = c[1]
+	}
 	table, err := symbols.Parse(aliases.Source(), token.Latest)
 	if err != nil {
 		t.Fatal(err)
@@ -165,14 +130,14 @@ func TestSourceDeclaresEveryAlias(t *testing.T) {
 		got[a.Name()] = a.Original()
 	}
 	if !maps.Equal(got, aliases) {
-		t.Errorf("declared %v, want %v", got, aliases)
+		t.Errorf(errDeclared, got, aliases)
 	}
 }
 
 func TestCorpusFacadesResolve(t *testing.T) {
 	phpref.Corpus(t)
 	fsys := hostfs.OS()
-	a, err := composer.Load(composer.Host{FS: fsys, LookupEnv: func(string) (string, bool) { return "", false }}, phpref.CorpusDir())
+	a, err := composer.Load(composer.Host{FS: fsys, LookupEnv: func(string) (string, bool) { return token.TextNone, false }}, phpref.CorpusDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +151,7 @@ func TestCorpusFacadesResolve(t *testing.T) {
 	}
 	x := project.New(a, token.Latest)
 	x.Set(laravel.Path, table)
-	for facade := range a.Candidates(`Illuminate\Support\Facades\Route`) {
+	for facade := range a.Candidates(routeFacade) {
 		err := x.Parse(fsys, []string{facade})
 		if err == nil {
 			break
@@ -195,7 +160,7 @@ func TestCorpusFacadesResolve(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if d, ok := x.Class("Route"); !ok || d.Symbol.Name() != `Illuminate\Support\Facades\Route` {
-		t.Errorf("Route resolves to %+v, %v", d, ok)
+	if d, ok := x.Class(routeAlias); !ok || d.Symbol.Name() != routeFacade {
+		t.Errorf(errRoute, d, ok)
 	}
 }
