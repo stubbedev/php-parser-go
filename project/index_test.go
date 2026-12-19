@@ -1,0 +1,150 @@
+package project_test
+
+import (
+	"slices"
+	"testing"
+	"testing/fstest"
+
+	"github.com/stubbedev/php-parser-go/composer"
+	"github.com/stubbedev/php-parser-go/project"
+	"github.com/stubbedev/php-parser-go/token"
+)
+
+func file(s string) *fstest.MapFile { return &fstest.MapFile{Data: []byte(s)} }
+
+func noEnv(string) (string, bool) { return "", false }
+
+var app = fstest.MapFS{
+	"composer.json":            file(`{"autoload": {"psr-4": {"App\\": "src/"}, "files": ["polyfill.php", "helpers.php"]}}`),
+	"src/User.php":             file(`<?php namespace App; class User {}`),
+	"src/Misplaced.php":        file(`<?php namespace App; class Other {}`),
+	"lib/one.php":              file(`<?php class Dup {}`),
+	"lib/two.php":              file(`<?php class Dup {}`),
+	"lib/conditional.php":      file(`<?php if (PHP_VERSION_ID > 80000) { class Cond {} } else { class Cond {} }`),
+	"polyfill.php":             file(`<?php if (!function_exists('str_x')) { function str_x() {} } const POLY = 1;`),
+	"stubs.php":                file(`<?php function str_x() {}`),
+	"helpers.php":              file(`<?php function helper() {} require_once __DIR__ . '/lib/inc.php'; define('App\Version', 1);`),
+	"lib/inc.php":              file(`<?php require 'sibling.php'; require './cwd.php'; require $x; require 'missing.php'; function inc() {}`),
+	"lib/sibling.php":          file(`<?php`),
+	"aliases.php":              file(`<?php class_alias(\App\User::class, 'UserAlias'); class_alias('UserAlias', 'UserAlias2'); class_alias('Loop1', 'Loop2'); class_alias('Loop2', 'Loop1');`),
+	"vendor/acme/pkg/Pkg.php":  file(`<?php class Pkg {}`),
+	"storage/cache/cached.php": file(`<?php class Cached {}`),
+	"notes.txt":                file(`not php`),
+}
+
+func index(t *testing.T, fsys fstest.MapFS, excludes []string) (*project.Index, []string) {
+	t.Helper()
+	a, err := composer.Load(fsys, noEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := project.Sources(fsys, a, excludes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := project.New(a)
+	if err := x.Parse(fsys, files, token.Latest); err != nil {
+		t.Fatal(err)
+	}
+	return x, files
+}
+
+func pathOf[S any](d project.Decl[S], ok bool) string {
+	if !ok {
+		return "none"
+	}
+	return d.Path
+}
+
+func TestIndex(t *testing.T) {
+	x, files := index(t, app, []string{"storage"})
+	wantFiles := []string{
+		"aliases.php", "helpers.php", "lib/conditional.php", "lib/inc.php", "lib/one.php", "lib/sibling.php",
+		"lib/two.php", "polyfill.php", "src/Misplaced.php", "src/User.php", "stubs.php",
+	}
+	if !slices.Equal(files, wantFiles) || x.Len() != len(wantFiles) {
+		t.Errorf("sources %q, indexed %d", files, x.Len())
+	}
+	for _, c := range []struct {
+		what, got, want string
+	}{
+		{"class", pathOf(x.Class(`App\User`)), "src/User.php"},
+		{"class folded", pathOf(x.Class(`\app\USER`)), "src/User.php"},
+		{"misplaced class", pathOf(x.Class(`App\Other`)), "src/Misplaced.php"},
+		{"duplicate class", pathOf(x.Class("Dup")), "none"},
+		{"conditional class", pathOf(x.Class("Cond")), "lib/conditional.php"},
+		{"alias", pathOf(x.Class("UserAlias")), "src/User.php"},
+		{"alias of alias", pathOf(x.Class("UserAlias2")), "src/User.php"},
+		{"alias cycle", pathOf(x.Class("Loop1")), "none"},
+		{"missing class", pathOf(x.Class("Nope")), "none"},
+		{"excluded class", pathOf(x.Class("Cached")), "none"},
+		{"vendor outside the autoloader", pathOf(x.Class("Pkg")), "none"},
+		{"polyfilled function", pathOf(x.Function("str_x")), "polyfill.php"},
+		{"function", pathOf(x.Function(`\helper`)), "helpers.php"},
+		{"included function", pathOf(x.Function("INC")), "lib/inc.php"},
+		{"defined constant", pathOf(x.Constant(`App\Version`)), "helpers.php"},
+		{"constant namespace folds", pathOf(x.Constant(`app\Version`)), "helpers.php"},
+		{"constant name does not", pathOf(x.Constant(`App\VERSION`)), "none"},
+		{"global constant", pathOf(x.Constant("POLY")), "polyfill.php"},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s: %s, want %s", c.what, c.got, c.want)
+		}
+	}
+	if got, ok := x.AutoloadFile(`App\User`); !ok || got != "src/User.php" {
+		t.Errorf("autoload file of App\\User: %q %t", got, ok)
+	}
+	if got, ok := x.AutoloadFile(`App\Other`); ok {
+		t.Errorf("autoload file of App\\Other: %q", got)
+	}
+	if n := len(x.Classes("dup")); n != 2 {
+		t.Errorf("%d declarations of Dup", n)
+	}
+	if n := len(x.Aliases("useralias")); n != 1 {
+		t.Errorf("%d aliases named UserAlias", n)
+	}
+	check := func(what string, got, want []string) {
+		t.Helper()
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: %q, want %q", what, got, want)
+		}
+	}
+	check("includes of helpers", x.Includes("helpers.php"), []string{"lib/inc.php"})
+	check("includes of inc", x.Includes("lib/inc.php"), []string{"lib/sibling.php"})
+	check("included by", x.IncludedBy("lib/inc.php"), []string{"helpers.php"})
+
+	x.Remove("lib/two.php")
+	check("after remove", []string{pathOf(x.Class("Dup"))}, []string{"lib/one.php"})
+	changed := fstest.MapFS{"helpers.php": file(`<?php function helper2() {}`)}
+	if err := x.Parse(changed, []string{"helpers.php"}, token.Latest); err != nil {
+		t.Fatal(err)
+	}
+	check("after update", []string{pathOf(x.Function("helper")), pathOf(x.Function("helper2"))}, []string{"none", "helpers.php"})
+	check("included by after update", x.IncludedBy("lib/inc.php"), nil)
+}
+
+func TestWithoutComposer(t *testing.T) {
+	fsys := fstest.MapFS{"a.php": file(`<?php class A {}`), "vendor/b.php": file(`<?php class B {}`)}
+	files, err := project.Sources(fsys, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := project.New(nil)
+	if err := x.Parse(fsys, files, token.Latest); err != nil {
+		t.Fatal(err)
+	}
+	if pathOf(x.Class("B")) != "vendor/b.php" {
+		t.Errorf("sources %q", files)
+	}
+	if _, ok := x.AutoloadFile("A"); ok {
+		t.Error("autoload file without Composer")
+	}
+}
+
+func TestParseReportsUnreadableFiles(t *testing.T) {
+	x := project.New(nil)
+	err := x.Parse(fstest.MapFS{"a.php": file(`<?php class A {}`)}, []string{"a.php", "gone.php"}, token.Latest)
+	if err == nil || pathOf(x.Class("A")) != "a.php" {
+		t.Errorf("error %v, A in %s", err, pathOf(x.Class("A")))
+	}
+}

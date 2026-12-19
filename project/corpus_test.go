@@ -1,0 +1,64 @@
+package project_test
+
+import (
+	"os"
+	"testing"
+
+	"github.com/stubbedev/php-parser-go/composer"
+	"github.com/stubbedev/php-parser-go/internal/phpref"
+	"github.com/stubbedev/php-parser-go/project"
+	"github.com/stubbedev/php-parser-go/token"
+)
+
+func indexCorpus(tb testing.TB) *project.Index {
+	tb.Helper()
+	fsys := os.DirFS(phpref.CorpusDir())
+	a, err := composer.Load(fsys, noEnv)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	files, err := project.Sources(fsys, a, nil)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	x := project.New(a)
+	if err := x.Parse(fsys, files, token.Latest); err != nil {
+		tb.Fatal(err)
+	}
+	return x
+}
+
+func TestCorpusClassesResolveToTheAutoloadedFile(t *testing.T) {
+	phpref.Corpus(t)
+	x := indexCorpus(t)
+	autoloaded, checked := 0, 0
+	for _, path := range phpref.Corpus(t) {
+		rel := path[len(phpref.CorpusDir())+1:]
+		table, ok := x.Table(rel)
+		if !ok {
+			continue
+		}
+		for c := range table.Classes() {
+			checked++
+			file, ok := x.AutoloadFile(c.Name())
+			if !ok {
+				continue
+			}
+			autoloaded++
+			if got, ok := x.Class(c.Name()); !ok || got.Path != file {
+				t.Errorf("%s: %s, the autoloader loads %s", c.Name(), got.Path, file)
+			}
+		}
+	}
+	if autoloaded < checked/2 {
+		t.Errorf("only %d of %d classes are autoloaded", autoloaded, checked)
+	}
+	t.Logf("%d files, %d classes, %d autoloaded", x.Len(), checked, autoloaded)
+}
+
+func BenchmarkIndexCorpus(b *testing.B) {
+	phpref.SkipWithoutCorpus(b)
+	for b.Loop() {
+		indexCorpus(b)
+	}
+}
