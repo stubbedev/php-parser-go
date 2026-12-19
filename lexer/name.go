@@ -11,3 +11,5 @@ import (
 func LastSegment(name string) string {
 	return name[strings.LastIndexByte(name, token.CharBackslash)+1:]
 }
+
+func IsLabel(s string) bool { return s != "" && labelEndAt(s, 0) == len(s) }

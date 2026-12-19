@@ -15,3 +15,11 @@ func TestLastSegment(t *testing.T) {
 		}
 	}
 }
+
+func TestIsLabel(t *testing.T) {
+	for s, want := range map[string]bool{"Foo": true, "_x1": true, "Ünï": true, "": false, "1x": false, "my-file": false, `A\B`: false} {
+		if got := IsLabel(s); got != want {
+			t.Errorf("IsLabel(%q) = %t, want %t", s, got, want)
+		}
+	}
+}

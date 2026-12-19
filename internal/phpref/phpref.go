@@ -106,6 +106,8 @@ func VendorDir() string {
 	return filepath.Join(append([]string{filepath.Dir(here)}, vendorPath...)...)
 }
 
+func CorpusDir() string { return filepath.Dir(VendorDir()) }
+
 func Autoload() string {
 	return filepath.Join(VendorDir(), autoloadFile)
 }

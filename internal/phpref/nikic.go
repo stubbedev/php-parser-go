@@ -24,7 +24,7 @@ const (
 	nikicEpilogue = `
     sort($lines);
     echo $path, "\t", base64_encode(implode("\n", $lines)), "\n";`
-	msgNoNikicPHP    = "needs a local PHP %s or later to run nikic/php-parser"
+	msgNoLocalPHP    = "needs a local PHP %s or later to load the corpus"
 	msgDecoding      = "decoding the result for %s: %v"
 	lineSeparator    = "\n"
 	spanFormat       = "%d-%d"
@@ -38,14 +38,19 @@ const (
 
 func NikicPHP(t testing.TB) PHP {
 	t.Helper()
+	return LocalPHP(t, nikicMinVersion)
+}
+
+func LocalPHP(t testing.TB, minimum token.Version) PHP {
+	t.Helper()
 	var found *PHP
 	for _, ref := range Versions(t) {
-		if ref.Version >= nikicMinVersion && !strings.Contains(ref.Command[0], containerCommand) {
+		if ref.Version >= minimum && !strings.Contains(ref.Command[0], containerCommand) {
 			found = &ref
 		}
 	}
 	if found == nil {
-		t.Skipf(msgNoNikicPHP, nikicMinVersion)
+		t.Skipf(msgNoLocalPHP, minimum)
 	}
 	return *found
 }
