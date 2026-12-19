@@ -127,7 +127,8 @@ func ClassNamed(name ast.Name, src Source) (ClassRef, bool) {
 		return ClassRef{Name: r.Name}, true
 	}
 	in := src.In
-	switch strings.ToLower(name.Span().Text(src.Text)) {
+	var buf [keyBuffer]byte
+	switch string(token.AppendLowerASCII(buf[:0], name.Span().Text(src.Text))) {
 	case token.TextSelf:
 		return ClassRef{Name: in.Self}, in.Self != token.TextNone
 	case token.TextStatic:

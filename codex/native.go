@@ -3,10 +3,10 @@ package codex
 import (
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/names"
+	"github.com/stubbedev/php-parser-go/token"
 	"github.com/stubbedev/php-parser-go/types"
 )
 
@@ -94,5 +94,6 @@ func namedType(a *types.Arena, name ast.Name, src Source) (types.Type, bool) {
 	if ref, ok := ClassNamed(name, src); ok {
 		return a.Named(ref.Name, ref.Late), true
 	}
-	return a.Keyword(strings.ToLower(name.Span().Text(src.Text)))
+	var buf [keyBuffer]byte
+	return a.Keyword(string(token.AppendLowerASCII(buf[:0], name.Span().Text(src.Text))))
 }

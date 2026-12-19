@@ -55,3 +55,16 @@ class App\Magic
   method sort public declared-in=App\Sorts type=list<App\Magic> params=()
   property count public declared-in=App\Magic type=int params=()
   property items protected declared-in=App\Base type=array<int, App\User> params=()
+class App\Holds
+  method held public declared-in=App\Holds type=TItem params=()
+class App\Shelf
+  ancestor App\Holds<App\User>
+  method held public declared-in=App\Holds type=App\User params=()
+  method items public declared-in=App\Shelf type=App\Base<int, App\User> params=()
+  method rows public declared-in=App\Shelf type=App\Base<int, App\User> params=()
+class App\Cupboard
+  ancestor App\Shelf<>
+  ancestor App\Holds<App\User>
+  method held public declared-in=App\Holds type=App\User params=()
+  method items public declared-in=App\Cupboard type=App\Users params=()
+  method rows public declared-in=App\Cupboard type=App\Base<int, App\User> params=()

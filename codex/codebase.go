@@ -45,10 +45,12 @@ type Codebase struct {
 	visiting []string
 	parents  []*class
 	scratch  []resolved
+	checkers sync.Pool
 }
 
 func New(index *project.Index, version token.Version) *Codebase {
 	c := &Codebase{index: index, builtins: Builtins(version), files: map[string]source{}, users: map[string][]*class{}}
+	c.checkers.New = func() any { return types.NewChecker(c) }
 	c.read.Store(&classMap{})
 	return c
 }
@@ -82,7 +84,7 @@ func (c *Codebase) aliasKeys(path string) []string {
 	}
 	var keys []string
 	for a := range t.Aliases() {
-		keys = append(keys, string(appendFold(nil, a.Name())))
+		keys = append(keys, string(token.AppendLowerASCII(nil, a.Name())))
 	}
 	return keys
 }
@@ -92,7 +94,7 @@ func (c *Codebase) invalidateAll(sources ...source) []string {
 	for _, s := range sources {
 		if s.file != nil {
 			for i := range s.file.classes {
-				changed = c.invalidate(string(appendFold(nil, s.file.str(s.file.classes[i].name))), changed)
+				changed = c.invalidate(string(token.AppendLowerASCII(nil, s.file.str(s.file.classes[i].name))), changed)
 			}
 		}
 		for _, key := range s.aliases {
@@ -243,6 +245,7 @@ type resolved struct {
 }
 
 type class struct {
+	cb        *Codebase
 	key       string
 	decl      ClassLike
 	ancestors []ancestor
@@ -253,23 +256,15 @@ type class struct {
 }
 
 type Class struct {
-	cb *Codebase
-	c  *class
-}
-
-func appendFold(dst []byte, name string) []byte {
-	for i := range len(name) {
-		dst = append(dst, token.LowerASCII(name[i]))
-	}
-	return dst
+	c *class
 }
 
 func (c *Codebase) Class(name string) (Class, bool) {
 	name = strings.TrimPrefix(name, classSeparator)
 	var buf [keyBuffer]byte
-	key := appendFold(buf[:0], name)
+	key := token.AppendLowerASCII(buf[:0], name)
 	if cl, ok := (*c.read.Load())[string(key)]; ok && !cl.stale.Load() {
-		return cl.view(c)
+		return cl.view()
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -277,7 +272,7 @@ func (c *Codebase) Class(name string) (Class, bool) {
 	if cl == nil {
 		return Class{}, false
 	}
-	return cl.view(c)
+	return cl.view()
 }
 
 func (cl *class) found() bool { return cl.decl.f != nil }
@@ -295,11 +290,11 @@ func (cl *class) memberOf(r *resolved) Member { return cl.member(r.owner, r.memb
 
 func (cl *class) docsOf(r *resolved) Member { return cl.member(r.docsOwner, r.docs) }
 
-func (cl *class) view(c *Codebase) (Class, bool) {
+func (cl *class) view() (Class, bool) {
 	if !cl.found() {
 		return Class{}, false
 	}
-	return Class{c, cl}, true
+	return Class{cl}, true
 }
 
 func (c *Codebase) populate(name string, key []byte) (*class, string) {
@@ -311,7 +306,7 @@ func (c *Codebase) populate(name string, key []byte) (*class, string) {
 			return nil, v
 		}
 	}
-	cl := &class{key: string(key)}
+	cl := &class{cb: c, key: string(key)}
 	c.visiting = append(c.visiting, cl.key)
 	defer func() { c.visiting = c.visiting[:len(c.visiting)-1] }()
 	if decl, ok := c.decl(name); ok {
@@ -324,7 +319,7 @@ func (c *Codebase) populate(name string, key []byte) (*class, string) {
 
 func (c *Codebase) dependency(user *class, name string) *class {
 	var buf [keyBuffer]byte
-	p, key := c.populate(name, appendFold(buf[:0], name))
+	p, key := c.populate(name, token.AppendLowerASCII(buf[:0], name))
 	c.depend(user, key)
 	if p == nil || !p.found() {
 		return nil
@@ -334,7 +329,7 @@ func (c *Codebase) dependency(user *class, name string) *class {
 
 func (c *Codebase) link(cl *class) {
 	if declName := cl.decl.Name(); !strings.EqualFold(declName, cl.key) {
-		c.depend(cl, string(appendFold(nil, declName)))
+		c.depend(cl, string(token.AppendLowerASCII(nil, declName)))
 	}
 	base := len(c.parents)
 	defer func() { c.parents = c.parents[:base] }()
@@ -461,21 +456,12 @@ func binding(owner ClassLike, args []types.Type) types.Mapping {
 	}
 }
 
-func compareFold[S ~string | ~[]byte](a, b S) int {
-	for i := range min(len(a), len(b)) {
-		if x, y := token.LowerASCII(a[i]), token.LowerASCII(b[i]); x != y {
-			return cmp.Compare(x, y)
-		}
-	}
-	return cmp.Compare(len(a), len(b))
-}
-
 func compareMember(kind symbols.MemberKind, name string, r *resolved) int {
 	if c := cmp.Compare(r.kind, kind); c != 0 {
 		return c
 	}
 	if kind == symbols.Method {
-		return compareFold(r.name, name)
+		return token.CompareFoldASCII(r.name, name)
 	}
 	return strings.Compare(r.name, name)
 }
@@ -610,7 +596,7 @@ func documented(m Member) bool {
 		return true
 	}
 	for _, p := range cut(m.f.params, r.params) {
-		if p.docType != 0 {
+		if p.docType != 0 || p.closureThis != 0 {
 			return true
 		}
 	}
@@ -715,14 +701,25 @@ func (l Lookup) inClass(dst *types.Arena, t types.Type, o owner) types.Type {
 }
 
 func (l Lookup) Type(dst *types.Arena) types.Type {
-	if doc := l.c.docsOf(&l.r).DocType(); !doc.IsNil() {
-		return l.inClass(dst, doc, l.r.docsOwner)
-	}
 	m := l.Member()
+	if doc := l.c.docsOf(&l.r).DocType(); !doc.IsNil() {
+		return l.decided(dst, m.Native(), l.inClass(dst, doc, l.r.docsOwner))
+	}
 	if value := m.Value(); l.r.kind == symbols.Constant && !value.IsNil() {
 		return l.inClass(dst, value, l.r.owner)
 	}
 	return l.inClass(dst, m.Native(), l.r.owner)
+}
+
+func (l Lookup) decided(dst *types.Arena, native, doc types.Type) types.Type {
+	if l.r.docsOwner == l.r.owner || native.IsNil() {
+		return doc
+	}
+	own := l.inClass(dst, native, l.r.owner)
+	if l.c.cb.contains(own, doc) {
+		return doc
+	}
+	return own
 }
 
 func (l Lookup) Params() iter.Seq[Param] { return l.Member().Params() }
@@ -742,4 +739,11 @@ func (l Lookup) ParamType(dst *types.Arena, i int) types.Type {
 		}
 	}
 	return l.inClass(dst, p.Native(), l.r.owner)
+}
+
+func (l Lookup) ParamClosureThis(dst *types.Arena, i int) types.Type {
+	if docs := l.c.docsOf(&l.r); i < docs.NumParams() {
+		return l.inClass(dst, docs.Param(i).ClosureThis(), l.r.docsOwner)
+	}
+	return types.Type{}
 }

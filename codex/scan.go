@@ -160,14 +160,18 @@ func (s *scanner) class(d symbols.ClassDecl) {
 	}
 	r.interfaces = s.nameList(interfaces)
 	r.backing = s.native(d.Backing)
+	inherits := len(s.f.inherits)
 	if doc, ok := s.parse(&s.doc, d.Doc); ok {
 		r.docFlags = docFlags(doc)
 		r.templates = s.templates(doc, templateOwner{class: name}, &s.scope.templates)
 		r.aliases = s.aliases(doc)
-		r.inherits = s.inherits(doc)
+		for _, k := range inheritKinds {
+			s.inherit(doc, k)
+		}
 		r.mixins = s.typeTags(doc, phpdoc.TagMixin)
 	}
 	r.traits, r.adaptations = s.traitUses(d.Members)
+	r.inherits = s.since(inherits, len(s.f.inherits))
 	first := len(s.f.members)
 	for _, m := range d.Members.All() {
 		s.member(m)
@@ -186,6 +190,9 @@ func (s *scanner) traitUses(members ast.Nodes[ast.Member]) (list, list) {
 		if use, ok := ast.As[ast.TraitUse](m); ok {
 			for _, n := range use.Traits().All() {
 				s.f.names = append(s.f.names, s.intern(s.resolved(n)))
+			}
+			if doc, ok := s.parse(&s.paramDoc, use.Doc()); ok {
+				s.inherit(doc, useTag)
 			}
 		}
 	}
@@ -377,6 +384,9 @@ func (s *scanner) params(ps ast.Nodes[ast.Param], doc *phpdoc.Doc, hasDoc bool) 
 			}
 			if t, ok := s.bestTag(doc, phpdoc.TagParamOut, name); ok {
 				r.out = s.docType(t.Type)
+			}
+			if t, ok := s.bestTag(doc, phpdoc.TagParamClosureThis, name); ok {
+				r.closureThis = s.docType(t.Type)
 			}
 		}
 		s.f.params = append(s.f.params, r)

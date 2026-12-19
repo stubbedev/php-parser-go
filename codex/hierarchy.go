@@ -70,6 +70,12 @@ func (c *Codebase) Lift(dst *types.Arena, named types.Type, ancestor string) (ty
 	return dst.Named(ancestor, types.Exact, lifted...), true
 }
 
+func (c *Codebase) contains(container, input types.Type) bool {
+	check := c.checkers.Get().(*types.Checker)
+	defer c.checkers.Put(check)
+	return check.Contains(container, input)
+}
+
 func (c *Codebase) Property(dst *types.Arena, class, name string) (types.Type, bool) {
 	k, ok := c.Class(class)
 	if !ok {

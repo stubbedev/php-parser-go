@@ -47,7 +47,11 @@ type byName struct {
 func scanBuiltins(v token.Version) *File {
 	s := scanners.Get().(*scanner)
 	defer s.release()
-	mode := s.scanSource(v, builtins.Path, builtins.Source(v))
+	var mode lexer.Mode
+	builtins.Inspect(v, func(t *ast.File, src string, resolved *names.Table) {
+		s.src, s.names, mode = src, resolved, t.Mode
+		ast.Walk(t.Program(), s.visit)
+	})
 	s.markBase()
 	functions, err := fs.Glob(stubs, functionStubs)
 	if err != nil {
@@ -68,16 +72,14 @@ func scanBuiltins(v token.Version) *File {
 	return s.finish(v, mode)
 }
 
-func (s *scanner) scanSource(v token.Version, name, src string) lexer.Mode {
-	var mode lexer.Mode
+func (s *scanner) scanSource(v token.Version, name, src string) {
 	err := parser.Inspect(src, builtins.Syntax, func(t *ast.File) {
-		s.src, s.names, mode = src, names.Resolve(t, src), t.Mode
+		s.src, s.names = src, names.Resolve(t, src)
 		ast.Walk(t.Program(), s.visit)
 	})
 	if err != nil {
 		panic(fmt.Sprintf(errBuiltins, v, name, err))
 	}
-	return mode
 }
 
 func (s *scanner) markBase() {
@@ -93,12 +95,12 @@ func order[R any](s *scanner, dst []byName, records []R, name func(*R) text) []b
 	for i := range records {
 		dst = append(dst, byName{name: name(&records[i]), at: uint32(i)})
 	}
-	slices.SortStableFunc(dst, func(a, b byName) int { return compareFold(s.bytes(a.name), s.bytes(b.name)) })
+	slices.SortStableFunc(dst, func(a, b byName) int { return token.CompareFoldASCII(s.bytes(a.name), s.bytes(b.name)) })
 	return dst
 }
 
 func (s *scanner) find(in []byName, name text) (uint32, bool) {
-	i, ok := slices.BinarySearchFunc(in, s.bytes(name), func(e byName, name []byte) int { return compareFold(s.bytes(e.name), name) })
+	i, ok := slices.BinarySearchFunc(in, s.bytes(name), func(e byName, name []byte) int { return token.CompareFoldASCII(s.bytes(e.name), name) })
 	if !ok {
 		return 0, false
 	}
@@ -142,7 +144,7 @@ func (s *scanner) overlay() {
 
 func (s *scanner) matching(in []memberRecord, m memberRecord) (*memberRecord, bool) {
 	for i := range in {
-		if in[i].kind == m.kind && compareFold(s.bytes(in[i].name), s.bytes(m.name)) == 0 {
+		if in[i].kind == m.kind && token.CompareFoldASCII(s.bytes(in[i].name), s.bytes(m.name)) == 0 {
 			return &in[i], true
 		}
 	}

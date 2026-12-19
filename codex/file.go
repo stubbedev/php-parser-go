@@ -106,14 +106,15 @@ type signatureRecord struct {
 }
 
 type paramRecord struct {
-	name    text
-	native  types.ID
-	docType types.ID
-	out     types.ID
-	def     types.ID
-	span    ast.Span
-	flags   symbols.Flags
-	_       uint16
+	name        text
+	native      types.ID
+	docType     types.ID
+	out         types.ID
+	closureThis types.ID
+	def         types.ID
+	span        ast.Span
+	flags       symbols.Flags
+	_           uint16
 }
 
 type templateRecord struct {
@@ -353,13 +354,14 @@ type Param struct {
 
 func (p Param) r() *paramRecord { return &p.f.params[p.i] }
 
-func (p Param) Name() string         { return p.f.str(p.r().name) }
-func (p Param) Flags() symbols.Flags { return p.r().flags }
-func (p Param) Span() ast.Span       { return p.r().span }
-func (p Param) Native() types.Type   { return p.f.typ(p.r().native) }
-func (p Param) DocType() types.Type  { return p.f.typ(p.r().docType) }
-func (p Param) Out() types.Type      { return p.f.typ(p.r().out) }
-func (p Param) Default() types.Type  { return p.f.typ(p.r().def) }
+func (p Param) Name() string            { return p.f.str(p.r().name) }
+func (p Param) Flags() symbols.Flags    { return p.r().flags }
+func (p Param) Span() ast.Span          { return p.r().span }
+func (p Param) Native() types.Type      { return p.f.typ(p.r().native) }
+func (p Param) DocType() types.Type     { return p.f.typ(p.r().docType) }
+func (p Param) Out() types.Type         { return p.f.typ(p.r().out) }
+func (p Param) ClosureThis() types.Type { return p.f.typ(p.r().closureThis) }
+func (p Param) Default() types.Type     { return p.f.typ(p.r().def) }
 
 func (p Param) Type() types.Type {
 	if doc := p.DocType(); !doc.IsNil() {

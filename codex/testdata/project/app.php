@@ -69,3 +69,29 @@ class User {}
  * @method void reset()
  */
 class Magic extends Users {}
+
+/** @template TItem */
+trait Holds
+{
+    /** @return TItem */
+    public function held() { return null; }
+}
+
+class Shelf
+{
+    /** @use Holds<User> */
+    use Holds;
+
+    /** @return Base<int, User> */
+    public function items() { return new Users(); }
+
+    /** @return Base<int, User> */
+    public function rows() { return new Users(); }
+}
+
+class Cupboard extends Shelf
+{
+    public function items(): Users { return new Users(); }
+
+    public function rows(): Base { return new Users(); }
+}

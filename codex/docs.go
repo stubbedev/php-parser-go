@@ -30,10 +30,15 @@ var assertKinds = [...]struct {
 	kind AssertKind
 }{{phpdoc.TagAssert, Asserts}, {phpdoc.TagAssertIfTrue, AssertsIfTrue}, {phpdoc.TagAssertIfFalse, AssertsIfFalse}}
 
-var inheritKinds = [...]struct {
+type inheritTag struct {
 	tag  phpdoc.TagKind
 	kind InheritKind
-}{{phpdoc.TagExtends, InheritExtends}, {phpdoc.TagImplements, InheritImplements}, {phpdoc.TagUse, InheritUse}}
+}
+
+var (
+	useTag       = inheritTag{phpdoc.TagUse, InheritUse}
+	inheritKinds = [...]inheritTag{{phpdoc.TagExtends, InheritExtends}, {phpdoc.TagImplements, InheritImplements}, useTag}
+)
 
 var pseudoProperties = [...]struct {
 	tag    phpdoc.TagKind
@@ -147,23 +152,19 @@ func (s *scanner) aliases(doc *phpdoc.Doc) list {
 	return s.since(first, len(s.f.aliases))
 }
 
-func (s *scanner) inherits(doc *phpdoc.Doc) list {
-	first := len(s.f.inherits)
-	for _, k := range inheritKinds {
-		for t := range doc.TagsOf(k.tag) {
-			named := s.typeOrMixed(t.Type)
-			if named.Kind() != types.KindNamed {
-				s.issue(t.Type.Span(), fmt.Sprintf(errNotAClass, t.Type.Text()))
-				continue
-			}
-			args := len(s.f.ids)
-			for arg := range named.Elems() {
-				s.f.ids = append(s.f.ids, arg.ID())
-			}
-			s.f.inherits = append(s.f.inherits, inheritRecord{name: s.intern(named.Class()), args: s.since(args, len(s.f.ids)), kind: k.kind})
+func (s *scanner) inherit(doc *phpdoc.Doc, k inheritTag) {
+	for t := range doc.TagsOf(k.tag) {
+		named := s.typeOrMixed(t.Type)
+		if named.Kind() != types.KindNamed {
+			s.issue(t.Type.Span(), fmt.Sprintf(errNotAClass, t.Type.Text()))
+			continue
 		}
+		args := len(s.f.ids)
+		for arg := range named.Elems() {
+			s.f.ids = append(s.f.ids, arg.ID())
+		}
+		s.f.inherits = append(s.f.inherits, inheritRecord{name: s.intern(named.Class()), args: s.since(args, len(s.f.ids)), kind: k.kind})
 	}
-	return s.since(first, len(s.f.inherits))
 }
 
 func (s *scanner) typeTags(doc *phpdoc.Doc, kind phpdoc.TagKind) list {
