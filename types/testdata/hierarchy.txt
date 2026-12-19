@@ -1,0 +1,2 @@
+# A class, a tab, and a class it extends or implements.
+Child	Base

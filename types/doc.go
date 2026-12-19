@@ -1,0 +1,446 @@
+package types
+
+import (
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/stubbedev/php-parser-go/lexer"
+	"github.com/stubbedev/php-parser-go/phpdoc"
+	"github.com/stubbedev/php-parser-go/token"
+)
+
+type Scope interface {
+	Class(name string, at uint32) string
+	Template(name string) (Type, bool)
+	Alias(name string) (Type, bool)
+	Self() string
+	Parent() string
+}
+
+const (
+	errUnknownKeyword = "unknown type keyword %q"
+	errArguments      = "%s takes %d to %d type arguments, got %d"
+	errNotInClass     = "%s outside a class"
+	errVariable       = "variable %s is not a type"
+	errLiteral        = "reading the literal %s: %w"
+	errRangeBound     = "int range bound %s is neither an integer, min nor max"
+	errGenericBase    = "%s takes no type arguments"
+	errShapeBase      = "%s has no shape"
+	errCallableBase   = "%s has no signature"
+	errParamType      = "parameter %s has no type"
+	errType           = "%s: %w"
+	errEmptyType      = "empty type"
+
+	textThis     = wordThis
+	intBase      = 0
+	intBits      = 64
+	maxArguments = 2
+)
+
+var errNoType = errors.New(errEmptyType)
+
+type docReader struct {
+	a     *Arena
+	scope Scope
+	lower []byte
+}
+
+func (a *Arena) FromDoc(t phpdoc.Type, scope Scope) (Type, error) {
+	r := docReader{a: a, scope: scope}
+	out, err := r.read(t)
+	if err != nil {
+		return Type{}, fmt.Errorf(errType, t.String(), err)
+	}
+	return out, nil
+}
+
+func (r *docReader) word(text string) string {
+	r.lower = r.lower[:0]
+	for i := range len(text) {
+		r.lower = append(r.lower, token.LowerASCII(text[i]))
+	}
+	return string(r.lower)
+}
+
+func (r *docReader) read(t phpdoc.Type) (Type, error) {
+	a := r.a
+	switch t.Kind() {
+	case phpdoc.KindNone:
+		return Type{}, errNoType
+	case phpdoc.KindKeyword:
+		return r.keyword(t)
+	case phpdoc.KindName:
+		return r.name(t)
+	case phpdoc.KindVariable:
+		if t.Text() != textThis {
+			return Type{}, fmt.Errorf(errVariable, t.Text())
+		}
+		return r.self(t.Text(), This)
+	case phpdoc.KindInt, phpdoc.KindFloat, phpdoc.KindString:
+		return r.literal(t)
+	case phpdoc.KindNullable:
+		inner, err := r.read(t.Inner())
+		if err != nil {
+			return Type{}, err
+		}
+		return a.Union(inner, a.Null()), nil
+	case phpdoc.KindUnion:
+		parts, err := r.all(t.Elems())
+		if err != nil {
+			return Type{}, err
+		}
+		return a.Union(parts...), nil
+	case phpdoc.KindIntersection:
+		parts, err := r.all(t.Elems())
+		if err != nil {
+			return Type{}, err
+		}
+		return a.Intersection(parts...), nil
+	case phpdoc.KindArray:
+		inner, err := r.read(t.Inner())
+		if err != nil {
+			return Type{}, err
+		}
+		return a.Array(a.ArrayKey(), inner, MaybeEmpty), nil
+	case phpdoc.KindOffset:
+		parts, err := r.all(func(yield func(phpdoc.Type) bool) { _ = yield(t.Inner()) && yield(t.Key()) })
+		if err != nil {
+			return Type{}, err
+		}
+		return a.Operator(OffsetOf, parts...), nil
+	case phpdoc.KindGeneric:
+		return r.generic(t)
+	case phpdoc.KindShape:
+		return r.shape(t)
+	case phpdoc.KindCallable:
+		return r.callable(t)
+	case phpdoc.KindConditional:
+		return r.conditional(t)
+	case phpdoc.KindConstFetch:
+		return r.constFetch(t)
+	case phpdoc.KindVariance:
+		return r.read(t.Inner())
+	case phpdoc.KindWildcard:
+		return a.Mixed(MixedAny), nil
+	}
+	return Type{}, fmt.Errorf(errUnknownKeyword, t.Text())
+}
+
+func (r *docReader) all(elems func(func(phpdoc.Type) bool)) ([]Type, error) {
+	var out []Type
+	for e := range elems {
+		t, err := r.read(e)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, nil
+}
+
+func (r *docReader) self(text string, late Late) (Type, error) {
+	class := r.scope.Self()
+	if class == noText {
+		return Type{}, fmt.Errorf(errNotInClass, text)
+	}
+	return r.a.Named(class, late), nil
+}
+
+func (r *docReader) keyword(t phpdoc.Type) (Type, error) {
+	word := r.word(t.Text())
+	switch word {
+	case token.TextSelf:
+		return r.self(word, Exact)
+	case token.TextStatic:
+		return r.self(word, Static)
+	case token.TextParent:
+		parent := r.scope.Parent()
+		if parent == noText {
+			return Type{}, fmt.Errorf(errNotInClass, word)
+		}
+		return r.a.Named(parent, Exact), nil
+	}
+	build, ok := keywordTypes[word]
+	if !ok {
+		return Type{}, fmt.Errorf(errUnknownKeyword, t.Text())
+	}
+	return build(r.a), nil
+}
+
+func (r *docReader) name(t phpdoc.Type) (Type, error) {
+	text := t.Text()
+	if !strings.ContainsRune(text, token.CharBackslash) {
+		if tpl, ok := r.scope.Template(text); ok {
+			return r.a.Import(tpl), nil
+		}
+		if alias, ok := r.scope.Alias(text); ok {
+			return r.a.Import(alias), nil
+		}
+	}
+	class := r.scope.Class(text, t.Span().Start)
+	if strings.EqualFold(class, ClassClosure) {
+		return r.a.Callable(CallableSpec{Form: Closure}), nil
+	}
+	return r.a.Named(class, Exact), nil
+}
+
+func (r *docReader) literal(t phpdoc.Type) (Type, error) {
+	text := t.Text()
+	switch t.Kind() {
+	case phpdoc.KindInt:
+		v, err := strconv.ParseInt(text, intBase, intBits)
+		if err != nil {
+			return Type{}, fmt.Errorf(errLiteral, text, err)
+		}
+		return r.a.IntLit(v), nil
+	case phpdoc.KindFloat:
+		v, err := strconv.ParseFloat(text, intBits)
+		if err != nil {
+			return Type{}, fmt.Errorf(errLiteral, text, err)
+		}
+		return r.a.FloatLit(v), nil
+	}
+	v, ok := lexer.Unquote(text)
+	if !ok {
+		return Type{}, fmt.Errorf(errLiteral, text, errNoType)
+	}
+	return r.a.StringLit(v), nil
+}
+
+type generic struct {
+	min, max int
+	build    func(a *Arena, args []Type) Type
+}
+
+func (r *docReader) generic(t phpdoc.Type) (Type, error) {
+	base := t.Base()
+	if base.Kind() == phpdoc.KindName {
+		args, err := r.all(t.Elems())
+		if err != nil {
+			return Type{}, err
+		}
+		named, err := r.name(base)
+		if err != nil || named.Kind() != KindNamed {
+			return Type{}, fmt.Errorf(errGenericBase, base.Text())
+		}
+		return r.a.Named(named.Class(), Exact, args...), nil
+	}
+	word := r.word(base.Text())
+	if word == token.TextInt {
+		return r.intRange(t)
+	}
+	spec, ok := generics[word]
+	if !ok {
+		return Type{}, fmt.Errorf(errGenericBase, base.Text())
+	}
+	args, err := r.all(t.Elems())
+	if err != nil {
+		return Type{}, err
+	}
+	if len(args) < spec.min || len(args) > spec.max {
+		return Type{}, fmt.Errorf(errArguments, word, spec.min, spec.max, len(args))
+	}
+	return spec.build(r.a, args), nil
+}
+
+func (r *docReader) intRange(t phpdoc.Type) (Type, error) {
+	if t.Len() != maxArguments {
+		return Type{}, fmt.Errorf(errArguments, token.TextInt, maxArguments, maxArguments, t.Len())
+	}
+	var rng Range
+	i := 0
+	for bound := range t.Elems() {
+		v, has, err := r.bound(bound)
+		if err != nil {
+			return Type{}, err
+		}
+		if i == 0 {
+			rng.Min, rng.HasMin = v, has
+		} else {
+			rng.Max, rng.HasMax = v, has
+		}
+		i++
+	}
+	return r.a.IntRange(rng), nil
+}
+
+func (r *docReader) bound(t phpdoc.Type) (int64, bool, error) {
+	if t.Kind() == phpdoc.KindInt {
+		v, err := strconv.ParseInt(t.Text(), intBase, intBits)
+		if err != nil {
+			return 0, false, fmt.Errorf(errLiteral, t.Text(), err)
+		}
+		return v, true, nil
+	}
+	switch r.word(t.Text()) {
+	case phpdoc.KeywordMin, phpdoc.KeywordMax:
+		return 0, false, nil
+	}
+	return 0, false, fmt.Errorf(errRangeBound, t.Text())
+}
+
+func (r *docReader) shape(t phpdoc.Type) (Type, error) {
+	word := r.word(t.Base().Text())
+	spec := ShapeSpec{Unsealed: t.Unsealed()}
+	switch word {
+	case token.TextArray, phpdoc.KeywordNonEmptyArray:
+	case phpdoc.KeywordList, phpdoc.KeywordNonEmptyList:
+		spec.List = true
+	case token.TextObject:
+	default:
+		return Type{}, fmt.Errorf(errShapeBase, t.Base().Text())
+	}
+	next := int64(0)
+	for e := range t.Elems() {
+		if e.Kind() == phpdoc.KindShapeRest {
+			if err := r.rest(e, &spec); err != nil {
+				return Type{}, err
+			}
+			continue
+		}
+		key, err := r.shapeKey(e.Key(), next)
+		if err != nil {
+			return Type{}, err
+		}
+		if key.Kind() == KindIntLit {
+			next = max(next, key.IntValue()+1)
+		}
+		value, err := r.read(e.Value())
+		if err != nil {
+			return Type{}, err
+		}
+		spec.Items = append(spec.Items, r.a.ShapeItem(key, value, e.Optional()))
+	}
+	if word == token.TextObject {
+		return r.a.ObjectShape(spec.Items, spec.Unsealed), nil
+	}
+	return r.a.Shape(spec), nil
+}
+
+func (r *docReader) shapeKey(key phpdoc.Type, next int64) (Type, error) {
+	var text string
+	switch key.Kind() {
+	case phpdoc.KindNone:
+		return r.a.IntLit(next), nil
+	case phpdoc.KindInt:
+		return r.literal(key)
+	case phpdoc.KindString:
+		v, ok := lexer.Unquote(key.Text())
+		if !ok {
+			return Type{}, fmt.Errorf(errLiteral, key.Text(), errNoType)
+		}
+		text = v
+	default:
+		text = key.Text()
+	}
+	return r.a.ArrayKeyLit(text), nil
+}
+
+func (r *docReader) rest(e phpdoc.Type, spec *ShapeSpec) error {
+	args, err := r.all(e.Elems())
+	if err != nil {
+		return err
+	}
+	switch len(args) {
+	case 1:
+		spec.RestValue = args[0]
+	case maxArguments:
+		spec.RestKey, spec.RestValue = args[0], args[1]
+	}
+	return nil
+}
+
+func (r *docReader) callable(t phpdoc.Type) (Type, error) {
+	base := t.Base().Text()
+	var spec CallableSpec
+	switch r.word(base) {
+	case token.TextCallable:
+	case phpdoc.KeywordPureCallable:
+		spec.Pure = true
+	case phpdoc.KeywordClosure, phpdoc.KeywordQualifiedClosure:
+		spec.Form = Closure
+	case phpdoc.KeywordPureClosure:
+		spec.Form, spec.Pure = Closure, true
+	default:
+		return Type{}, fmt.Errorf(errCallableBase, base)
+	}
+	spec.Signature = true
+	for p := range t.Elems() {
+		param, err := r.param(p)
+		if err != nil {
+			return Type{}, err
+		}
+		spec.Params = append(spec.Params, param)
+	}
+	if ret := t.Return(); !ret.IsNil() {
+		out, err := r.read(ret)
+		if err != nil {
+			return Type{}, err
+		}
+		spec.Return = out
+	}
+	return r.a.Callable(spec), nil
+}
+
+func (r *docReader) param(p phpdoc.Type) (Type, error) {
+	spec := ParamSpec{ByRef: p.ByRef(), Variadic: p.Variadic(), Optional: p.Optional()}
+	if name := p.Name(); !name.IsNil() {
+		spec.Name = strings.TrimPrefix(name.Text(), string(rune(token.CharDollar)))
+	}
+	if inner := p.Inner(); !inner.IsNil() {
+		t, err := r.read(inner)
+		if err != nil {
+			return Type{}, err
+		}
+		spec.Type = t
+	} else {
+		spec.Type = r.a.Mixed(MixedAny)
+	}
+	return r.a.Param(spec), nil
+}
+
+func (r *docReader) conditional(t phpdoc.Type) (Type, error) {
+	spec := ConditionalSpec{Negated: t.Negated()}
+	subject := t.Subject()
+	if subject.Kind() == phpdoc.KindVariable {
+		spec.Subject = r.a.ParamRef(strings.TrimPrefix(subject.Text(), string(rune(token.CharDollar))))
+	} else {
+		s, err := r.read(subject)
+		if err != nil {
+			return Type{}, err
+		}
+		spec.Subject = s
+	}
+	for _, part := range [...]struct {
+		from phpdoc.Type
+		to   *Type
+	}{{t.Target(), &spec.Target}, {t.Then(), &spec.Then}, {t.Else(), &spec.Else}} {
+		out, err := r.read(part.from)
+		if err != nil {
+			return Type{}, err
+		}
+		*part.to = out
+	}
+	return r.a.Conditional(spec), nil
+}
+
+func (r *docReader) constFetch(t phpdoc.Type) (Type, error) {
+	name := t.Name().Text()
+	class := t.Class()
+	if class.IsNil() {
+		return r.a.ClassConst(noText, name), nil
+	}
+	owner, err := r.read(class)
+	if err != nil {
+		return Type{}, err
+	}
+	if owner.Kind() != KindNamed {
+		return Type{}, fmt.Errorf(errGenericBase, class.Text())
+	}
+	if strings.EqualFold(name, token.TextClass) {
+		return r.a.ClassStringLit(owner.Class()), nil
+	}
+	return r.a.ClassConst(owner.Class(), name), nil
+}

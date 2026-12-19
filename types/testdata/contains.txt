@@ -1,0 +1,59 @@
+# A container type, a tab, an input type, a tab, and whether the container holds every value of the input.
+mixed	int|null	yes
+int	int<0, 5>	yes
+int<0, 5>	int	no
+int<0, 5>	3	yes
+int<0, 5>	6	no
+bool	true	yes
+true|false	bool	yes
+int|string	array-key	yes
+array-key	int|string	yes
+string	numeric-string	yes
+numeric-string	string	no
+non-empty-string	'a'	yes
+non-empty-string	''	no
+non-falsy-string	'0'	no
+numeric-string	'12'	yes
+numeric	'12'|1|2.5	yes
+scalar	int|bool|string	yes
+string	Foo::class	yes
+class-string<Base>	Child::class	yes
+class-string<Child>	Base::class	no
+Base	Child	yes
+Child	Base	no
+object	Child	yes
+Base|null	Child|null	yes
+static	$this	yes
+static	App\Model	no
+App\Model	static	yes
+Box<Base>	Box<Base>	yes
+Box<Base>	Box<Child>	no
+array<int>	list<int>	yes
+list<int>	array<int>	no
+array<string, int>	array{a: int, b: int}	yes
+array<string, int>	array{a: int, b: string}	no
+non-empty-array<int>	array<int>	no
+array{a: int}	array{a: int}	yes
+array{a: int}	array{a: int, b: int}	no
+array{a: int, ...}	array{a: int, b: int}	yes
+array{a: int, b?: int}	array{a: int}	yes
+array{a: int}	array{a?: int}	no
+list<int>	list{1, 2}	yes
+iterable<int, string>	list<string>	yes
+iterable<string, int>	list<int>	no
+callable	Closure	yes
+callable(int): string	callable(int): string	yes
+callable(int): string	callable(mixed): string	yes
+callable(mixed): string	callable(int): string	no
+callable(int): mixed	callable(int): string	yes
+callable	callable-string	yes
+non-empty-mixed	'a'	yes
+non-empty-mixed	0	no
+non-empty-mixed	1	yes
+T	T	yes
+int	T	no
+mixed	T	yes
+int|string	key-of<T>	yes
+A&B	A&B	yes
+A	A&B	yes
+A&B	A	no

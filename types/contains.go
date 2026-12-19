@@ -1,0 +1,548 @@
+package types
+
+import (
+	"strings"
+
+	"github.com/stubbedev/php-parser-go/lexer"
+)
+
+type Hierarchy interface {
+	Extends(class, ancestor string) bool
+	Filter(class string) ClassFilter
+	Final(class string) bool
+	Invokable(class string) bool
+	Lift(dst *Arena, named Type, ancestor string) (Type, bool)
+	Variance(class string, i int) Variance
+	Property(dst *Arena, class, name string) (Type, bool)
+}
+
+type Checker struct {
+	h       Hierarchy
+	scratch *Arena
+	depth   int
+}
+
+func NewChecker(h Hierarchy) *Checker { return &Checker{h: h, scratch: NewArena()} }
+
+func (c *Checker) Contains(container, input Type) bool {
+	c.depth++
+	defer func() {
+		if c.depth--; c.depth == 0 {
+			c.scratch.Reset()
+		}
+	}()
+	return c.contains(container, input)
+}
+
+func (c *Checker) contains(container, input Type) bool {
+	if container.IsNil() {
+		return true
+	}
+	if input.IsNil() {
+		return c.contains(container, c.scratch.Mixed(MixedAny))
+	}
+	for x := range input.Atoms() {
+		if !c.atomIn(container, x) {
+			return false
+		}
+	}
+	return true
+}
+
+func (c *Checker) atomIn(container, x Type) bool {
+	if x.Kind() == KindNever {
+		return true
+	}
+	for y := range container.Atoms() {
+		if c.atom(y, x) {
+			return true
+		}
+	}
+	if parts, n := c.split(x); n > 0 {
+		for _, part := range parts[:n] {
+			if !c.atomIn(container, part) {
+				return false
+			}
+		}
+		return true
+	}
+	switch x.Kind() {
+	case KindTemplate:
+		return c.contains(container, x.Bound())
+	case KindConditional:
+		return c.contains(container, x.Then()) && c.contains(container, x.Else())
+	case KindIntersection:
+		for part := range x.Elems() {
+			if c.contains(container, part) {
+				return true
+			}
+		}
+	case KindOperator, KindClassConst, KindAlias:
+		return c.contains(container, c.upperBound(x))
+	}
+	return false
+}
+
+func (c *Checker) split(x Type) ([maxSplit]Type, int) {
+	s := c.scratch
+	switch x.Kind() {
+	case KindBool:
+		return [maxSplit]Type{s.True(), s.False()}, 2
+	case KindArrayKey:
+		return [maxSplit]Type{s.Int(), s.String(0)}, 2
+	case KindScalar:
+		if x.Truthy() {
+			return [maxSplit]Type{}, 0
+		}
+		return [maxSplit]Type{s.Bool(), s.Int(), s.Float(), s.String(0)}, 4
+	case KindNumeric:
+		return [maxSplit]Type{s.Int(), s.Float(), s.String(Numeric)}, 3
+	}
+	return [maxSplit]Type{}, 0
+}
+
+func (c *Checker) upperBound(x Type) Type {
+	s := c.scratch
+	if x.Kind() != KindOperator {
+		return s.Mixed(MixedAny)
+	}
+	switch x.Operator() {
+	case KeyOf:
+		return s.ArrayKey()
+	case IntMask, IntMaskOf:
+		return s.Int()
+	case PropertiesOf:
+		return s.Array(s.String(0), s.Mixed(MixedAny), MaybeEmpty)
+	case New:
+		return s.Object()
+	}
+	return s.Mixed(MixedAny)
+}
+
+func (c *Checker) atom(y, x Type) bool {
+	if y.Kind() == x.Kind() && Equal(y, x) {
+		return true
+	}
+	switch y.Kind() {
+	case KindMixed:
+		return c.inMixed(y.Mixed(), x)
+	case KindBool:
+		return boolKinds.has(x.Kind())
+	case KindInt:
+		return intKinds.has(x.Kind()) && rangeContains(y.Range(), x.Range())
+	case KindFloat:
+		return floatKinds.has(x.Kind())
+	case KindString:
+		return stringIn(y.StringFlags(), x)
+	case KindStringLit:
+		return x.Kind() == KindClassStringLit && x.Class() == y.Literal()
+	case KindClassString:
+		return c.inClassString(y, x)
+	case KindClassStringLit:
+		return x.Kind() == KindClassStringLit && strings.EqualFold(x.Class(), y.Class())
+	case KindScalar:
+		return scalarIn(y, x)
+	case KindNumeric:
+		return numericKinds.has(x.Kind()) || isNumericString(x)
+	case KindArrayKey:
+		return arrayKeyKinds.has(x.Kind())
+	case KindResource:
+		return x.Kind() == KindResource && (y.Resource() == AnyResource || y.Resource() == x.Resource())
+	case KindObject:
+		return objectKinds.has(x.Kind()) || x.Kind() == KindCallable && x.Form() == Closure
+	case KindObjectShape:
+		return c.inObjectShape(y, x)
+	case KindNamed:
+		return c.inNamed(y, x)
+	case KindEnumCase:
+		return x.Kind() == KindEnumCase && strings.EqualFold(x.Class(), y.Class()) && x.Name() == y.Name()
+	case KindIntersection:
+		for part := range y.Elems() {
+			if !c.atomIn(part, x) {
+				return false
+			}
+		}
+		return true
+	case KindArray:
+		return c.inArray(y, x)
+	case KindList:
+		return c.inList(y, x)
+	case KindShape:
+		return c.inShape(y, x)
+	case KindIterable:
+		return c.inIterable(y, x)
+	case KindCallable:
+		return c.inCallable(y, x)
+	case KindConditional:
+		return c.atomIn(y.Then(), x) && c.atomIn(y.Else(), x)
+	}
+	return false
+}
+
+func (c *Checker) inMixed(k MixedKind, x Type) bool {
+	switch k {
+	case MixedAny:
+		return true
+	case MixedNonNull:
+		switch x.Kind() {
+		case KindNull, KindVoid:
+			return false
+		case KindMixed:
+			return x.Mixed() == MixedNonNull || x.Mixed() == MixedTruthy
+		case KindTemplate:
+			return c.atomIn(c.scratch.Mixed(MixedNonNull), x.Bound())
+		}
+		return true
+	case MixedTruthy:
+		return atomTruth(x) == AlwaysTruthy
+	}
+	return atomTruth(x) == AlwaysFalsy
+}
+
+func rangeContains(outer, inner Range) bool {
+	if outer.HasMin && (!inner.HasMin || inner.Min < outer.Min) {
+		return false
+	}
+	return !outer.HasMax || inner.HasMax && inner.Max <= outer.Max
+}
+
+const (
+	satisfiedByClassNames = NonEmpty | NonFalsy | Literal
+	maxSplit              = 4
+)
+
+func stringIn(want StringFlags, x Type) bool {
+	switch x.Kind() {
+	case KindString:
+		return x.StringFlags()&want == want
+	case KindStringLit:
+		return literalFlags(x.Literal())&want == want
+	case KindClassStringLit:
+		return want&^satisfiedByClassNames == 0
+	case KindClassString:
+		return want&^(NonEmpty|NonFalsy) == 0
+	}
+	return false
+}
+
+func literalFlags(v string) StringFlags {
+	f := Literal
+	if v != noText {
+		f |= NonEmpty
+	}
+	if v != noText && v != falsyDigit {
+		f |= NonFalsy
+	}
+	if lexer.IsNumeric(v) {
+		f |= Numeric
+	}
+	if strings.ToLower(v) == v {
+		f |= Lowercase
+	}
+	if strings.ToUpper(v) == v {
+		f |= Uppercase
+	}
+	return f
+}
+
+func isNumericString(x Type) bool {
+	switch x.Kind() {
+	case KindString:
+		return x.StringFlags()&Numeric != 0
+	case KindStringLit:
+		return lexer.IsNumeric(x.Literal())
+	}
+	return false
+}
+
+func scalarIn(y, x Type) bool {
+	if !scalarKinds.has(x.Kind()) && !isNumericString(x) {
+		return false
+	}
+	return !y.Truthy() || atomTruth(x) == AlwaysTruthy
+}
+
+func filterIn(want, got ClassFilter) bool { return want == AnyClass || want == got }
+
+func (c *Checker) inClassString(y, x Type) bool {
+	switch x.Kind() {
+	case KindClassStringLit:
+		if !filterIn(y.Filter(), c.h.Filter(x.Class())) {
+			return false
+		}
+		of := y.Of()
+		return of.IsNil() || c.atomIn(of, c.scratch.Named(x.Class(), Exact))
+	case KindClassString:
+		if !filterIn(y.Filter(), x.Filter()) {
+			return false
+		}
+		of := y.Of()
+		return of.IsNil() || !x.Of().IsNil() && c.contains(of, x.Of())
+	}
+	return false
+}
+
+func (c *Checker) inNamed(y, x Type) bool {
+	switch x.Kind() {
+	case KindEnumCase:
+		return c.h.Extends(x.Class(), y.Class())
+	case KindCallable:
+		return x.Form() == Closure && c.h.Extends(ClassClosure, y.Class())
+	case KindNamed:
+	default:
+		return false
+	}
+	if !c.h.Extends(x.Class(), y.Class()) {
+		return false
+	}
+	if y.Late() != Exact && x.Late() == Exact && !c.h.Final(x.Class()) {
+		return false
+	}
+	if y.Len() == 0 {
+		return true
+	}
+	lifted, ok := c.h.Lift(c.scratch, x, y.Class())
+	if !ok || lifted.Len() == 0 {
+		return true
+	}
+	for i := range min(y.Len(), lifted.Len()) {
+		want, got := y.At(i), lifted.At(i)
+		var fits bool
+		switch c.h.Variance(y.Class(), i) {
+		case Covariant:
+			fits = c.contains(want, got)
+		case Contravariant:
+			fits = c.contains(got, want)
+		default:
+			fits = c.contains(want, got) && c.contains(got, want)
+		}
+		if !fits {
+			return false
+		}
+	}
+	return true
+}
+
+func (c *Checker) inObjectShape(y, x Type) bool {
+	switch x.Kind() {
+	case KindObjectShape:
+		return c.shapeItemsIn(y, x)
+	case KindNamed:
+		for item := range y.Elems() {
+			prop, ok := c.h.Property(c.scratch, x.Class(), item.Key().Literal())
+			if !ok {
+				if item.Optional() {
+					continue
+				}
+				return false
+			}
+			if !c.contains(item.Value(), prop) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+func (c *Checker) inArray(y, x Type) bool {
+	if y.NonEmpty() && !x.NonEmpty() {
+		return false
+	}
+	switch x.Kind() {
+	case KindArray, KindList, KindShape:
+	default:
+		return false
+	}
+	key, value := c.arrayParams(x)
+	return c.contains(y.Key(), key) && c.contains(y.Value(), value)
+}
+
+func (c *Checker) inList(y, x Type) bool {
+	if y.NonEmpty() && !x.NonEmpty() || !x.IsList() {
+		return false
+	}
+	_, value := c.arrayParams(x)
+	return c.contains(y.Value(), value)
+}
+
+func (c *Checker) inIterable(y, x Type) bool {
+	switch x.Kind() {
+	case KindArray, KindList, KindShape:
+		key, value := c.arrayParams(x)
+		return c.contains(y.Key(), key) && c.contains(y.Value(), value)
+	case KindIterable:
+		return c.contains(y.Key(), x.Key()) && c.contains(y.Value(), x.Value())
+	case KindNamed:
+		lifted, ok := c.h.Lift(c.scratch, x, ClassTraversable)
+		if !ok {
+			return false
+		}
+		if lifted.Len() < traversableArgs {
+			return isMixed(y.Key()) && isMixed(y.Value())
+		}
+		return c.contains(y.Key(), lifted.At(0)) && c.contains(y.Value(), lifted.At(1))
+	}
+	return false
+}
+
+const traversableArgs = 2
+
+func (c *Checker) arrayParams(x Type) (Type, Type) {
+	s := c.scratch
+	switch x.Kind() {
+	case KindArray:
+		return x.Key(), x.Value()
+	case KindList:
+		return s.IntRange(Range{HasMin: true}), x.Value()
+	}
+	return s.shapeParams(x)
+}
+
+func (c *Checker) inShape(y, x Type) bool {
+	switch x.Kind() {
+	case KindShape:
+		if y.IsList() && !x.IsList() {
+			return false
+		}
+		return c.shapeItemsIn(y, x)
+	case KindArray, KindList:
+		if !y.Unsealed() || y.IsList() && x.Kind() != KindList {
+			return false
+		}
+		key, value := c.arrayParams(x)
+		for item := range y.Elems() {
+			if !item.Optional() || !c.contains(item.Value(), value) {
+				return false
+			}
+		}
+		restKey, restValue := c.restParams(y)
+		return c.contains(restKey, key) && c.contains(restValue, value)
+	}
+	return false
+}
+
+func (c *Checker) restParams(shape Type) (Type, Type) {
+	s := c.scratch
+	key, value := shape.Key(), shape.Value()
+	if key.IsNil() {
+		key = s.ArrayKey()
+		if shape.IsList() {
+			key = s.IntRange(Range{HasMin: true})
+		}
+	}
+	if value.IsNil() {
+		value = s.Mixed(MixedAny)
+	}
+	return key, value
+}
+
+func findItem(shape, key Type) (Type, bool) {
+	for item := range shape.Elems() {
+		if Equal(item.Key(), key) {
+			return item, true
+		}
+	}
+	return Type{}, false
+}
+
+func (c *Checker) shapeItemsIn(y, x Type) bool {
+	for want := range y.Elems() {
+		got, ok := findItem(x, want.Key())
+		switch {
+		case ok:
+			if got.Optional() && !want.Optional() || !c.contains(want.Value(), got.Value()) {
+				return false
+			}
+		case !want.Optional():
+			return false
+		case x.Unsealed():
+			_, restValue := c.restParams(x)
+			if !c.contains(want.Value(), restValue) {
+				return false
+			}
+		}
+	}
+	for got := range x.Elems() {
+		if _, ok := findItem(y, got.Key()); ok {
+			continue
+		}
+		if !y.Unsealed() {
+			return false
+		}
+		restKey, restValue := c.restParams(y)
+		if !c.contains(restKey, got.Key()) || !c.contains(restValue, got.Value()) {
+			return false
+		}
+	}
+	if !x.Unsealed() {
+		return true
+	}
+	if !y.Unsealed() {
+		return false
+	}
+	yKey, yValue := c.restParams(y)
+	xKey, xValue := c.restParams(x)
+	return c.contains(yKey, xKey) && c.contains(yValue, xValue)
+}
+
+func (c *Checker) inCallable(y, x Type) bool {
+	switch x.Kind() {
+	case KindCallable:
+	case KindNamed:
+		closure := strings.EqualFold(x.Class(), ClassClosure)
+		if y.Form() == Closure && !closure || y.Pure() || y.HasSignature() {
+			return false
+		}
+		return closure || c.h.Invokable(x.Class())
+	case KindString:
+		return y.Form() == AnyCallable && !y.Pure() && !y.HasSignature() && x.StringFlags()&CallableString != 0
+	default:
+		return false
+	}
+	if y.Form() == Closure && x.Form() != Closure || y.Pure() && !x.Pure() {
+		return false
+	}
+	if !y.HasSignature() {
+		return true
+	}
+	if !x.HasSignature() {
+		return false
+	}
+	return c.signatureIn(y, x)
+}
+
+func (c *Checker) signatureIn(y, x Type) bool {
+	required := 0
+	for p := range x.Elems() {
+		if !p.Optional() && !p.Variadic() {
+			required++
+		}
+	}
+	if required > y.Len() {
+		return false
+	}
+	for i := range y.Len() {
+		got, ok := paramAt(x, i)
+		if !ok {
+			return false
+		}
+		if !c.contains(got.ParamType(), y.At(i).ParamType()) {
+			return false
+		}
+	}
+	if ret := y.Return(); !ret.IsNil() && ret.Kind() != KindVoid {
+		return c.contains(ret, x.Return())
+	}
+	return true
+}
+
+func paramAt(callable Type, i int) (Type, bool) {
+	if i < callable.Len() {
+		return callable.At(i), true
+	}
+	if n := callable.Len(); n > 0 && callable.At(n-1).Variadic() {
+		return callable.At(n - 1), true
+	}
+	return Type{}, false
+}

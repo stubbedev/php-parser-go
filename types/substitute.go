@@ -1,0 +1,74 @@
+package types
+
+type Binding func(template Type) (Type, bool)
+
+func (a *Arena) Substitute(t Type, bind Binding) Type {
+	if t.IsNil() {
+		return t
+	}
+	if t.Kind() == KindTemplate {
+		if bound, ok := bind(t); ok {
+			return a.Import(bound)
+		}
+	}
+	if t.IsUnion() {
+		mark := len(a.parts)
+		for atom := range t.Atoms() {
+			sub := a.Substitute(atom, bind)
+			a.parts = append(a.parts, sub)
+		}
+		out := a.Union(a.parts[mark:]...)
+		a.parts = a.parts[:mark]
+		return out
+	}
+	src := *t.n()
+	n := src
+	f := layouts[n.kind]
+	changed := t.a != a
+	for _, field := range [...]struct {
+		has fields
+		at  *uint32
+	}{{typeA, &n.a}, {typeB, &n.b}, {typeE, &n.e}} {
+		if !f.has(field.has) || *field.at == 0 {
+			continue
+		}
+		child := t.child(*field.at)
+		sub := a.Substitute(child, bind)
+		changed = changed || sub.a != child.a || sub.id != child.id
+		*field.at = uint32(sub.id)
+	}
+	if !f.has(listCD) {
+		if !changed {
+			return t
+		}
+		return a.rebuilt(t, n)
+	}
+	mark := len(a.parts)
+	for child := range t.Elems() {
+		sub := a.Substitute(child, bind)
+		changed = changed || sub.a != child.a || sub.id != child.id
+		a.parts = append(a.parts, sub)
+	}
+	defer func() { a.parts = a.parts[:mark] }()
+	if !changed {
+		return t
+	}
+	if f.has(textAB) {
+		n.a, n.b = a.intern(t.text())
+	}
+	if f.has(textCD) {
+		n.c, n.d = a.intern(t.second())
+	}
+	return a.withList(n, a.parts[mark:])
+}
+
+func (a *Arena) rebuilt(from Type, n node) Type {
+	f := layouts[n.kind]
+	if f.has(textAB) {
+		n.a, n.b = a.intern(from.text())
+	}
+	if f.has(textCD) {
+		n.c, n.d = a.intern(from.second())
+	}
+	return a.add(n)
+}

@@ -1,0 +1,87 @@
+# A doc type, a tab, and its canonical form.
+int	int
+integer	int
+?Foo	Foo|null
+int|string|null	int|string|null
+string|int	int|string
+positive-int	int<1, max>
+non-zero-int	int<min, -1>|int<1, max>
+int<0, 10>	int<0, 10>
+int<min, 5>	int<min, 5>
+int<3, 3>	3
+non-empty-string	non-empty-string
+truthy-string	non-falsy-string
+numeric-string	numeric-string
+'a'|'b'	'a'|'b'
+"it's"	'it\'s'
+1.5|2	2|1.5
+array	array
+array<string>	array<string>
+array<int, string>	array<int, string>
+non-empty-array<int, Foo>	non-empty-array<int, Foo>
+list<int>	list<int>
+Foo[]	array<Foo>
+array{a: int, 'b c'?: string, 0: bool}	array{a: int, 'b c'?: string, 0: bool}
+array{int, string}	array{0: int, 1: string}
+list{int, string}	list{0: int, 1: string}
+array{a: int, ...}	array{a: int, ...}
+array{a: int, ...<string, bool>}	array{a: int, ...<string, bool>}
+array{'1': int}	array{1: int}
+object{foo: int}	object{foo: int}
+iterable<int, string>	iterable<int, string>
+iterable	iterable
+callable	callable
+callable(int, string=): void	callable(int, string=): void
+\Closure(Foo &$a, int ...$rest): ?Bar	Closure(Foo &$a, int ...$rest): (Bar|null)
+Closure	Closure
+pure-callable	pure-callable
+class-string	class-string
+class-string<Foo>	class-string<Foo>
+interface-string	interface-string
+Foo::class	Foo::class
+Foo::BAR	Foo::BAR
+Foo::BAR_*	Foo::BAR_*
+FILTER_*	FILTER_*
+self	App\Model
+static	static(App\Model)
+$this	$this(App\Model)
+parent	App\Base
+T	T
+T|null	T|null
+Collection<int, T>	Collection<int, T>
+key-of<T>	key-of<T>
+value-of<array{a: int}>	value-of<array{a: int}>
+T[K]	T[K]
+(T is int ? string : bool)	(T is int ? string : bool)
+($x is not null ? int : null)	($x is not null ? int : null)
+A&B	A&B
+(A&B)|null	(A&B)|null
+mixed	mixed
+non-empty-mixed	non-empty-mixed
+never-return	never
+number	int|float
+scalar	scalar
+array-key	array-key
+resource	resource
+closed-resource	closed-resource
+true|false	bool
+bool|true	bool
+int|positive-int	int
+1|2|int<3, 5>	int<1, 5>
+int<0, 5>|int<7, 9>	int<0, 5>|int<7, 9>
+int<0, 5>|int<6, 9>	int<0, 9>
+string|non-empty-string	string
+non-empty-string|'a'	non-empty-string
+non-empty-string|''	non-empty-string|''
+mixed|int	mixed
+never|int	int
+array-key|int|string	array-key
+list<int>|list<string>	list<int|string>
+list<int>|array<string, int>	array<int<0, max>|string, int>
+array{a: int}|array{a: string, b: bool}	array{a: int|string, b?: bool}
+array{}|array{a: int}	array{a?: int}
+array{}|list<int>	list<int>
+Foo<int>|Foo<string>	Foo<int|string>
+object|Foo	object
+Foo|Foo	Foo
+float|1.5	float

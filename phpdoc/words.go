@@ -86,6 +86,7 @@ const (
 	KeywordNonEmptyScalar          = "non-empty-scalar"
 	KeywordStringAndStringable     = "__stringandstringable"
 	KeywordClosure                 = "closure"
+	KeywordQualifiedClosure        = string(rune(token.CharBackslash)) + KeywordClosure
 	KeywordPureClosure             = "pure-closure"
 )
 
@@ -96,7 +97,7 @@ var keywords = set(
 
 var shapeKeywords = set(token.TextArray, KeywordList, token.TextObject, KeywordNonEmptyArray, KeywordNonEmptyList)
 
-var callableKeywords = set(token.TextCallable, KeywordPureCallable, KeywordClosure, string(rune(token.CharBackslash))+KeywordClosure, KeywordPureClosure)
+var callableKeywords = set(token.TextCallable, KeywordPureCallable, KeywordClosure, KeywordQualifiedClosure, KeywordPureClosure)
 
 func set(words ...string) map[string]struct{} {
 	m := make(map[string]struct{}, len(words))
