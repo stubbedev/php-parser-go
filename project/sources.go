@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"slices"
 	"sync"
+	"sync/atomic"
+	"unsafe"
 
 	"github.com/stubbedev/php-parser-go/composer"
 	"github.com/stubbedev/php-parser-go/hostfs"
@@ -82,47 +84,33 @@ func within(dir, p string) bool {
 }
 
 func (x *Index) Parse(fsys fs.FS, files []string) error {
-	type result struct {
-		path  string
-		table *symbols.Table
-		err   error
-	}
-	paths := make(chan string)
-	results := make(chan result)
+	tables := make([]*symbols.Table, len(files))
+	errs := make([]error, len(files))
+	var next atomic.Int64
 	var workers sync.WaitGroup
-	for range runtime.GOMAXPROCS(0) {
+	for range min(runtime.GOMAXPROCS(0), len(files)) {
 		workers.Go(func() {
-			for p := range paths {
-				t, err := build(fsys, p, x.version)
-				results <- result{p, t, err}
+			r := hostfs.NewReader(fsys)
+			for i := next.Add(1) - 1; i < int64(len(files)); i = next.Add(1) - 1 {
+				tables[i], errs[i] = build(r, files[i], x.version)
 			}
 		})
 	}
-	go func() {
-		for _, f := range files {
-			paths <- f
+	workers.Wait()
+	for i, t := range tables {
+		if t != nil {
+			x.Set(files[i], t)
 		}
-		close(paths)
-		workers.Wait()
-		close(results)
-	}()
-	var errs []error
-	for r := range results {
-		if r.err != nil {
-			errs = append(errs, r.err)
-			continue
-		}
-		x.Set(r.path, r.table)
 	}
 	return errors.Join(errs...)
 }
 
-func build(fsys fs.FS, name string, version token.Version) (*symbols.Table, error) {
-	src, err := hostfs.ReadString(fsys, name)
+func build(r *hostfs.Reader, name string, version token.Version) (*symbols.Table, error) {
+	data, err := r.Read(name)
 	if err != nil {
 		return nil, fmt.Errorf(errReading, name, err)
 	}
-	table, err := symbols.Parse(src, version)
+	table, err := symbols.Parse(unsafe.String(unsafe.SliceData(data), len(data)), version) //nolint:gosec // symbols.Parse keeps no part of the source, and the buffer is not reused before it returns
 	if err != nil {
 		return nil, fmt.Errorf(errParsing, name, err)
 	}

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unsafe"
 
 	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/consteval"
@@ -299,4 +300,18 @@ func BenchmarkSymbols(b *testing.B) {
 			}
 		}
 	})
+}
+
+func TestParseKeepsNoPartOfTheSource(t *testing.T) {
+	buf := []byte(sample)
+	table, err := symbols.Parse(unsafe.String(unsafe.SliceData(buf), len(buf)), token.Latest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range buf {
+		buf[i] = 'x'
+	}
+	if got, want := describe(table, sample), describe(build(t, sample), sample); !slices.Equal(got, want) {
+		t.Errorf("the table changed with its source:\n got %q\nwant %q", got, want)
+	}
 }
