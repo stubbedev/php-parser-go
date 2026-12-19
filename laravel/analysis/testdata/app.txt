@@ -45,13 +45,17 @@ eloquent.php:31 $published = Post::published() => App\Builders\PostBuilder
 eloquent.php:32 $instance = $user->where('email', 'x') => Illuminate\Database\Eloquent\Builder<App\Models\User>
 eloquent.php:37 $created = \App\Models\Comment::create([]) => App\Models\Comment
 eloquent.php:38 $selected = User::select('a', 'b') => Illuminate\Database\Eloquent\Builder<App\Models\User>
-eloquent.php:39 $relationFirst = $user->posts()->first() => 
-eloquent.php:40 $relationCreate = $user->posts()->create([]) => 
+eloquent.php:39 $relationFirst = $user->posts()->first() => App\Models\Post|null
+eloquent.php:40 $relationCreate = $user->posts()->create([]) => App\Models\Post
 eloquent.php:13:30 invalid-argument argument $flag of App\Models\User::active expects bool, 'no' given
-factories.php:10 $one = User::factory()->create() => App\Models\User
-factories.php:11 $admin = User::factory()->admin()->create() => App\Models\User
-factories.php:12 $many = User::factory()->count(3)->create() => Illuminate\Database\Eloquent\Collection<int, App\Models\User>
-factories.php:13 $counted = User::factory(2)->create() => Illuminate\Database\Eloquent\Collection<int, App\Models\User>
-factories.php:14 $route = $request->route('user')->id => 
-factories.php:15 $current = $request->route() => Illuminate\Routing\Route|null
-factories.php:16 $table = $responses->table([]) => string
+factories.php:11 $one = User::factory()->create() => App\Models\User
+factories.php:12 $admin = User::factory()->admin()->create() => App\Models\User
+factories.php:13 $many = User::factory()->count(3)->create() => Illuminate\Database\Eloquent\Collection<int, App\Models\User>
+factories.php:14 $counted = User::factory(2)->create() => Illuminate\Database\Eloquent\Collection<int, App\Models\User>
+factories.php:15 $route = $request->route('user')->id => 
+factories.php:16 $current = $request->route() => Illuminate\Routing\Route|null
+factories.php:17 $table = $responses->table([]) => string
+factories.php:18 $profile = Profile::factory()->create() => App\Models\Profile
+factories.php:19 $profiles = Profile::factory(2)->create() => Illuminate\Database\Eloquent\Collection<int, App\Models\Profile>
+macros.php:10 $response = $this => Illuminate\Testing\TestResponse
+macros.php:14 $manager = $this => Illuminate\Auth\AuthManager

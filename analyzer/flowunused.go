@@ -79,7 +79,8 @@ func (u *variableUses) call(c ast.Call) {
 	if !ok {
 		return
 	}
-	switch strings.ToLower(name) {
+	var buf [foldBuffer]byte
+	switch string(token.AppendLowerASCII(buf[:0], name)) {
 	case functionExtract, functionGetDefinedVars:
 		u.opaque = true
 	case functionFuncGetArgs, functionFuncGetArg, functionFuncNumArgs:

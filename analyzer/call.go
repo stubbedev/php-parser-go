@@ -57,18 +57,28 @@ type bound struct {
 }
 
 type declared struct {
-	member codex.Member
-	look   codex.Lookup
-	class  codex.Class
-	ok     bool
+	member   codex.Member
+	look     codex.Lookup
+	class    codex.Class
+	receiver types.Type
+	name     string
+	kind     CallKind
+	ok       bool
 }
 
-func (a *Analyzer) declaredMethod(k codex.Class, name string) declared {
-	look, ok := k.Method(name)
-	if !ok {
-		return declared{}
+func (a *Analyzer) declaredMethod(kind CallKind, k codex.Class, receiver types.Type, name string) declared {
+	d := declared{class: k, receiver: receiver, name: name, kind: kind}
+	if look, ok := k.Method(name); ok {
+		d.member, d.look, d.ok = look.Member(), look, true
 	}
-	return declared{member: look.Member(), look: look, class: k, ok: true}
+	return d
+}
+
+func (a *Analyzer) declaredParams(d declared) []parameter {
+	if d.kind == FunctionCall {
+		return a.memberParams(d.member)
+	}
+	return a.lookupParams(d.class, d.look)
 }
 
 func (d declared) byRef(i int, name string) bool {
@@ -101,6 +111,9 @@ func (a *Analyzer) arguments(list ast.ArgList, s *scope, d declared) []argument 
 		if !arg.Name().IsNil() {
 			at.name = arg.Name().Span().Text(a.src.Text)
 		}
+		if k := arg.Value().Kind(); k == ast.KindClosure || k == ast.KindArrowFunction {
+			a.closureThis = a.boundThis(d, i, at.name, a.argBuf[mark:])
+		}
 		v, isVariable := ast.As[ast.Variable](arg.Value())
 		switch {
 		case isVariable && d.byRef(i, at.name):
@@ -116,6 +129,69 @@ func (a *Analyzer) arguments(list ast.ArgList, s *scope, d declared) []argument 
 		a.argBuf = append(a.argBuf, at)
 	}
 	return a.argBuf[mark:len(a.argBuf):len(a.argBuf)]
+}
+
+func (a *Analyzer) boundThis(d declared, i int, name string, prior []argument) types.Type {
+	if t, ok := a.extendedThis(d, i, prior); ok {
+		return t
+	}
+	if !d.ok {
+		return types.Type{}
+	}
+	c := callee{params: a.declaredParams(d), receiver: d.receiver}
+	j, ok := c.paramIndex(i, name)
+	if !ok {
+		return types.Type{}
+	}
+	this := a.closureThisOf(d, j)
+	if this.IsNil() {
+		return types.Type{}
+	}
+	if d.kind != FunctionCall && !d.receiver.IsNil() {
+		c.class = d.class.Binding(a.arena, d.receiver)
+	}
+	var binds []bound
+	for j, arg := range prior {
+		if q, ok := c.paramFor(j, arg.name); ok && !arg.unpack {
+			a.infer(q.typ, arg.typ, &binds)
+		}
+	}
+	return a.expand(a.bind(this, binds, c))
+}
+
+func (a *Analyzer) closureThisOf(d declared, i int) types.Type {
+	if d.kind == FunctionCall {
+		return a.arena.Import(d.member.Param(i).ClosureThis())
+	}
+	return d.look.ParamClosureThis(a.arena, i)
+}
+
+func (a *Analyzer) extendedThis(d declared, i int, prior []argument) (types.Type, bool) {
+	h := &a.hooks
+	if !h.closures.hooked(d.kind) || d.kind != FunctionCall && d.class == (codex.Class{}) {
+		return types.Type{}, false
+	}
+	hooked := len(h.bound)
+	defer func() { h.bound = h.bound[:hooked] }()
+	h.bound = h.closures.appendCalled(h.bound, d.kind, d.class, h.lowered(d.name))
+	if len(h.bound) == hooked {
+		return types.Type{}, false
+	}
+	mark := len(a.typeBuf)
+	defer func() { a.typeBuf = a.typeBuf[:mark] }()
+	for _, arg := range prior {
+		a.typeBuf = append(a.typeBuf, arg.typ)
+	}
+	c := Call{Kind: d.kind, Callee: Callee{Name: d.name}, Receiver: d.receiver, Args: a.typeBuf[mark:len(a.typeBuf):len(a.typeBuf)], Arena: a.arena}
+	if d.kind != FunctionCall {
+		c.Callee.Class = d.class.Name()
+	}
+	for _, e := range h.bound[hooked:] {
+		if t, ok := e.ClosureThis(c, i); ok {
+			return t, true
+		}
+	}
+	return types.Type{}, false
 }
 
 func (a *Analyzer) reference(v ast.Variable, name string, s *scope) types.Type {
@@ -165,7 +241,7 @@ func (a *Analyzer) invoke(c callee, args []argument, at ast.Span) (types.Type, [
 			}
 			want = a.bind(want, binds, c)
 			issue := Issue{Span: m.arg.span, subject: c.subject, name: m.param.name, types: [2]types.Type{want, m.arg.typ}}
-			switch a.accepts(want, m.arg.typ) {
+			switch a.accepts(a.templateBounds(want), m.arg.typ) {
 			case acceptsNone:
 				issue.Code = InvalidArgument
 			case acceptsSome:
@@ -271,21 +347,29 @@ func (a *Analyzer) pair(c callee, args []argument, at ast.Span) []pairing {
 }
 
 func (c callee) paramFor(i int, name string) (parameter, bool) {
-	if name != token.TextNone {
-		for _, p := range c.params {
-			if p.name == name {
-				return p, true
-			}
-		}
+	j, ok := c.paramIndex(i, name)
+	if !ok {
 		return parameter{}, false
 	}
+	return c.params[j], true
+}
+
+func (c callee) paramIndex(i int, name string) (int, bool) {
+	if name != token.TextNone {
+		for j, p := range c.params {
+			if p.name == name {
+				return j, true
+			}
+		}
+		return 0, false
+	}
 	if i < len(c.params) {
-		return c.params[i], true
+		return i, true
 	}
 	if n := len(c.params); n > 0 && c.params[n-1].flags&symbols.Variadic != 0 {
-		return c.params[n-1], true
+		return n - 1, true
 	}
-	return parameter{}, false
+	return 0, false
 }
 
 func sameTemplate(x, y types.Type) bool { return x.Name() == y.Name() && x.Owner() == y.Owner() }
@@ -446,11 +530,30 @@ func (a *Analyzer) bind(t types.Type, binds []bound, c callee) types.Type {
 			return a.arena.Mixed(types.MixedAny), true
 		case types.KindNamed:
 			if atom.Late() != types.Exact && !c.receiver.IsNil() {
-				return c.receiver, true
+				return a.lateBound(atom, binds, c), true
 			}
 		}
 		return types.Type{}, false
 	})
+}
+
+func (a *Analyzer) lateBound(atom types.Type, binds []bound, c callee) types.Type {
+	late := c.receiver.Late()
+	if atom.Len() == 0 || c.receiver.Kind() != types.KindNamed || late != types.Exact && c.receiver.Len() == 0 {
+		return c.receiver
+	}
+	if k, ok := a.cb.Class(c.receiver.Class()); !ok || k.Decl().NumTemplates() != atom.Len() {
+		return c.receiver
+	}
+	if late != types.Exact {
+		late = atom.Late()
+	}
+	mark := len(a.typeBuf)
+	defer func() { a.typeBuf = a.typeBuf[:mark] }()
+	for i := range atom.Len() {
+		a.typeBuf = append(a.typeBuf, a.bind(atom.At(i), binds, c))
+	}
+	return a.arena.Named(c.receiver.Class(), late, a.typeBuf[mark:]...)
 }
 
 type signatureKey struct {
@@ -466,7 +569,10 @@ func (a *Analyzer) lookupParams(k codex.Class, look codex.Lookup) []parameter {
 	params := make([]parameter, m.NumParams())
 	for i := range params {
 		p := m.Param(i)
-		params[i] = parameter{name: p.Name(), typ: a.decided(a.arena.Import(p.Native()), look.ParamType(a.arena, i), p.Default()), out: p.Out(), def: p.Default(), flags: p.Flags()}
+		params[i] = parameter{
+			name: p.Name(), typ: a.decided(a.arena.Import(p.Native()), look.ParamType(a.arena, i), p.Default()), out: p.Out(), def: p.Default(),
+			flags: p.Flags(),
+		}
 	}
 	a.signatures[key] = params
 	return params
@@ -480,7 +586,10 @@ func (a *Analyzer) memberParams(m codex.Member) []parameter {
 	params := make([]parameter, m.NumParams())
 	for i := range params {
 		p := m.Param(i)
-		params[i] = parameter{name: p.Name(), typ: a.decided(a.arena.Import(p.Native()), a.arena.Import(p.Type()), p.Default()), out: p.Out(), def: p.Default(), flags: p.Flags()}
+		params[i] = parameter{
+			name: p.Name(), typ: a.decided(a.arena.Import(p.Native()), a.arena.Import(p.Type()), p.Default()), out: p.Out(), def: p.Default(),
+			flags: p.Flags(),
+		}
 	}
 	a.signatures[key] = params
 	return params
@@ -503,10 +612,10 @@ func (a *Analyzer) call(c ast.Call, s *scope) types.Type {
 		}
 		return types.Type{}
 	}
-	d := declared{member: fn, ok: true}
+	d := declared{member: fn, name: fn.Name(), kind: FunctionCall, ok: true}
 	a.used(usage{doc: fn.Doc(), owner: fn.Name(), what: subject{name: fn.Name()}}, c.Span())
 	a.impure(fn, c.Span())
-	a.noteCall(c.Expr(), FunctionCall, d)
+	a.noteCall(c.Expr(), d)
 	outer := a.silence(a.silencedArguments(fn.Name()))
 	args := a.arguments(c.Args(), s, d)
 	a.silent = outer
@@ -533,7 +642,7 @@ func (a *Analyzer) valueDeclared(callable types.Type) declared {
 			continue
 		}
 		if fn, ok := a.cb.Function(atom.Literal()); ok {
-			return declared{member: fn, ok: true}
+			return declared{member: fn, name: fn.Name(), kind: FunctionCall, ok: true}
 		}
 	}
 	return declared{}
@@ -640,9 +749,9 @@ func (a *Analyzer) newExpr(n ast.New, s *scope) types.Type {
 	a.instantiable(k, ref.Late, n.Span())
 	a.used(usage{doc: k.Decl().Doc(), owner: k.Name(), what: subject{name: k.Name()}}, n.Span())
 	ctor, hasCtor := k.Method(token.TextConstructor)
-	args := a.arguments(n.Args(), s, a.declaredMethod(k, token.TextConstructor))
-	defer a.dropArguments(args)
 	object := a.arena.Named(k.Name(), ref.Late)
+	args := a.arguments(n.Args(), s, a.declaredMethod(MethodCall, k, object, token.TextConstructor))
+	defer a.dropArguments(args)
 	if !hasCtor {
 		return object
 	}
@@ -702,11 +811,15 @@ func (a *Analyzer) methodCall(m ast.MethodCall, s *scope) types.Type {
 		return types.Type{}
 	}
 	d := a.methodDeclared(object, name)
-	a.noteCall(m.Expr(), MethodCall, d)
+	a.noteCall(m.Expr(), d)
 	args := a.arguments(m.Args(), s, d)
 	defer a.dropArguments(args)
 	if m.Args().RestPlaceholder() {
 		return a.firstClass()
+	}
+	if a.methodGuarded(m.Object(), name, s) {
+		outer := a.silence(codes(NonExistentMethod))
+		defer func() { a.silent = outer }()
 	}
 	return a.onObjects(object, m.Nullsafe(), m.Span(), access{kind: methodAccess, name: name, args: args, at: m.Span()})
 }
@@ -720,13 +833,13 @@ const (
 )
 
 type accessCodes struct {
-	null, possiblyNull, invalid Code
+	null, possiblyNull, invalid, missing Code
 }
 
 var accessCodesOf = [...]accessCodes{
-	methodAccess:   {NullMethodCall, PossiblyNullMethodCall, InvalidMethodCall},
-	propertyAccess: {NullPropertyAccess, PossiblyNullPropertyAccess, InvalidPropertyAccess},
-	propertyWrite:  {NullPropertyAccess, PossiblyNullPropertyAccess, InvalidPropertyAccess},
+	methodAccess:   {NullMethodCall, PossiblyNullMethodCall, InvalidMethodCall, NonExistentMethod},
+	propertyAccess: {NullPropertyAccess, PossiblyNullPropertyAccess, InvalidPropertyAccess, NonExistentProperty},
+	propertyWrite:  {NullPropertyAccess, PossiblyNullPropertyAccess, InvalidPropertyAccess, NonExistentProperty},
 }
 
 type access struct {
@@ -785,8 +898,8 @@ func (a *Analyzer) onObjects(object types.Type, nullsafe bool, at ast.Span, x ac
 			others++
 			continue
 		case types.KindObject:
-			if x.kind != methodAccess {
-				a.report(member(NonExistentProperty, x.at, token.TextObject, x.name))
+			if x.kind != methodAccess || a.onlyObject(object) {
+				a.report(member(accessCodesOf[x.kind].missing, x.at, token.TextObject, x.name))
 			}
 			return types.Type{}
 		case types.KindMixed, types.KindObjectShape:
@@ -819,6 +932,10 @@ func (a *Analyzer) onObjects(object types.Type, nullsafe bool, at ast.Span, x ac
 		a.report(typed(c.possiblyNull, at, x.name, object))
 	}
 	return a.arena.Union(a.typeBuf[end:]...)
+}
+
+func (a *Analyzer) onlyObject(t types.Type) bool {
+	return a.allOf(t, func(atom types.Type) bool { return atom.Kind() == types.KindObject || atom.Kind() == types.KindNull })
 }
 
 func (a *Analyzer) onObject(atom types.Type, x access) (types.Type, bool) {
@@ -892,17 +1009,24 @@ func (a *Analyzer) methodDeclared(object types.Type, name string) declared {
 	mark := len(a.typeBuf)
 	defer func() { a.typeBuf = a.typeBuf[:mark] }()
 	a.typeBuf = a.receivers(object, a.typeBuf)
+	first := declared{name: name, kind: MethodCall}
 	for _, atom := range a.typeBuf[mark:] {
 		if atom.Kind() != types.KindNamed {
 			continue
 		}
-		if k, ok := a.cb.Class(atom.Class()); ok {
-			if d := a.declaredMethod(k, name); d.ok {
-				return d
-			}
+		k, ok := a.cb.Class(atom.Class())
+		if !ok {
+			continue
+		}
+		d := a.declaredMethod(MethodCall, k, atom, name)
+		if d.ok {
+			return d
+		}
+		if first.class == (codex.Class{}) {
+			first = d
 		}
 	}
-	return declared{}
+	return first
 }
 
 func open(k codex.Class) bool { return k.Decl().Kind() == symbols.Trait }
@@ -914,11 +1038,6 @@ func (a *Analyzer) staticCall(c ast.StaticCall, s *scope) types.Type {
 		a.args(c.Args(), s)
 		return types.Type{}
 	}
-	d := a.declaredMethod(k, name)
-	look, found := d.look, d.ok
-	a.noteCall(c.Expr(), StaticCall, d)
-	args := a.arguments(c.Args(), s, d)
-	defer a.dropArguments(args)
 	receiver := a.arena.Named(k.Name(), ref.Late)
 	if ref.Late == types.Exact && a.src.In.Self != token.TextNone && classKeyword(c.Class(), a.src.Text) && k.Extends(a.src.In.Self) {
 		receiver = a.arena.Named(a.src.In.Self, types.Static)
@@ -926,6 +1045,11 @@ func (a *Analyzer) staticCall(c ast.StaticCall, s *scope) types.Type {
 	if this, ok := s.get(thisVariable); ok && ref.Late == types.Exact && k.Extends(a.src.In.Self) {
 		receiver = this.typ
 	}
+	d := a.declaredMethod(StaticCall, k, receiver, name)
+	look, found := d.look, d.ok
+	a.noteCall(c.Expr(), d)
+	args := a.arguments(c.Args(), s, d)
+	defer a.dropArguments(args)
 	if !found {
 		t, _ := a.missingMethod(MemberAccess{Class: k, Receiver: receiver, Name: name}, args, c.Span(), token.TextCallStatic)
 		return t

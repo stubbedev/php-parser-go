@@ -38,16 +38,22 @@ var guards = map[string]guard{
 	functionInterfaceExists: classGuard, functionTraitExists: classGuard, functionEnumExists: classGuard,
 }
 
-func guardKey(g guard, name string) string {
+const foldBuffer = 64
+
+func appendGuardKey(dst []byte, g guard, name string) []byte {
+	dst = append(dst, guardKeys[g]...)
 	name = strings.TrimPrefix(name, namespaceSeparator)
-	if g != constantGuard {
-		name = strings.ToLower(name)
+	if g == constantGuard {
+		return append(dst, name...)
 	}
-	return guardKeys[g] + name
+	return token.AppendLowerASCII(dst, name)
 }
 
+func guardKey(g guard, name string) string { return string(appendGuardKey(nil, g, name)) }
+
 func guarded(s *scope, g guard, name string) bool {
-	return s.find(guardKey(g, name)) >= 0
+	var buf [foldBuffer]byte
+	return s.has(appendGuardKey(buf[:0], g, name))
 }
 
 func (a *Analyzer) calledFunction(e ast.Expr) (string, ast.ArgList, bool) {

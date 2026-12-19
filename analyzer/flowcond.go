@@ -1,8 +1,6 @@
 package analyzer
 
 import (
-	"strings"
-
 	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/codex"
 	"github.com/stubbedev/php-parser-go/symbols"
@@ -255,7 +253,8 @@ func shares(t, value types.Type) bool {
 func (a *Analyzer) dynamic(e ast.Expr) bool {
 	switch e.Kind() {
 	case ast.KindConstFetch:
-		switch strings.ToLower(e.Span().Text(a.src.Text)) {
+		var buf [foldBuffer]byte
+		switch string(token.AppendLowerASCII(buf[:0], e.Span().Text(a.src.Text))) {
 		case token.TextTrue, token.TextFalse, token.TextNull:
 			return false
 		}

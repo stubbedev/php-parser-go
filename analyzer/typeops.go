@@ -142,7 +142,11 @@ func (a *Analyzer) accepts(declared, given types.Type) acceptance {
 	if a.strict&StrictFloats == 0 {
 		declared = a.widenFloats(declared)
 	}
-	declared, given = a.looseCallables(declared), a.lenient(a.expand(given))
+	declared, given = a.looseCallables(declared), a.expand(given)
+	if a.check.Contains(declared, given) {
+		return acceptsAll
+	}
+	declared, given = a.mixedArgsErased(declared), a.lenient(given)
 	if a.strict&StrictNulls == 0 && given.IsUnion() {
 		given = a.without(given, types.KindNull)
 	}
@@ -165,6 +169,38 @@ func (a *Analyzer) accepts(declared, given types.Type) acceptance {
 	return acceptsSome
 }
 
+func (a *Analyzer) templateBounds(t types.Type) types.Type {
+	if !a.anyOf(t, isTemplate) {
+		return t
+	}
+	mark := len(a.typeBuf)
+	defer func() { a.typeBuf = a.typeBuf[:mark] }()
+	for i := range t.NumAtoms() {
+		atom := t.Atom(i)
+		if isTemplate(atom) {
+			atom = a.orMixed(atom.Bound())
+		}
+		a.typeBuf = append(a.typeBuf, atom)
+	}
+	return a.arena.Union(a.typeBuf[mark:]...)
+}
+
+func isTemplate(t types.Type) bool { return t.Kind() == types.KindTemplate }
+
+func (a *Analyzer) mixedArgsErased(t types.Type) types.Type {
+	return a.arena.Map(t, func(atom types.Type) (types.Type, bool) {
+		if atom.Kind() != types.KindNamed || atom.Len() == 0 {
+			return types.Type{}, false
+		}
+		for i := range atom.Len() {
+			if arg := atom.At(i); arg.Kind() != types.KindMixed || arg.Mixed() != types.MixedAny {
+				return types.Type{}, false
+			}
+		}
+		return a.arena.Named(atom.Class(), atom.Late()), true
+	})
+}
+
 func (a *Analyzer) covered(declared, atom types.Type) bool {
 	if !declared.IsUnion() {
 		return false
@@ -175,7 +211,7 @@ func (a *Analyzer) covered(declared, atom types.Type) bool {
 func (a *Analyzer) lenient(t types.Type) types.Type {
 	return a.arena.Map(t, func(atom types.Type) (types.Type, bool) {
 		switch {
-		case isUnknown(atom) && a.strict&StrictMixed == 0, plainArray(atom), unresolved(atom), atom.Kind() == types.KindArrayKey,
+		case (isUnknown(atom) || unboundTemplate(atom)) && a.strict&StrictMixed == 0, plainArray(atom), unresolved(atom), atom.Kind() == types.KindArrayKey,
 			atom.Kind() == types.KindCallable && !atom.HasSignature():
 			return a.arena.Never(), true
 		case atom.Kind() == types.KindNamed && atom.Len() > 0:
@@ -244,6 +280,8 @@ func (a *Analyzer) looseCallables(t types.Type) types.Type {
 	})
 }
 
+func unboundTemplate(t types.Type) bool { return isTemplate(t) && isUnknown(t.Bound()) }
+
 func unresolved(t types.Type) bool {
 	return t.Kind() == types.KindClassConst || t.Kind() == types.KindAlias
 }
@@ -310,6 +348,14 @@ func convertsItself(k codex.Class) bool {
 	}
 	_, ok := k.Method(token.TextToString)
 	return ok
+}
+
+func isObject(t types.Type) bool {
+	switch t.Kind() {
+	case types.KindNamed, types.KindObject, types.KindIntersection:
+		return true
+	}
+	return false
 }
 
 func anyObject(t types.Type) bool {

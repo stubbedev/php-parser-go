@@ -3,16 +3,16 @@ precision undefined-variable 0.000
 precision possibly-undefined-variable 0.166
 precision non-existent-class 0.973
 precision non-existent-function 0.000
-precision non-existent-method 0.895
+precision non-existent-method 0.918
 precision non-existent-property 0.588
 precision non-existent-class-constant 0.000
 precision non-existent-constant 0.000
 precision too-few-arguments 0.000
 precision too-many-arguments 0.000
-precision invalid-argument 0.640
-precision possibly-invalid-argument 0.733
-precision invalid-return-statement 0.408
-precision possibly-invalid-return-statement 0.764
+precision invalid-argument 0.643
+precision possibly-invalid-argument 0.751
+precision invalid-return-statement 0.623
+precision possibly-invalid-return-statement 0.761
 precision null-method-call 0.000
 precision possibly-null-method-call 0.842
 precision null-property-access 0.000
@@ -49,7 +49,7 @@ precision invalid-yield 0.000
 precision mismatching-docblock-param-type 0.000
 precision mismatching-docblock-return-type 0.000
 precision missing-template-parameter 0.980
-precision all 0.789
+precision all 0.804
 recall variable.undefined 0.500
 recall class.notFound 0.580
 recall interface.notFound 0.000
@@ -62,8 +62,8 @@ recall staticProperty.notFound 0.000
 recall classConstant.notFound 0.000
 recall constant.notFound 0.000
 recall arguments.count 0.000
-recall argument.type 0.710
-recall return.type 0.470
+recall argument.type 0.702
+recall return.type 0.646
 recall method.nonObject 0.666
 recall staticMethod.nonObject 0.000
 recall property.nonObject 0.500
@@ -132,4 +132,4 @@ recall generator.valueType 0.000
 recall parameter.phpDocType 0.000
 recall return.phpDocType 0.000
 recall missingType.generics 0.850
-recall all 0.672
+recall all 0.691

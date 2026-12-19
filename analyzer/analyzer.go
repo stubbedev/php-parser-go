@@ -48,7 +48,9 @@ type Analyzer struct {
 	fn          function
 	quiet       int
 	silent      codeSet
+	closureThis types.Type
 	outs        []written
+	learned     []fact
 	declared    []written
 	exits       []exit
 	flow        flow
@@ -58,6 +60,7 @@ type Analyzer struct {
 	pairs      []pairing
 	argBuf     []argument
 	typeBuf    []types.Type
+	keyBuf     []byte
 	expanded   map[types.Type]types.Type
 	asserting  map[ast.NodeID]asserting
 	signatures map[signatureKey][]parameter
@@ -65,6 +68,7 @@ type Analyzer struct {
 
 type function struct {
 	subject   subject
+	member    codex.Member
 	class     codex.Class
 	inClass   bool
 	static    bool
@@ -219,7 +223,7 @@ func (a *Analyzer) functionDecl(fd ast.FunctionDecl) {
 		for p := range fn.Params() {
 			s.set(p.Name(), a.paramType(a.decided(a.arena.Import(p.Native()), a.arena.Import(p.Type()), p.Default()), p.Flags()))
 		}
-		a.body(function{subject: subject{name: fn.Name()}, returns: fn.Type(), pure: fn.Doc()&codex.Pure != 0}, fd.Body(), s)
+		a.body(function{subject: subject{name: fn.Name()}, member: fn, returns: fn.Type(), pure: fn.Doc()&codex.Pure != 0}, fd.Body(), s)
 		a.release(s)
 		return
 	}
@@ -255,7 +259,7 @@ func (a *Analyzer) method(k codex.Class, m ast.Method) {
 	}
 	_, _, flags := symbols.Modifiers(m.Modifiers())
 	f := function{
-		subject: subject{class: k.Name(), name: name}, class: k, inClass: true, static: flags&symbols.Static != 0,
+		subject: subject{class: k.Name(), name: name}, member: look.Member(), class: k, inClass: true, static: flags&symbols.Static != 0,
 		returns: look.Type(a.arena), pure: look.Member().Doc()&codex.Pure != 0,
 	}
 	s := a.fresh()
@@ -264,13 +268,22 @@ func (a *Analyzer) method(k codex.Class, m ast.Method) {
 	case k.Decl().Kind() == symbols.Trait:
 		s.set(thisVariable, types.Type{})
 	default:
-		s.set(thisVariable, a.arena.Named(k.Name(), types.This))
+		s.set(thisVariable, a.ownType(k))
 	}
 	for _, p := range a.lookupParams(k, look) {
 		s.set(p.name, a.paramType(p.typ, p.flags))
 	}
 	a.body(f, m.Body(), s)
 	a.release(s)
+}
+
+func (a *Analyzer) ownType(k codex.Class) types.Type {
+	mark := len(a.typeBuf)
+	defer func() { a.typeBuf = a.typeBuf[:mark] }()
+	for t := range k.Decl().Templates() {
+		a.typeBuf = append(a.typeBuf, a.arena.Template(t.Name(), k.Name(), a.arena.Import(t.Bound())))
+	}
+	return a.arena.Named(k.Name(), types.This, a.typeBuf[mark:]...)
 }
 
 func (a *Analyzer) body(f function, body ast.Block, s *scope) {
@@ -323,13 +336,40 @@ func isDeclaration(n ast.Node) bool {
 type docScope struct {
 	names *names.Table
 	in    codex.Enclosing
+	fn    *function
+	arena *types.Arena
 }
 
 func (d docScope) Class(name string, at uint32) string { return d.names.Class(name, at) }
-func (d docScope) Template(string) (types.Type, bool)  { return types.Type{}, false }
 func (d docScope) Alias(string) (types.Type, bool)     { return types.Type{}, false }
-func (d docScope) Self() string                        { return d.in.Self }
-func (d docScope) Parent() string                      { return d.in.Parent }
+
+func (d docScope) Template(name string) (types.Type, bool) {
+	if d.fn.member != (codex.Member{}) {
+		for t := range d.fn.member.Templates() {
+			if t.Name() == name {
+				return d.arena.Template(name, d.fn.templateOwner(), d.arena.Import(t.Bound())), true
+			}
+		}
+	}
+	if !d.fn.inClass {
+		return types.Type{}, false
+	}
+	for t := range d.fn.class.Decl().Templates() {
+		if t.Name() == name {
+			return d.arena.Template(name, d.fn.class.Name(), d.arena.Import(t.Bound())), true
+		}
+	}
+	return types.Type{}, false
+}
+
+func (f *function) templateOwner() string {
+	if f.inClass {
+		return f.class.Name() + memberSeparator + f.member.Name()
+	}
+	return f.member.Name()
+}
+func (d docScope) Self() string   { return d.in.Self }
+func (d docScope) Parent() string { return d.in.Parent }
 
 func (a *Analyzer) inlineVars(st ast.Stmt, out []written) []written {
 	at, ok := a.tree.DocBefore(st.Span().Start)
@@ -341,7 +381,7 @@ func (a *Analyzer) inlineVars(st ast.Stmt, out []written) []written {
 		if t.Variable.End == t.Variable.Start || t.Type.IsNil() {
 			continue
 		}
-		typ, err := a.arena.FromDoc(t.Type, docScope{a.src.Names, a.src.In})
+		typ, err := a.arena.FromDoc(t.Type, docScope{a.src.Names, a.src.In, &a.fn, a.arena})
 		if err != nil {
 			continue
 		}

@@ -8,36 +8,34 @@ import (
 )
 
 type asserting struct {
-	kind     CallKind
 	declared declared
 	asserts  bool
 	specs    bool
 }
 
-func (a *Analyzer) noteCall(e ast.Expr, kind CallKind, d declared) {
+func (a *Analyzer) noteCall(e ast.Expr, d declared) {
 	if !d.ok {
 		return
 	}
 	a.throwsOf(e.Span(), d.member)
 	asserts := d.member.NumAssertions() > 0
-	specs := a.specifies(kind, d)
+	specs := a.specifies(d)
 	if !asserts && !specs {
 		return
 	}
-	a.asserting[e.ID()] = asserting{kind: kind, declared: d, asserts: asserts, specs: specs}
+	a.asserting[e.ID()] = asserting{declared: d, asserts: asserts, specs: specs}
 }
 
-func (a *Analyzer) specifies(kind CallKind, d declared) bool {
-	sp := &a.hooks.specifiers
-	switch {
-	case kind == FunctionCall && sp.functions != nil:
-		return len(sp.functions[string(a.hooks.lowered(d.member.Name()))]) > 0
-	case kind != FunctionCall && sp.methods != nil:
-		for range sp.method(d.class, a.hooks.lowered(d.member.Name())) {
-			return true
-		}
+func (a *Analyzer) specifies(d declared) bool {
+	if !a.hooks.specifiers.hooked(d.kind) {
+		return false
 	}
-	return false
+	h := &a.hooks
+	mark := len(h.specified)
+	h.specified = h.specifiers.appendCalled(h.specified, d.kind, d.class, h.lowered(d.name))
+	found := len(h.specified) > mark
+	h.specified = h.specified[:mark]
+	return found
 }
 
 type callSite struct {
@@ -109,12 +107,7 @@ type assertedArg struct {
 
 func (a *Analyzer) asserted(call asserting, site callSite, argTypes []types.Type, want codex.AssertKind) []assertedArg {
 	mark := len(a.flow.asserted)
-	var params []parameter
-	if call.kind == FunctionCall {
-		params = a.memberParams(call.declared.member)
-	} else {
-		params = a.lookupParams(call.declared.class, call.declared.look)
-	}
+	params := a.declaredParams(call.declared)
 	var binds []bound
 	c := callee{params: params}
 	for i, arg := range site.args.Args().All() {
@@ -152,7 +145,7 @@ func opposite(x, y codex.AssertKind) bool {
 
 func (a *Analyzer) specify(call asserting, site callSite, argTypes []types.Type, receiver types.Type, s *scope, want codex.AssertKind) {
 	d := call.declared
-	c := Call{Kind: call.kind, Callee: Callee{Name: d.member.Name()}, Receiver: receiver, Args: argTypes, Arena: a.arena}
+	c := Call{Kind: d.kind, Callee: Callee{Name: d.name}, Receiver: receiver, Args: argTypes, Arena: a.arena}
 	apply := func(e TypeSpecifyingExtension) {
 		for _, n := range e.Specify(c, want) {
 			target := site.object
@@ -172,14 +165,14 @@ func (a *Analyzer) specify(call asserting, site callSite, argTypes []types.Type,
 			}
 		}
 	}
-	if call.kind == FunctionCall {
-		for _, e := range a.hooks.specifiers.functions[string(a.hooks.lowered(d.member.Name()))] {
-			apply(e)
-		}
-		return
+	if d.kind != FunctionCall {
+		c.Callee.Class = d.class.Name()
 	}
-	c.Callee.Class = d.class.Name()
-	for e := range a.hooks.specifiers.method(d.class, a.hooks.lowered(d.member.Name())) {
+	h := &a.hooks
+	mark := len(h.specified)
+	h.specified = h.specifiers.appendCalled(h.specified, d.kind, d.class, h.lowered(d.name))
+	for _, e := range h.specified[mark:] {
 		apply(e)
 	}
+	h.specified = h.specified[:mark]
 }

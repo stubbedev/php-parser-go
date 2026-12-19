@@ -16,3 +16,11 @@ app.php:91:12 possibly-null-method-call method name() called on App\Owner|null, 
 app.php:97:5 null-method-call method name() called on null
 app.php:102:5 invalid-method-call method name() called on int
 app.php:107:52 non-existent-function function unknownThing does not exist
+app.php:157:33 non-existent-method method App\Registry::missing() does not exist
+app.php:160:54 non-existent-method method App\Manager::absent() does not exist
+app.php:162:32 non-existent-method method App\Plain::gone() does not exist
+app.php:173:14 possibly-undefined-variable variable $started might not be defined
+app.php:202:13 invalid-argument argument $pairs of App\numbers expects App\Pairs<int, int>, App\Pairs<int, string> given
+app.php:207:5 non-existent-method method object::undeclared() does not exist
+app.php:214:10 non-existent-property property object::$field does not exist
+app.php:223:9 invalid-return-statement App\Typed::ints returns $this(App\Typed<T>), declared App\Typed<int>

@@ -91,7 +91,7 @@ func (app *App) macro(f *laravel.File, class string, method ast.Expr, list ast.A
 	}
 	src := codex.Source{Text: f.Src, Names: f.Names}
 	var sig types.Type
-	switch fn := args.At(1).Value(); fn.Kind() {
+	switch fn := args.At(macroClosureArg).Value(); fn.Kind() {
 	case ast.KindClosure:
 		c := ast.Narrow[ast.Closure](fn)
 		sig = app.signature(src, c.Params(), c.ReturnType())

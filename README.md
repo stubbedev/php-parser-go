@@ -252,10 +252,10 @@ canonical form, which converts back to the same type.
 `codex.Scan(tree, src, names)` reads what a type checker needs from a
 file: classes, interfaces, traits and enums with their parents,
 templates (bound, default, variance), `@extends`, `@implements` and
-`@use` arguments, mixins, type aliases and their imports, trait
+`@use` arguments (on the class or on the `use` of the trait), mixins, type aliases and their imports, trait
 `insteadof` and `as` rules and `@property` and `@method` members; and for
 each method, property, constant, enum case and function its native and
-doc types, parameters with `@param-out` and defaults, templates,
+doc types, parameters with `@param-out`, `@param-closure-this` and defaults, templates,
 `@throws`, assertions, `@self-out`, doc flags (`@deprecated`,
 `@internal`, `@final`, `@immutable`, `@readonly`, `@pure`) and the
 literal type of each default and constant value. A `@phpstan-` tag wins
@@ -278,7 +278,9 @@ uses, then its parent's and its interfaces', with real members before
 `@property` and `@method` ones. A `Lookup` gives a member's type in the
 class it was looked up on: templates bound through the hierarchy, `self`
 in a trait and `static` bound to that class, and doc types a member
-without them inherits from the one it overrides. `Expand` resolves type
+without them inherits from the one it overrides; an inherited return doc type
+that the member's own native type does not contain gives way to the native
+type, as PHPStan decides it. `Expand` resolves type
 aliases, constant references (`self::STATUS_*`), enum cases and
 `key-of`/`value-of`. Lookups may run on several goroutines at once: a
 class once worked out is read without a lock, and only working out a new
@@ -352,7 +354,8 @@ each call or `throw` of the `try` that could have thrown; `$a = &$b` and
 truthiness, `match (true)`, `switch (true)`, `assert()`, `count()`
 compared with a number, `gettype()`, `get_class()` and `::class`
 compared with a name, strict `in_array()`, `array_key_exists()`,
-`function_exists`, `defined`, `class_exists` and the `@assert` tags of the
+`function_exists`, `defined`, `class_exists`, `method_exists`,
+`property_exists` and the `@assert` tags of the
 called function or method narrow them, for variables and for
 `$var->property` and `$var['key']` chains alike; `isset` and
 `array_key_exists` make an optional shape key present. Narrowing
@@ -363,7 +366,11 @@ default added, as PHPStan decides it. By-reference arguments define their
 variables. Calls bind class templates from the receiver's type arguments,
 infer method and function templates from the arguments and resolve
 conditional return types; a closure without a return type returns what
-its `return` statements do.
+its `return` statements do. A closure passed for a parameter with
+`@param-closure-this` has that `$this`, bound through the receiver and the
+templates inferred from the earlier arguments. A variable defined in an `if`
+on an unchanged variable is defined when a later condition on that variable
+holds again.
 
 Control flow is checked as PHPStan does it: a function, method or closure
 with a return type other than `void`, `never` or `mixed` whose end can be
@@ -432,6 +439,7 @@ Extensions adapt the analysis to a framework: a `ReturnTypeExtension`
 gives the return type of the functions and methods it names, given the
 argument types and the receiver; a `TypeSpecifyingExtension` narrows
 arguments or the receiver of such calls in a condition; a
+`ClosureThisExtension` gives the `$this` of a closure passed to such a call; a
 `MethodsExtension` and a `PropertiesExtension` supply the methods and
 properties a class has at run time, given the class, the receiver's type
 and the name in a `MemberAccess`. Without extensions the analysis pays
@@ -476,13 +484,16 @@ With them the analyzer knows:
   `Collection<int, Post>`, `$post->author` as `User`), accessors
   (`getNameAttribute` and `Attribute<TGet, TSet>`) and casts (scalar casts,
   dates, enums, `AsCollection` and custom `CastsAttributes<TGet, TSet>`);
-- `Model::factory()` as the model's factory, and `create()` and `make()` as
+- `Model::factory()` as the model's factory (from `newFactory`, the
+  `@use HasFactory<...>` argument or the naming convention), and `create()` and `make()` as
   one model or, after `count()`, a collection of them;
 - macros registered with `macro()` on a class, a facade or a typed
-  parameter, with the closure's signature;
+  parameter, with the closure's signature, and `$this` inside the macro's
+  closure as the class it extends;
 - methods of contracts the container binds to a concrete class
   (`Illuminate\Contracts\Auth\Factory` to `AuthManager`, filesystems to
-  `FilesystemAdapter`) and of `@mixin` classes;
+  `FilesystemAdapter`) and of `@mixin` classes, generic ones bound through
+  the receiver (`$user->posts()->first()` as `Post|null`);
 - `$request->route('param')` as `mixed`.
 
 Column types come only from `@property` tags and casts; the database schema
@@ -495,7 +506,7 @@ span)` parses one. A `Doc` holds the summary, the description and the tags,
 and reuses its memory when it parses the next comment. Typed tags (`@param`,
 `@return`, `@var`, `@throws`, `@property`, `@method`, `@template`,
 `@extends`, `@implements`, `@use`, `@mixin`, type aliases and imports,
-assertions, `@param-out`, `@self-out`), with or without a `psalm-` or
+assertions, `@param-out`, `@param-closure-this`, `@self-out`), with or without a `psalm-` or
 `phpstan-` prefix, carry their type as a tree: unions, intersections,
 nullables, generics, array and object shapes, callables, conditional types,
 literals, constant fetches with wildcards, `T[]` and `T[K]`. A malformed type

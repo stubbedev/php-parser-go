@@ -106,3 +106,120 @@ function coalesced(array $values): mixed
 {
     return $undefinedButIsset ?? $values['key'] ?? unknownThing() ?? null;
 }
+
+class Registry
+{
+    /** @param-closure-this static $macro */
+    public static function macro(string $name, callable $macro): void
+    {
+    }
+
+    public function label(): string
+    {
+        return 'registry';
+    }
+}
+
+class Manager
+{
+    /** @param-closure-this $this $callback */
+    public function extend(string $driver, \Closure $callback): static
+    {
+        return $this;
+    }
+
+    public function config(): array
+    {
+        return [];
+    }
+}
+
+class Plain
+{
+    public function size(): int
+    {
+        return 1;
+    }
+}
+
+/**
+ * @template T of object
+ * @param T $target
+ * @param-closure-this T $callback
+ */
+function withThis(object $target, \Closure $callback): void
+{
+}
+
+function closureThis(Manager $manager): void
+{
+    Registry::macro('shout', function (): string {
+        return $this->label() . $this->missing();
+    });
+    Registry::macro('short', fn (): string => $this->label());
+    $manager->extend('x', fn () => $this->config() + $this->absent());
+    withThis(new Plain(), function (): int {
+        return $this->size() + $this->gone();
+    });
+}
+
+function reassigned(bool $verbose): void
+{
+    if ($verbose) {
+        $started = 1;
+    }
+    $verbose = !$verbose;
+    if ($verbose) {
+        echo $started;
+    }
+}
+
+/**
+ * @template TKey
+ * @template TValue
+ */
+class Pairs
+{
+    /**
+     * @template TMakeKey
+     * @template TMakeValue
+     * @param iterable<TMakeKey, TMakeValue> $items
+     * @return static<TMakeKey, TMakeValue>
+     */
+    public static function make(iterable $items): static
+    {
+        return new static();
+    }
+}
+
+/** @param Pairs<int, int> $pairs */
+function numbers(Pairs $pairs): void
+{
+}
+
+function made(): void
+{
+    numbers(Pairs::make(['x']));
+}
+
+function onObject(object $o): void
+{
+    $o->undeclared();
+    if (method_exists($o, 'declared')) {
+        $o->declared();
+    }
+    if (property_exists($o, 'field')) {
+        echo $o->field;
+    }
+    echo $o->field;
+}
+
+/** @template T */
+final class Typed
+{
+    /** @return Typed<int> */
+    public function ints(): Typed
+    {
+        return $this;
+    }
+}

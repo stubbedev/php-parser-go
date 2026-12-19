@@ -3,6 +3,7 @@ package analyzer
 import (
 	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/codex"
+	"github.com/stubbedev/php-parser-go/token"
 	"github.com/stubbedev/php-parser-go/types"
 )
 
@@ -108,9 +109,54 @@ func (a *Analyzer) ifStmt(i ast.If, s *scope) {
 		a.release(branch)
 	}
 	a.stmt(i.Else(), rest)
+	mark := len(a.learned)
+	if subject, truthy, ok := a.subjectOf(i.Cond()); ok && n == 0 && !a.assigns(i.Then(), subject) && !a.assigns(i.Else(), subject) {
+		a.learned = learn(a.learned, subject, truthy, then, rest)
+		a.learned = learn(a.learned, subject, !truthy, rest, then)
+	}
 	a.absorb(then, rest)
 	a.release(rest)
 	a.replace(s, then)
+	s.facts = append(s.facts, a.learned[mark:]...)
+	a.learned = a.learned[:mark]
+}
+
+func (a *Analyzer) subjectOf(cond ast.Expr) (string, bool, bool) {
+	truthy := true
+	for {
+		u, ok := ast.As[ast.Unary](cond)
+		if !ok || u.Op() != token.Bang {
+			break
+		}
+		cond, truthy = u.Operand(), !truthy
+	}
+	v, ok := ast.As[ast.Variable](cond)
+	if !ok {
+		return token.TextNone, false, false
+	}
+	name := variableName(v, a.src.Text)
+	return name, truthy, name != thisVariable
+}
+
+func (a *Analyzer) assigns(st ast.Stmt, name string) bool {
+	if st.IsNil() {
+		return false
+	}
+	found := false
+	ast.Walk(st.Node(), func(n ast.Node) bool {
+		if found {
+			return false
+		}
+		switch n.Kind() {
+		case ast.KindAssign:
+			v, ok := ast.As[ast.Variable](ast.Narrow[ast.Assign](n).Target())
+			found = ok && variableName(v, a.src.Text) == name
+		case ast.KindUnset, ast.KindList:
+			found = true
+		}
+		return !found
+	})
+	return found
 }
 
 func (a *Analyzer) branch(cond ast.Expr, s *scope) *scope {

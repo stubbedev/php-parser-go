@@ -42,7 +42,10 @@ func Extensions(cb *codex.Codebase, app *App) analyzer.Extensions {
 		builders: map[string]types.Type{}, factories: map[string]string{},
 	}
 	r.returns = slices.Concat(r.authReturns(), r.eloquentReturns(), r.factoryReturns())
-	out := analyzer.Extensions{Methods: []analyzer.MethodsExtension{r}, Properties: []analyzer.PropertiesExtension{r}}
+	out := analyzer.Extensions{
+		Methods: []analyzer.MethodsExtension{r}, Properties: []analyzer.PropertiesExtension{r},
+		ClosureThis: []analyzer.ClosureThisExtension{macroThis{r}},
+	}
 	for _, e := range r.returns {
 		out.ReturnTypes = append(out.ReturnTypes, e)
 	}
@@ -86,7 +89,16 @@ func (r *resolver) Method(dst *types.Arena, x analyzer.MemberAccess) (types.Type
 	if t.IsNil() {
 		return types.Type{}, false
 	}
-	return dst.Import(t), true
+	if !generic(k) || x.Receiver.Kind() != types.KindNamed {
+		return dst.Import(t), true
+	}
+	bind := k.Binding(dst, x.Receiver)
+	return dst.Map(t, func(atom types.Type) (types.Type, bool) {
+		if atom.Kind() == types.KindNamed && atom.Late() != types.Exact && strings.EqualFold(atom.Class(), k.Name()) {
+			return x.Receiver, true
+		}
+		return bind(atom)
+	}), true
 }
 
 func (r *resolver) Property(dst *types.Arena, x analyzer.MemberAccess) (types.Type, bool) {
@@ -121,7 +133,11 @@ func (r *resolver) method(k codex.Class, name string) types.Type {
 			return r.method(target, name)
 		}
 	}
-	t, _ := r.mixin(k, name, r.self(k))
+	self := r.self(k)
+	if self.IsNil() {
+		self = r.arena.Named(k.Name(), types.Static)
+	}
+	t, _ := r.mixin(k, name, self)
 	return t
 }
 
@@ -173,19 +189,37 @@ func generic(k codex.Class) bool {
 func (r *resolver) mixin(k codex.Class, name string, self types.Type) (types.Type, bool) {
 	for decl := range declarations(k) {
 		for m := range decl.Mixins() {
-			if m.Kind() != types.KindNamed || types.HasTemplate(m) {
+			if m.Kind() != types.KindNamed {
 				continue
 			}
 			target, ok := r.cb.Class(m.Class())
 			if !ok || generic(target) && m.Len() == 0 {
 				continue
 			}
-			if look, ok := target.Method(name); ok {
-				return r.callable(target, look, forwarding{bind: target.Binding(r.arena, r.arena.Import(m)), self: self, sig: inherited{}}), true
+			look, ok := target.Method(name)
+			if !ok {
+				continue
 			}
+			m, ok = r.inTermsOf(k, decl, m)
+			if !ok {
+				continue
+			}
+			return r.callable(target, look, forwarding{bind: target.Binding(r.arena, m), self: self, sig: inherited{}}), true
 		}
 	}
 	return types.Type{}, false
+}
+
+func (r *resolver) inTermsOf(k codex.Class, decl codex.ClassLike, t types.Type) (types.Type, bool) {
+	if !types.HasTemplate(t) || strings.EqualFold(decl.Name(), k.Name()) {
+		return r.arena.Import(t), true
+	}
+	args, ok := k.ArgsOf(decl.Name())
+	owner, found := r.cb.Class(decl.Name())
+	if !ok || !found {
+		return types.Type{}, false
+	}
+	return r.arena.Map(t, owner.Binding(r.arena, r.arena.Named(decl.Name(), types.Exact, args...))), true
 }
 
 func declarations(k codex.Class) func(func(codex.ClassLike) bool) {

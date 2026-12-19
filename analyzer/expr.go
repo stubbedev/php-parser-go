@@ -242,6 +242,9 @@ func (a *Analyzer) withElement(array, key, value types.Type) types.Type {
 	if array.IsNil() || array.Kind() == types.KindNull {
 		return ar.Array(key, value, types.NonEmptySize)
 	}
+	if a.allOf(array, isObject) {
+		return array
+	}
 	if array.Kind() == types.KindShape && !array.Unsealed() && literalKey(key) {
 		return a.withItem(array, key, value)
 	}
@@ -566,10 +569,21 @@ func shapeItem(shape, key types.Type) (types.Type, bool) {
 	return types.Type{}, false
 }
 
+func (a *Analyzer) takeThis(s *scope) (types.Type, bool) {
+	bound := a.closureThis
+	a.closureThis = types.Type{}
+	if !bound.IsNil() {
+		return bound, true
+	}
+	this, ok := s.get(thisVariable)
+	return this.typ, ok
+}
+
 func (a *Analyzer) closure(c ast.Closure, s *scope) types.Type {
+	this, bound := a.takeThis(s)
 	inner := a.fresh()
-	if this, ok := s.get(thisVariable); ok && !c.Static() {
-		inner.set(thisVariable, this.typ)
+	if bound && !c.Static() {
+		inner.set(thisVariable, this)
 	}
 	for _, use := range c.Uses().All() {
 		name := variableName(use.Var(), a.src.Text)
@@ -598,8 +612,12 @@ func (a *Analyzer) closure(c ast.Closure, s *scope) types.Type {
 }
 
 func (a *Analyzer) arrow(f ast.ArrowFunction, s *scope) types.Type {
+	this, bound := a.takeThis(s)
 	inner := a.clone(s)
 	inner.exited = false
+	if bound && !f.Static() {
+		inner.set(thisVariable, this)
+	}
 	params := a.signature(f.Params(), inner)
 	returns := a.native(f.ReturnType())
 	if returns.IsNil() {

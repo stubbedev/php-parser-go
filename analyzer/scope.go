@@ -22,8 +22,16 @@ type variable struct {
 	path  bool
 }
 
+type fact struct {
+	subject  string
+	variable string
+	typ      types.Type
+	truthy   bool
+}
+
 type scope struct {
 	vars   []variable
+	facts  []fact
 	exited bool
 }
 
@@ -36,6 +44,15 @@ func (s *scope) find(name string) int {
 	return -1
 }
 
+func (s *scope) has(key []byte) bool {
+	for i := range s.vars {
+		if s.vars[i].name == string(key) {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *scope) get(name string) (variable, bool) {
 	i := s.find(name)
 	if i < 0 {
@@ -46,6 +63,7 @@ func (s *scope) get(name string) (variable, bool) {
 
 func (s *scope) set(name string, t types.Type) {
 	s.forget(name)
+	s.unlink(name)
 	i := s.find(name)
 	if i < 0 {
 		s.vars = append(s.vars, variable{name: name, typ: t})
@@ -92,8 +110,42 @@ func (s *scope) extracted() bool { return s.find(extractedKey) >= 0 }
 
 func (s *scope) extract() { s.put(variable{name: extractedKey, path: true}) }
 
+func (s *scope) unlink(name string) {
+	if len(s.facts) == 0 {
+		return
+	}
+	s.facts = slices.DeleteFunc(s.facts, func(f fact) bool { return f.subject == name || f.variable == name })
+}
+
+func learn(facts []fact, subject string, truthy bool, then, otherwise *scope) []fact {
+	if then.exited || otherwise.exited {
+		return facts
+	}
+	for _, v := range then.vars {
+		if v.path || v.maybe {
+			continue
+		}
+		if other, ok := otherwise.get(v.name); !ok || other.maybe {
+			facts = append(facts, fact{subject: subject, variable: v.name, typ: v.typ, truthy: truthy})
+		}
+	}
+	return facts
+}
+
+func (s *scope) when(subject string, truthy bool) {
+	for _, f := range s.facts {
+		if f.subject != subject || f.truthy != truthy {
+			continue
+		}
+		if i := s.find(f.variable); i >= 0 && s.vars[i].maybe {
+			s.vars[i].typ, s.vars[i].maybe = f.typ, false
+		}
+	}
+}
+
 func (s *scope) unset(name string) {
 	s.forget(name)
+	s.unlink(name)
 	if i := s.find(name); i >= 0 {
 		s.vars = slices.Delete(s.vars, i, i+1)
 	}
@@ -106,13 +158,13 @@ func (a *Analyzer) fresh() *scope {
 	}
 	s := a.spare[n-1]
 	a.spare = a.spare[:n-1]
-	s.vars, s.exited = s.vars[:0], false
+	s.vars, s.facts, s.exited = s.vars[:0], s.facts[:0], false
 	return s
 }
 
 func (a *Analyzer) clone(s *scope) *scope {
 	c := a.fresh()
-	c.vars, c.exited = append(c.vars, s.vars...), s.exited
+	c.vars, c.facts, c.exited = append(c.vars, s.vars...), append(c.facts, s.facts...), s.exited
 	return c
 }
 
@@ -120,6 +172,7 @@ func (a *Analyzer) release(s *scope) { a.spare = append(a.spare, s) }
 
 func (a *Analyzer) replace(s, with *scope) {
 	s.vars, with.vars = with.vars, s.vars
+	s.facts, with.facts = with.facts, s.facts
 	s.exited = with.exited
 	a.release(with)
 }
@@ -129,8 +182,11 @@ func (a *Analyzer) absorb(dst, src *scope) {
 	case src.exited:
 		return
 	case dst.exited:
-		dst.vars, dst.exited = append(dst.vars[:0], src.vars...), false
+		dst.vars, dst.facts, dst.exited = append(dst.vars[:0], src.vars...), append(dst.facts[:0], src.facts...), false
 		return
+	}
+	if len(dst.facts) > 0 {
+		dst.facts = slices.DeleteFunc(dst.facts, func(f fact) bool { return !slices.Contains(src.facts, f) })
 	}
 	kept := dst.vars[:0]
 	for _, v := range dst.vars {

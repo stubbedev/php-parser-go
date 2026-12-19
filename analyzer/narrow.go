@@ -18,6 +18,9 @@ const (
 	functionInArray        = "in_array"
 	functionArrayKeyExists = "array_key_exists"
 	functionKeyExists      = "key_exists"
+	functionMethodExists   = "method_exists"
+	functionPropertyExists = "property_exists"
+	calledSuffix           = string(rune(token.CharLeftParen)) + string(rune(token.CharRightParen))
 	typeNameNull           = "NULL"
 	typeNameResource       = "resource"
 	strictArgument         = 2
@@ -57,6 +60,9 @@ func (a *Analyzer) narrow(cond ast.Expr, s *scope, truthy bool) {
 			kind = types.MixedTruthy
 		}
 		a.refine(cond, s, refinement{to: a.arena.Mixed(kind), exact: true})
+		if v, ok := ast.As[ast.Variable](cond); ok {
+			s.when(variableName(v, a.src.Text), truthy)
+		}
 	}
 }
 
@@ -497,7 +503,62 @@ func (a *Analyzer) narrowMembership(c ast.Expr, s *scope) {
 		key := a.arena.CastKey(a.expr(needle, s))
 		a.quiet--
 		a.requireKey(haystack, key, s)
+	case functionPropertyExists:
+		a.propertyExists(needle, haystack, s)
+	case functionMethodExists:
+		a.methodExists(needle, haystack, s)
 	}
+}
+
+func (a *Analyzer) memberNamed(object, member ast.Expr, s *scope) (string, string, bool) {
+	base, ok := a.objectPath(object)
+	if !ok {
+		return token.TextNone, token.TextNone, false
+	}
+	a.quiet++
+	name := a.expr(member, s)
+	a.quiet--
+	if name.Kind() != types.KindStringLit {
+		return token.TextNone, token.TextNone, false
+	}
+	return base, name.Literal(), true
+}
+
+func (a *Analyzer) objectPath(object ast.Expr) (string, bool) {
+	if object.Kind() != ast.KindVariable && !pathable(object) {
+		return token.TextNone, false
+	}
+	return strings.TrimPrefix(object.Span().Text(a.src.Text), variablePrefix), true
+}
+
+func (a *Analyzer) propertyExists(object, member ast.Expr, s *scope) {
+	base, name, ok := a.memberNamed(object, member, s)
+	if !ok {
+		return
+	}
+	key := base + pathSeparator + name
+	if s.find(key) >= 0 {
+		return
+	}
+	a.quiet++
+	t := a.onObjects(a.expr(object, s), false, object.Span(), access{kind: propertyAccess, name: name, at: object.Span()})
+	a.quiet--
+	s.narrowPath(key, a.orMixed(t))
+}
+
+func (a *Analyzer) methodExists(object, member ast.Expr, s *scope) {
+	if base, name, ok := a.memberNamed(object, member, s); ok {
+		s.narrowPath(base+pathSeparator+name+calledSuffix, types.Type{})
+	}
+}
+
+func (a *Analyzer) methodGuarded(object ast.Expr, name string, s *scope) bool {
+	base, ok := a.objectPath(object)
+	if !ok {
+		return false
+	}
+	a.keyBuf = append(append(append(append(a.keyBuf[:0], base...), pathSeparator...), name...), calledSuffix...)
+	return s.has(a.keyBuf)
 }
 
 func (a *Analyzer) requireKey(array ast.Expr, key types.Type, s *scope) {

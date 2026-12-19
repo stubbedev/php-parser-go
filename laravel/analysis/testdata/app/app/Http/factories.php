@@ -1,6 +1,7 @@
 <?php
 namespace App\Http;
 
+use App\Models\Profile;
 use App\Models\User;
 use Illuminate\Contracts\Routing\ResponseFactory;
 use Illuminate\Http\Request;
@@ -14,4 +15,6 @@ function factories(Request $request, ResponseFactory $responses): void
     $route = $request->route('user')->id;
     $current = $request->route();
     $table = $responses->table([]);
+    $profile = Profile::factory()->create();
+    $profiles = Profile::factory(2)->create();
 }

@@ -58,9 +58,15 @@ func (r *resolver) factoryOf(k codex.Class) (string, bool) {
 	return f, f != token.TextNone
 }
 
+var factoryMethods = [...]string{newFactoryMethod, factoryMethod}
+
 func (r *resolver) declaredFactory(k codex.Class) string {
-	if look, ok := k.Method(newFactoryMethod); ok {
-		if t := look.Member().Type(); t.Kind() == types.KindNamed && r.cb.Extends(t.Class(), classFactory) {
+	for _, name := range factoryMethods {
+		look, ok := k.Method(name)
+		if !ok {
+			continue
+		}
+		if t := look.Type(r.arena); t.Kind() == types.KindNamed && !strings.EqualFold(t.Class(), classFactory) && r.cb.Extends(t.Class(), classFactory) {
 			return strings.Clone(t.Class())
 		}
 	}

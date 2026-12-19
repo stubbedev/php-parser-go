@@ -1,9 +1,6 @@
 package analyzer
 
 import (
-	"iter"
-	"strings"
-
 	"github.com/stubbedev/php-parser-go/codex"
 	"github.com/stubbedev/php-parser-go/token"
 	"github.com/stubbedev/php-parser-go/types"
@@ -53,6 +50,11 @@ type TypeSpecifyingExtension interface {
 	Specify(c Call, when codex.AssertKind) []Narrowing
 }
 
+type ClosureThisExtension interface {
+	Targeted
+	ClosureThis(c Call, arg int) (types.Type, bool)
+}
+
 type MemberAccess struct {
 	Class    codex.Class
 	Receiver types.Type
@@ -70,6 +72,7 @@ type PropertiesExtension interface {
 type Extensions struct {
 	ReturnTypes []ReturnTypeExtension
 	Specifiers  []TypeSpecifyingExtension
+	ClosureThis []ClosureThisExtension
 	Methods     []MethodsExtension
 	Properties  []PropertiesExtension
 }
@@ -88,7 +91,7 @@ func prepare[E Targeted](exts []E) targets[E] {
 	var t targets[E]
 	for _, e := range exts {
 		for _, c := range e.Callees() {
-			key := strings.ToLower(c.Name)
+			key := string(token.AppendLowerASCII(nil, c.Name))
 			if c.Class == token.TextNone {
 				if t.functions == nil {
 					t.functions = map[string][]E{}
@@ -121,41 +124,40 @@ func appendExtending[E any](out []E, hooked []hooked[E], k codex.Class) []E {
 	return out
 }
 
-func (t *targets[E]) method(k codex.Class, lower []byte) iter.Seq[E] {
-	return func(yield func(E) bool) {
-		if t.methods == nil {
-			return
-		}
-		for _, h := range t.methods[string(lower)] {
-			if k.Extends(h.class) && !yield(h.ext) {
-				return
-			}
-		}
-		for _, h := range t.methods[token.TextNone] {
-			if k.Extends(h.class) && !yield(h.ext) {
-				return
-			}
-		}
+func (t *targets[E]) hooked(kind CallKind) bool {
+	if kind == FunctionCall {
+		return t.functions != nil
 	}
+	return t.methods != nil
+}
+
+func (t *targets[E]) appendCalled(out []E, kind CallKind, k codex.Class, lower []byte) []E {
+	if kind == FunctionCall {
+		return append(out, t.functions[string(lower)]...)
+	}
+	return t.appendMatching(out, k, lower)
 }
 
 type hooks struct {
 	returns    targets[ReturnTypeExtension]
 	specifiers targets[TypeSpecifyingExtension]
+	closures   targets[ClosureThisExtension]
 	methods    []MethodsExtension
 	properties []PropertiesExtension
 	lower      []byte
 	matched    []ReturnTypeExtension
+	specified  []TypeSpecifyingExtension
+	bound      []ClosureThisExtension
 }
 
 func newHooks(e Extensions) hooks {
-	return hooks{returns: prepare(e.ReturnTypes), specifiers: prepare(e.Specifiers), methods: e.Methods, properties: e.Properties}
+	return hooks{
+		returns: prepare(e.ReturnTypes), specifiers: prepare(e.Specifiers), closures: prepare(e.ClosureThis),
+		methods: e.Methods, properties: e.Properties,
+	}
 }
 
 func (h *hooks) lowered(name string) []byte {
-	h.lower = append(h.lower[:0], name...)
-	for i, c := range h.lower {
-		h.lower[i] = token.LowerASCII(c)
-	}
+	h.lower = token.AppendLowerASCII(h.lower[:0], name)
 	return h.lower
 }
