@@ -1,0 +1,6 @@
+app.php:39:5 non-existent-method method Ext\Widget::missing() does not exist
+app.php:40:5 non-existent-method method Ext\Widget::missing() does not exist
+app.php:44:5 possibly-null-method-call method spin() called on Ext\Widget|null, which might be null
+app.php:46:19 invalid-argument argument $value of Ext\Magic::magic expects int, 'one' given
+app.php:47:5 non-existent-method method Ext\Magic::other() does not exist
+app.php:49:10 non-existent-property property Ext\Magic::$absent does not exist

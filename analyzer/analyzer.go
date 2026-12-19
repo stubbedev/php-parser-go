@@ -1,7 +1,6 @@
 package analyzer
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/stubbedev/php-parser-go/ast"
@@ -14,62 +13,144 @@ import (
 )
 
 const (
-	thisVariable    = "this"
-	variablePrefix  = string(rune(token.CharDollar))
-	memberSeparator = token.TextDoubleColon
+	thisVariable       = "this"
+	variablePrefix     = string(rune(token.CharDollar))
+	memberSeparator    = token.TextDoubleColon
+	namespaceSeparator = string(rune(token.CharBackslash))
 )
 
+type Input struct {
+	Tree  *ast.File
+	Src   string
+	Names *names.Table
+	Scan  *codex.File
+}
+
 type Analyzer struct {
-	tree   *ast.File
-	doc    phpdoc.Doc
-	cb     *codex.Codebase
-	check  *types.Checker
-	arena  *types.Arena
-	src    codex.Source
-	file   *codex.File
-	issues []Issue
-	fn     function
-	quiet  int
-	isset  int
-	outs   []written
+	cb         *codex.Codebase
+	check      *types.Checker
+	own        *types.Arena
+	arena      *types.Arena
+	cases      enumCases
+	severities [numCodes]Severity
+	enabled    codeSet
+	strict     Strictness
+	hooks      hooks
+
+	tree     *ast.File
+	doc      phpdoc.Doc
+	src      codex.Source
+	file     *codex.File
+	issues   []Issue
+	pragmas  pragmas
+	rec      *inspection
+	fn       function
+	quiet    int
+	silent   codeSet
+	outs     []written
+	declared []written
+	exits    []exit
+
+	spare      []*scope
+	params     []parameter
+	pairs      []pairing
+	argBuf     []argument
+	typeBuf    []types.Type
+	expanded   map[types.Type]types.Type
+	asserting  map[ast.NodeID]asserting
+	signatures map[signatureKey][]parameter
 }
 
 type function struct {
-	name      string
+	subject   subject
 	class     codex.Class
 	inClass   bool
 	static    bool
 	returns   types.Type
-	generator bool
+	declared  types.Type
+	body      ast.Block
+	generator generator
+	exits     int
 }
 
-func New(cb *codex.Codebase) *Analyzer {
-	return &Analyzer{cb: cb, check: types.NewChecker(cb), arena: types.NewArena()}
-}
+type generator uint8
 
-func (a *Analyzer) File(tree *ast.File, src string, table *names.Table, file *codex.File) []Issue {
-	a.arena.Reset()
-	a.tree, a.issues, a.src, a.file, a.fn = tree, nil, codex.Source{Text: src, Names: table}, file, function{}
-	for i := range file.Issues() {
-		a.issues = append(a.issues, Issue{Code: InvalidDocblock, Span: i.Span(), Message: i.Message()})
+const (
+	generatorUnknown generator = iota
+	generatorNo
+	generatorYes
+)
+
+func New(cb *codex.Codebase, cfg Config) *Analyzer {
+	own := types.NewArena()
+	return &Analyzer{
+		cb: cb, check: types.NewChecker(cb), own: own, arena: own, cases: enumCases{cb: cb},
+		severities: cfg.Severities, enabled: cfg.enabled(), strict: cfg.Strict, hooks: newHooks(cfg.Extensions),
+		expanded: map[types.Type]types.Type{}, asserting: map[ast.NodeID]asserting{}, signatures: map[signatureKey][]parameter{},
 	}
-	var top scope
+}
+
+func (a *Analyzer) File(in Input) Result {
+	a.own.Reset()
+	a.arena = a.own
+	a.run(in)
+	return Result{issues: a.issues}
+}
+
+func (a *Analyzer) Inspect(in Input, dst *types.Arena) Result {
+	a.arena = dst
+	defer func() { a.arena = a.own }()
+	rec := &inspection{tree: in.Tree, arena: dst, types: make([]types.ID, in.Tree.NumNodes())}
+	a.rec = rec
+	defer func() { a.rec = nil }()
+	a.run(in)
+	rec.finish()
+	return Result{issues: append([]Issue(nil), a.issues...), inspection: rec}
+}
+
+func (a *Analyzer) run(in Input) {
+	a.tree, a.issues, a.src, a.file, a.fn = in.Tree, a.issues[:0], codex.Source{Text: in.Src, Names: in.Names}, in.Scan, function{}
+	clear(a.expanded)
+	clear(a.asserting)
+	clear(a.signatures)
+	a.pragmas.parse(in.Tree, in.Src)
+	for i := range in.Scan.Issues() {
+		a.report(named(InvalidDocblock, i.Span(), i.Message()))
+	}
+	top := a.fresh()
 	top.set(argv, a.arena.List(a.arena.String(0), types.NonEmptySize))
 	top.set(argc, a.arena.IntRange(types.Range{Min: 1, HasMin: true}))
-	a.block(tree.Program().Stmts(), &top)
-	return a.issues
+	a.block(in.Tree.Program().Stmts(), top)
+	a.release(top)
+	if a.enabled.has(UnusedPragma) {
+		for _, p := range a.pragmas.unused() {
+			a.issues = append(a.issues, Issue{Code: UnusedPragma, Severity: a.severities[UnusedPragma], Span: p.span, name: p.span.Text(in.Src)})
+		}
+	}
 }
 
-var silencedByIsset = map[Code]bool{
-	UndefinedVariable: true, PossiblyUndefinedVariable: true, NullPropertyAccess: true, PossiblyNullPropertyAccess: true,
-}
+var (
+	silencedByIsset = codes(UndefinedVariable, PossiblyUndefinedVariable, NullPropertyAccess, PossiblyNullPropertyAccess, NonExistentProperty)
+	argumentCodes   = codes(InvalidArgument, PossiblyInvalidArgument)
+	returnCodes     = codes(InvalidReturnStatement, PossiblyInvalidReturnStatement)
+	classCodes      = codes(NonExistentClass)
+)
 
-func (a *Analyzer) report(code Code, at ast.Span, format string, args ...any) {
-	if a.quiet > 0 || a.isset > 0 && silencedByIsset[code] {
+func (a *Analyzer) report(i Issue) {
+	if a.quiet > 0 || !a.enabled.has(i.Code) || a.silent.has(i.Code) || a.pragmas.suppress(i.Code, i.Span) {
 		return
 	}
-	a.issues = append(a.issues, Issue{Code: code, Span: at, Message: fmt.Sprintf(format, args...)})
+	i.Severity = a.severities[i.Code]
+	a.issues = append(a.issues, i)
 }
+
+func (a *Analyzer) silence(cs codeSet) codeSet {
+	outer := a.silent
+	a.silent |= cs
+	return outer
+}
+
+func (a *Analyzer) reports(cs codeSet) bool { return a.quiet == 0 && a.enabled&cs != 0 }
 
 func variableName(v ast.Variable, src string) string {
 	return strings.TrimPrefix(v.Span().Text(src), variablePrefix)
@@ -107,11 +188,12 @@ func (a *Analyzer) functionDecl(fd ast.FunctionDecl) {
 		if fn.Span() != fd.Span() {
 			continue
 		}
-		var s scope
+		s := a.fresh()
 		for p := range fn.Params() {
 			s.set(p.Name(), a.paramType(p.Type(), p.Flags()))
 		}
-		a.body(function{name: fn.Name(), returns: fn.Type()}, fd.Body(), &s)
+		a.body(function{subject: subject{name: fn.Name()}, returns: fn.Type()}, fd.Body(), s)
+		a.release(s)
 		return
 	}
 }
@@ -122,12 +204,11 @@ func (a *Analyzer) classDecl(decl symbols.ClassDecl) {
 		name = r.Name
 	}
 	k, ok := a.cb.Class(name)
-	if !ok {
+	if !ok || k.Decl().File() != a.file {
 		return
 	}
 	outer := a.src.In
 	a.src.In = codex.Enclosing{Self: k.Name(), Parent: k.Decl().Parent()}
-	defer func() { a.src.In = outer }()
 	for _, m := range decl.Members.All() {
 		method, ok := ast.As[ast.Method](m)
 		if !ok || method.Body().IsNil() {
@@ -135,6 +216,7 @@ func (a *Analyzer) classDecl(decl symbols.ClassDecl) {
 		}
 		a.method(k, method)
 	}
+	a.src.In = outer
 }
 
 func (a *Analyzer) method(k codex.Class, m ast.Method) {
@@ -144,8 +226,8 @@ func (a *Analyzer) method(k codex.Class, m ast.Method) {
 		return
 	}
 	_, _, flags := symbols.Modifiers(m.Modifiers())
-	f := function{name: k.Name() + memberSeparator + name, class: k, inClass: true, static: flags&symbols.Static != 0, returns: look.Type(a.arena)}
-	var s scope
+	f := function{subject: subject{class: k.Name(), name: name}, class: k, inClass: true, static: flags&symbols.Static != 0, returns: look.Type(a.arena)}
+	s := a.fresh()
 	switch {
 	case f.static:
 	case k.Decl().Kind() == symbols.Trait:
@@ -153,20 +235,39 @@ func (a *Analyzer) method(k codex.Class, m ast.Method) {
 	default:
 		s.set(thisVariable, a.arena.Named(k.Name(), types.This))
 	}
-	i := 0
-	for p := range look.Params() {
-		s.set(p.Name(), a.paramType(look.ParamType(a.arena, i), p.Flags()))
-		i++
+	for _, p := range a.lookupParams(k, look) {
+		s.set(p.name, a.paramType(p.typ, p.flags))
 	}
-	a.body(f, m.Body(), &s)
+	a.body(f, m.Body(), s)
+	a.release(s)
 }
 
 func (a *Analyzer) body(f function, body ast.Block, s *scope) {
 	outer := a.fn
-	f.generator = generates(body.Node())
+	f.body, f.generator, f.exits, f.declared = body, generatorUnknown, len(a.exits), types.Type{}
 	a.fn = f
 	a.block(body.Stmts(), s)
 	a.fn = outer
+}
+
+func (a *Analyzer) generator() bool {
+	if a.fn.generator == generatorUnknown {
+		a.fn.generator = generatorNo
+		if mayYield(a.fn.body.Span().Text(a.src.Text)) && generates(a.fn.body.Node()) {
+			a.fn.generator = generatorYes
+		}
+	}
+	return a.fn.generator == generatorYes
+}
+
+func mayYield(text string) bool {
+	word := token.TextYield
+	for i := 0; i+len(word) <= len(text); i++ {
+		if token.LowerASCII(text[i]) == word[0] && strings.EqualFold(text[i:i+len(word)], word) {
+			return true
+		}
+	}
+	return false
 }
 
 func generates(n ast.Node) bool {
@@ -199,13 +300,12 @@ func (d docScope) Alias(string) (types.Type, bool)     { return types.Type{}, fa
 func (d docScope) Self() string                        { return d.in.Self }
 func (d docScope) Parent() string                      { return d.in.Parent }
 
-func (a *Analyzer) inlineVars(st ast.Stmt) []written {
+func (a *Analyzer) inlineVars(st ast.Stmt, out []written) []written {
 	at, ok := a.tree.DocBefore(st.Span().Start)
 	if !ok {
-		return nil
+		return out
 	}
 	a.doc.Parse(a.src.Text, at)
-	var out []written
 	for t := range a.doc.TagsOf(phpdoc.TagVar) {
 		if t.Variable.End == t.Variable.Start || t.Type.IsNil() {
 			continue
@@ -217,4 +317,16 @@ func (a *Analyzer) inlineVars(st ast.Stmt) []written {
 		out = append(out, written{strings.TrimPrefix(t.Variable.Text(a.src.Text), variablePrefix), typ})
 	}
 	return out
+}
+
+func (a *Analyzer) expand(t types.Type) types.Type {
+	if t.IsNil() {
+		return t
+	}
+	if e, ok := a.expanded[t]; ok {
+		return e
+	}
+	e := a.arena.Evaluate(a.cb.Expand(a.arena, t))
+	a.expanded[t] = e
+	return e
 }

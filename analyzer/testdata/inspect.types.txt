@@ -1,0 +1,27 @@
+3:1 scope $argv: non-empty-list<string>, $argc: int<1, max>
+7:10 1 => 1
+7:5 $a = 1 => 1
+7:5 scope $n: int|null, $list: array
+8:11 $a => 1
+8:15 'two' => 'two'
+8:10 [$a, 'two'] => list{0: 1, 1: 'two'}
+8:5 $b = [$a, 'two'] => list{0: 1, 1: 'two'}
+8:5 scope $n: int|null, $list: array, $a: 1
+9:9 $n => int|null
+9:16 null => null
+9:9 $n !== null => bool
+10:14 $n => int
+10:19 1 => 1
+10:14 $n + 1 => int
+10:9 $c = $n + 1 => int
+10:9 scope $n: int, $list: array, $a: 1, $b: list{0: 1, 1: 'two'}
+9:22 scope $n: int, $list: array, $a: 1, $b: list{0: 1, 1: 'two'}
+9:5 scope $n: int|null, $list: array, $a: 1, $b: list{0: 1, 1: 'two'}
+12:14 $list => array
+13:14 $key => array-key
+13:9 scope $n: int|null, $list: array, $a: 1, $b: list{0: 1, 1: 'two'}, $c: int?, $key: array-key, $value: mixed
+12:39 scope $n: int|null, $list: array, $a: 1, $b: list{0: 1, 1: 'two'}, $c: int?, $key: array-key, $value: mixed
+12:5 scope $n: int|null, $list: array, $a: 1, $b: list{0: 1, 1: 'two'}, $c: int?
+15:10 $c => int
+15:5 scope $n: int|null, $list: array, $a: 1, $b: list{0: 1, 1: 'two'}, $c: int?, $key: array-key?, $value: mixed?
+app.php:15:10 possibly-undefined-variable variable $c might not be defined

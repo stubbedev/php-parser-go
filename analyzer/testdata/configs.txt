@@ -1,0 +1,4 @@
+# project level extra-codes
+clean 8 -
+issues 8 -
+pragmas 8 unused-pragma

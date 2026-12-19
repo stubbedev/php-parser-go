@@ -139,7 +139,7 @@ func (r Result) Metrics() []Metric {
 	}
 	slices.Sort(codes)
 	codes = slices.Compact(codes)
-	metrics := make([]Metric, 0, len(codes)+len(mappings)+2)
+	metrics := make([]Metric, 0, len(codes)+len(identifiers)+2)
 	var all Ratio
 	for _, code := range codes {
 		all = all.add(r.precision[code])
@@ -147,9 +147,9 @@ func (r Result) Metrics() []Metric {
 	}
 	metrics = append(metrics, Metric{Key{Precision, metricAll}, all})
 	all = Ratio{}
-	for _, e := range mappings {
-		all = all.add(r.recall[e.identifier])
-		metrics = append(metrics, Metric{Key{Recall, e.identifier}, r.recall[e.identifier]})
+	for _, id := range identifiers {
+		all = all.add(r.recall[id])
+		metrics = append(metrics, Metric{Key{Recall, id}, r.recall[id]})
 	}
 	return append(metrics, Metric{Key{Recall, metricAll}, all})
 }

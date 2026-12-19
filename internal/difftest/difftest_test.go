@@ -2,24 +2,15 @@ package difftest_test
 
 import (
 	"flag"
-	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
 	"github.com/stubbedev/php-parser-go/analyzer"
-	"github.com/stubbedev/php-parser-go/codex"
-	"github.com/stubbedev/php-parser-go/composer"
-	"github.com/stubbedev/php-parser-go/hostfs"
 	"github.com/stubbedev/php-parser-go/internal/codextest"
 	"github.com/stubbedev/php-parser-go/internal/difftest"
 	"github.com/stubbedev/php-parser-go/internal/phpref"
-	"github.com/stubbedev/php-parser-go/names"
-	"github.com/stubbedev/php-parser-go/parser"
-	"github.com/stubbedev/php-parser-go/project"
-	"github.com/stubbedev/php-parser-go/symbols"
 	"github.com/stubbedev/php-parser-go/token"
 )
 
@@ -42,6 +33,7 @@ const (
 	msgUnmapped     = "PHPStan identifiers with no analyzer code:\n%s"
 	errMismatch     = "output differs from %s:\n got:\n%s\nwant:\n%s"
 	errOutside      = "%s is outside the corpus %s"
+	phpstanPHP      = token.PHP84
 )
 
 var update = flag.Bool(updateFlag, false, updateUsage)
@@ -49,7 +41,7 @@ var update = flag.Bool(updateFlag, false, updateUsage)
 func TestSample(t *testing.T) {
 	cb, files := codextest.Load(t, sampleDir)
 	findings := readReport(t, sampleReport)
-	issues := difftest.Analyze(analyzer.New(cb), files)
+	issues := difftest.Analyze(analyzer.New(cb, analyzer.Configure(analyzer.DefaultLevel)), files)
 	for i := range issues {
 		issues[i].Path = filepath.ToSlash(issues[i].Path)
 	}
@@ -94,8 +86,8 @@ func TestPHPStan(t *testing.T) {
 	for i := range findings {
 		findings[i].Path = relative(t, root, findings[i].Path)
 	}
-	cb, files := loadCorpus(t, root, strings.Fields(readFile(t, pathsFile)))
-	issues := difftest.Analyze(analyzer.New(cb), files)
+	cb, files := codextest.LoadComposer(t, root, strings.Fields(readFile(t, pathsFile)), phpstanPHP)
+	issues := difftest.Analyze(analyzer.New(cb, analyzer.Configure(analyzer.DefaultLevel)), files)
 	for i := range issues {
 		issues[i].Path = relative(t, root, issues[i].Path)
 	}
@@ -116,66 +108,6 @@ func TestPHPStan(t *testing.T) {
 		t.Error(err)
 	}
 }
-
-func loadCorpus(t *testing.T, root string, dirs []string) (*codex.Codebase, []codextest.File) {
-	t.Helper()
-	fsys := hostfs.OS()
-	autoload, err := composer.Load(composer.Host{FS: fsys, LookupEnv: noEnv}, root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sources, err := project.Workspace{FS: fsys, Dir: root, Autoload: autoload}.Sources()
-	if err != nil {
-		t.Fatal(err)
-	}
-	analysed := map[string]bool{}
-	for _, dir := range dirs {
-		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, d fs.DirEntry, err error) error {
-			if err == nil && !d.IsDir() && strings.HasSuffix(path, token.TextSourceExtension) {
-				analysed[path] = true
-			}
-			return err
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	for path := range analysed {
-		sources = append(sources, path)
-	}
-	slices.Sort(sources)
-	sources = slices.Compact(sources)
-	index := project.New(autoload, token.Latest)
-	cb := codex.New(index, token.Latest)
-	files := make([]codextest.File, 0, len(analysed))
-	for _, path := range sources {
-		src := readFile(t, path)
-		tree, err := parser.Parse(src, token.Latest)
-		if err != nil {
-			t.Fatal(err)
-		}
-		resolved := names.Resolve(tree, src)
-		index.Set(path, symbols.Build(tree, src, resolved))
-		scan := codex.Scan(tree, src, resolved)
-		cb.Set(path, scan)
-		if !analysed[path] {
-			closeTree(t, tree.Close)
-			continue
-		}
-		t.Cleanup(func() { closeTree(t, tree.Close) })
-		files = append(files, codextest.File{Path: path, Src: src, Tree: tree, Names: resolved, Scan: scan})
-	}
-	return cb, files
-}
-
-func closeTree(t *testing.T, close func() error) {
-	t.Helper()
-	if err := close(); err != nil {
-		t.Error(err)
-	}
-}
-
-func noEnv(string) (string, bool) { return token.TextNone, false }
 
 func relative(t *testing.T, root, path string) string {
 	t.Helper()

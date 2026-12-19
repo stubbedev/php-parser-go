@@ -24,7 +24,7 @@ func variadic(p ast.Param) symbols.Flags {
 }
 
 func isUnknown(t types.Type) bool {
-	return t.IsNil() || t.Kind() == types.KindMixed && t.Mixed() == types.MixedAny
+	return t.IsNil() || t.Kind() == types.KindMixed
 }
 
 func isArray(t types.Type) bool {
@@ -132,15 +132,23 @@ func (a *Analyzer) iterate(t types.Type) (types.Type, types.Type) {
 }
 
 func (a *Analyzer) accepts(declared, given types.Type) acceptance {
-	if isUnknown(declared) || isUnknown(given) {
+	strictMixed := a.strict&StrictMixed != 0
+	if isUnknown(declared) || given.IsNil() || isUnknown(given) && !strictMixed {
 		return acceptsAll
 	}
-	declared, given = a.looseCallables(a.widenFloats(a.cb.Expand(a.arena, declared))), a.lenient(a.cb.Expand(a.arena, given))
+	declared = a.expand(declared)
+	if a.strict&StrictFloats == 0 {
+		declared = a.widenFloats(declared)
+	}
+	declared, given = a.looseCallables(declared), a.lenient(a.expand(given))
+	if a.strict&StrictNulls == 0 && given.IsUnion() {
+		given = a.without(given, types.KindNull)
+	}
 	callables := a.anyOf(declared, func(t types.Type) bool { return t.Kind() == types.KindCallable })
 	fits, misses := 0, 0
 	for i := range given.NumAtoms() {
 		atom := given.Atom(i)
-		if a.check.Contains(declared, atom) || callables && a.callableName(atom) {
+		if a.check.Contains(declared, atom) || callables && a.callableName(atom) || a.covered(declared, atom) {
 			fits++
 		} else {
 			misses++
@@ -155,10 +163,29 @@ func (a *Analyzer) accepts(declared, given types.Type) acceptance {
 	return acceptsSome
 }
 
+func (a *Analyzer) covered(declared, atom types.Type) bool {
+	if !declared.IsUnion() {
+		return false
+	}
+	rest := atom
+	for range declared.NumAtoms() {
+		next := a.check.Subtract(a.arena, rest, declared, &a.cases)
+		if next.Kind() == types.KindNever {
+			return true
+		}
+		if next == rest {
+			return false
+		}
+		rest = next
+	}
+	return false
+}
+
 func (a *Analyzer) lenient(t types.Type) types.Type {
 	return a.arena.Map(t, func(atom types.Type) (types.Type, bool) {
 		switch {
-		case isUnknown(atom), plainArray(atom), atom.Kind() == types.KindCallable && !atom.HasSignature():
+		case isUnknown(atom) && a.strict&StrictMixed == 0, plainArray(atom), unresolved(atom), atom.Kind() == types.KindArrayKey,
+			atom.Kind() == types.KindCallable && !atom.HasSignature():
 			return a.arena.Never(), true
 		case atom.Kind() == types.KindNamed && atom.Len() > 0:
 			args := elems(atom)
@@ -200,6 +227,23 @@ func (a *Analyzer) looseCallables(t types.Type) types.Type {
 			params[i] = a.arena.Param(types.ParamSpec{Type: typ, Name: p.Name(), ByRef: p.ByRef(), Variadic: p.Variadic(), Optional: p.Optional()})
 		}
 		return a.arena.Callable(types.CallableSpec{Form: atom.Form(), Pure: atom.Pure(), Signature: true, Params: params, Return: atom.Return()}), true
+	})
+}
+
+func unresolved(t types.Type) bool {
+	return t.Kind() == types.KindClassConst || t.Kind() == types.KindAlias
+}
+
+func (a *Analyzer) splitIterables(t types.Type) types.Type {
+	if !a.anyOf(t, func(atom types.Type) bool { return atom.Kind() == types.KindIterable }) {
+		return t
+	}
+	return a.arena.Map(t, func(atom types.Type) (types.Type, bool) {
+		if atom.Kind() != types.KindIterable {
+			return types.Type{}, false
+		}
+		key, value := a.orMixed(atom.Key()), a.orMixed(atom.Value())
+		return a.arena.Union(a.arena.Array(key, value, types.MaybeEmpty), a.arena.Named(types.ClassTraversable, types.Exact, key, value)), true
 	})
 }
 

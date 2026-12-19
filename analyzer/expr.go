@@ -22,7 +22,7 @@ var casts = [token.NumKinds]func(*types.Arena) types.Type{
 	token.ArrayCast: func(a *types.Arena) types.Type {
 		return a.Array(a.ArrayKey(), a.Mixed(types.MixedAny), types.MaybeEmpty)
 	},
-	token.ObjectCast: (*types.Arena).Object,
+	token.ObjectCast: func(a *types.Arena) types.Type { return a.Named(classStdClass, types.Exact) },
 	token.UnsetCast:  (*types.Arena).Null,
 	token.VoidCast:   (*types.Arena).Void,
 }
@@ -37,6 +37,14 @@ func (a *Analyzer) expr(e ast.Expr, s *scope) types.Type {
 	if e.IsNil() {
 		return types.Type{}
 	}
+	t := a.exprType(e, s)
+	if a.rec != nil {
+		a.rec.expr(e, t)
+	}
+	return t
+}
+
+func (a *Analyzer) exprType(e ast.Expr, s *scope) types.Type {
 	ar := a.arena
 	switch e.Kind() {
 	case ast.KindLiteral:
@@ -72,17 +80,17 @@ func (a *Analyzer) expr(e ast.Expr, s *scope) types.Type {
 	case ast.KindInstanceOf:
 		i := ast.Narrow[ast.InstanceOf](e)
 		a.expr(i.Operand(), s)
-		a.classExpr(i.Class(), s)
+		a.class(i.Class(), s)
 		return ar.Bool()
 	case ast.KindIsset:
-		a.isset++
+		outer := a.silence(silencedByIsset)
 		a.exprs(ast.Narrow[ast.Isset](e).Vars(), s)
-		a.isset--
+		a.silent = outer
 		return ar.Bool()
 	case ast.KindEmpty:
-		a.isset++
+		outer := a.silence(silencedByIsset)
 		a.expr(ast.Narrow[ast.Empty](e).Operand(), s)
-		a.isset--
+		a.silent = outer
 		return ar.Bool()
 	case ast.KindInclude:
 		a.expr(ast.Narrow[ast.Include](e).Operand(), s)
@@ -122,7 +130,7 @@ func (a *Analyzer) expr(e ast.Expr, s *scope) types.Type {
 	case ast.KindClassConstFetch:
 		return a.classConstFetch(ast.Narrow[ast.ClassConstFetch](e), s)
 	case ast.KindConstFetch:
-		return a.constFetch(ast.Narrow[ast.ConstFetch](e))
+		return a.constFetch(ast.Narrow[ast.ConstFetch](e), s)
 	case ast.KindArrayDimFetch:
 		return a.dimFetch(ast.Narrow[ast.ArrayDimFetch](e), s)
 	case ast.KindClosure:
@@ -152,10 +160,10 @@ func (a *Analyzer) variable(v ast.Variable, s *scope) types.Type {
 	case !ok && superglobals[name]:
 		return a.arena.Array(a.arena.ArrayKey(), a.arena.Mixed(types.MixedAny), types.MaybeEmpty)
 	case !ok:
-		a.report(UndefinedVariable, v.Span(), msgUndefinedVariable, name)
+		a.report(named(UndefinedVariable, v.Span(), name))
 		return types.Type{}
 	case got.maybe:
-		a.report(PossiblyUndefinedVariable, v.Span(), msgPossiblyUndefinedVariable, name)
+		a.report(named(PossiblyUndefinedVariable, v.Span(), name))
 	}
 	return got.typ
 }
@@ -168,9 +176,9 @@ func (a *Analyzer) assignExpr(as ast.Assign, s *scope) types.Type {
 		return value
 	}
 	if op == token.CoalesceEqual {
-		a.isset++
+		outer := a.silence(silencedByIsset)
 		current := a.expr(as.Target(), s)
-		a.isset--
+		a.silent = outer
 		value := a.arena.Union(a.without(current, types.KindNull), a.expr(as.Value(), s))
 		a.assign(as.Target(), value, s)
 		return value
@@ -188,7 +196,7 @@ func (a *Analyzer) assign(target ast.Expr, value types.Type, s *scope) {
 		a.destructure(target, value, s)
 	case ast.KindPropertyFetch:
 		a.expr(target, s)
-		if key, ok := a.pathKey(target); ok {
+		if key, ok := a.pathOf(target); ok {
 			s.setPath(key, value)
 		}
 	case ast.KindArrayDimFetch:
@@ -196,6 +204,9 @@ func (a *Analyzer) assign(target ast.Expr, value types.Type, s *scope) {
 		v, ok := ast.As[ast.Variable](d.Array())
 		if !ok {
 			a.expr(target, s)
+			if r, ok := root(target); ok {
+				s.forget(variableName(r, a.src.Text))
+			}
 			return
 		}
 		name := variableName(v, a.src.Text)
@@ -362,9 +373,9 @@ func (a *Analyzer) binary(op token.Kind, left, right ast.Expr, s *scope) types.T
 	ar := a.arena
 	switch op {
 	case token.Coalesce:
-		a.isset++
+		outer := a.silence(silencedByIsset)
 		l := a.expr(left, s)
-		a.isset--
+		a.silent = outer
 		r := a.expr(right, s)
 		if isUnknown(l) {
 			return types.Type{}
@@ -401,10 +412,11 @@ func (a *Analyzer) binary(op token.Kind, left, right ast.Expr, s *scope) types.T
 
 func (a *Analyzer) shortCircuit(left, right ast.Expr, continueWhen bool, s *scope) {
 	a.expr(left, s)
-	rest := s.clone()
-	a.narrow(left, &rest, continueWhen)
-	a.expr(right, &rest)
-	*s = merge(a.arena, *s, rest)
+	rest := a.clone(s)
+	a.narrow(left, rest, continueWhen)
+	a.expr(right, rest)
+	a.absorb(s, rest)
+	a.release(rest)
 }
 
 func (a *Analyzer) arithmetic(op token.Kind, l, r types.Type) types.Type {
@@ -456,35 +468,51 @@ func (a *Analyzer) unary(u ast.Unary, s *scope) types.Type {
 
 func (a *Analyzer) ternary(t ast.Ternary, s *scope) types.Type {
 	cond := a.expr(t.Cond(), s)
-	whenTrue, whenFalse := s.clone(), s.clone()
-	a.narrow(t.Cond(), &whenTrue, true)
-	a.narrow(t.Cond(), &whenFalse, false)
-	then := a.without(cond, types.KindNull)
-	if !t.Then().IsNil() {
-		then = a.expr(t.Then(), &whenTrue)
+	whenTrue, whenFalse := a.clone(s), a.clone(s)
+	a.narrow(t.Cond(), whenTrue, true)
+	a.narrow(t.Cond(), whenFalse, false)
+	then := cond
+	if !cond.IsNil() {
+		then = a.check.Intersect(a.arena, cond, a.arena.Mixed(types.MixedTruthy))
 	}
-	return a.arena.Union(then, a.expr(t.Else(), &whenFalse))
+	if !t.Then().IsNil() {
+		then = a.expr(t.Then(), whenTrue)
+	}
+	otherwise := a.expr(t.Else(), whenFalse)
+	a.release(whenTrue)
+	a.release(whenFalse)
+	return a.arena.Union(then, otherwise)
 }
 
 func (a *Analyzer) match(m ast.Match, s *scope) types.Type {
 	conditions := a.expr(m.Subject(), s).Kind() == types.KindTrue
-	rest := s.clone()
-	var arms []types.Type
+	rest := a.clone(s)
+	mark := len(a.typeBuf)
 	for _, arm := range m.Arms().All() {
-		a.exprs(arm.Conds(), &rest)
-		branch := rest.clone()
+		a.exprs(arm.Conds(), rest)
+		branch := a.clone(rest)
 		if conditions && arm.Conds().Len() == 1 {
-			a.narrow(arm.Conds().At(0), &branch, true)
-			a.narrow(arm.Conds().At(0), &rest, false)
+			a.narrow(arm.Conds().At(0), branch, true)
+			a.narrow(arm.Conds().At(0), rest, false)
 		}
-		arms = append(arms, a.expr(arm.Body(), &branch))
+		t := a.expr(arm.Body(), branch)
+		a.typeBuf = append(a.typeBuf, t)
+		a.release(branch)
 	}
-	return a.arena.Union(arms...)
+	a.release(rest)
+	t := a.arena.Union(a.typeBuf[mark:]...)
+	a.typeBuf = a.typeBuf[:mark]
+	return t
 }
 
 func (a *Analyzer) dimFetch(d ast.ArrayDimFetch, s *scope) types.Type {
 	array := a.expr(d.Array(), s)
 	key := a.expr(d.Dim(), s)
+	if path, ok := a.pathOf(d.Expr()); ok {
+		if i := s.find(path); i >= 0 {
+			return s.vars[i].typ
+		}
+	}
 	if array.IsNil() {
 		return types.Type{}
 	}
@@ -525,7 +553,7 @@ func shapeItem(shape, key types.Type) (types.Type, bool) {
 }
 
 func (a *Analyzer) closure(c ast.Closure, s *scope) types.Type {
-	var inner scope
+	inner := a.fresh()
 	if this, ok := s.get(thisVariable); ok && !c.Static() {
 		inner.set(thisVariable, this.typ)
 	}
@@ -538,7 +566,7 @@ func (a *Analyzer) closure(c ast.Closure, s *scope) types.Type {
 		case use.ByRef():
 			inner.set(name, a.arena.Null())
 		default:
-			a.report(UndefinedVariable, use.Var().Span(), msgUndefinedVariable, name)
+			a.report(named(UndefinedVariable, use.Var().Span(), name))
 		}
 	}
 	for _, use := range c.Uses().All() {
@@ -546,28 +574,30 @@ func (a *Analyzer) closure(c ast.Closure, s *scope) types.Type {
 			s.set(variableName(use.Var(), a.src.Text), types.Type{})
 		}
 	}
-	params := a.params(c.Params(), &inner)
+	params := a.signature(c.Params(), inner)
 	returns := a.native(c.ReturnType())
 	f := a.fn
-	f.returns, f.name = returns, token.TextFunction
-	a.body(f, c.Body(), &inner)
+	f.returns, f.subject = returns, subject{name: token.TextFunction}
+	a.body(f, c.Body(), inner)
+	a.release(inner)
 	return a.arena.Callable(types.CallableSpec{Form: types.Closure, Signature: true, Params: params, Return: a.orMixed(returns)})
 }
 
 func (a *Analyzer) arrow(f ast.ArrowFunction, s *scope) types.Type {
-	inner := s.clone()
+	inner := a.clone(s)
 	inner.exited = false
-	params := a.params(f.Params(), &inner)
+	params := a.signature(f.Params(), inner)
 	returns := a.native(f.ReturnType())
 	if returns.IsNil() {
-		returns = a.expr(f.Body(), &inner)
+		returns = a.expr(f.Body(), inner)
 	} else {
-		a.expr(f.Body(), &inner)
+		a.expr(f.Body(), inner)
 	}
+	a.release(inner)
 	return a.arena.Callable(types.CallableSpec{Form: types.Closure, Signature: true, Params: params, Return: a.orMixed(returns)})
 }
 
-func (a *Analyzer) params(ps ast.Nodes[ast.Param], s *scope) []types.Type {
+func (a *Analyzer) signature(ps ast.Nodes[ast.Param], s *scope) []types.Type {
 	out := make([]types.Type, 0, ps.Len())
 	for _, p := range ps.All() {
 		t := a.native(p.Type())

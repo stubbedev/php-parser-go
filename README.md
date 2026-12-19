@@ -34,7 +34,7 @@ go get github.com/stubbedev/php-parser-go
 | `laravel` | `laravel.Discover` reads the facade aliases a Laravel app registers when it boots |
 | `types` | PHP types as PHPStan and Psalm write them, in flat arenas: conversion from doc types, unions, subtyping, template binding |
 | `codex` | `codex.Scan` reads a file's classes, functions and constants with their types; `codex.Codebase` follows inheritance, templates and members across a project |
-| `analyzer` | `analyzer.New(codebase).File` checks function bodies for type errors as PHPStan and Psalm do |
+| `analyzer` | `analyzer.New(codebase, config).File` checks function bodies for type errors as PHPStan and Psalm do, at their levels |
 | `hostfs` | Reads absolute host paths, Windows drives and shares included, through an `fs.FS`, and compares them as the host does |
 
 Positions are byte offsets into the source (`ast.Span{Start, End}`), so
@@ -305,36 +305,74 @@ if users, ok := cb.Class(`App\Users`); ok {
 
 ## Analyzer
 
-`analyzer.New(codebase)` checks function, method and closure bodies
-against the codex, as PHPStan and Psalm do at their default levels.
-`File(tree, src, names, scan)` walks a file whose scan the codebase
-holds and returns its issues, each with a code, a span and a message;
-the codes follow mago's names (`undefined-variable`,
-`non-existent-method`, `invalid-argument`, `possibly-null-method-call`,
-...). An `Analyzer` keeps its working memory between files and serves
-one goroutine; make one per goroutine over the same codebase.
+`analyzer.New(codebase, analyzer.Configure(level))` checks function, method
+and closure bodies against the codex. Levels follow PHPStan's 0 to 9:
+`Configure` turns on the codes of the level, nullable arguments and returns
+from level 8 and `mixed` arguments from level 9; `DefaultLevel` is 8. A
+`Config` can then change the severity of single codes (`Off`, `Info`,
+`Warning`, `Error`), set `Strict` flags (`StrictNulls`, `StrictMixed`,
+`StrictFloats`, which rejects `int` where `float` is expected) and register
+extensions.
 
-Variables carry types through each body: branches and loops merge them,
-and `instanceof`, comparisons with `null` and literals, `isset`,
-truthiness, `match (true)` and the `@assert` tags of the called
-function or method narrow them, for variables and `$var->property`
-alike. By-reference arguments define their variables. Calls bind class
-templates from the receiver's type arguments, infer method and function
-templates from the arguments and resolve conditional return types.
+`File(analyzer.Input{Tree, Src, Names, Scan})` walks a file whose scan the
+codebase holds and returns a `Result`; `Result.Issues()` lists the issues,
+each with a code, a severity and a span, valid until the analyzer's next
+call. `Issue.Message()` formats the message on demand. The codes follow
+mago's names (`undefined-variable`, `non-existent-method`,
+`invalid-argument`, `possibly-null-method-call`, ...). An `Analyzer` keeps
+its working memory between files and serves one goroutine; make one per
+goroutine over the same codebase.
+
+`Inspect(input, arena)` runs the same analysis into an arena the caller
+owns and also records the type of every expression and the variables at
+the start of every statement: `TypeOf(node)`, `TypeAt(offset)`,
+`Variables(stmt)` and `VariablesAt(offset)` read them, for a language
+server's hovers and completions. `File` records nothing.
+
+Variables carry types through each body: branches, loops, `switch`
+fallthrough, `break`, `continue` and `finally` merge them, and
+`instanceof`, comparisons with `null` and literals, `isset`, `empty`,
+truthiness, `match (true)`, `switch (true)`, `assert()`,
+`function_exists`, `defined`, `class_exists` and the `@assert` tags of the
+called function or method narrow them, for variables and for
+`$var->property` and `$var['key']` chains alike. Narrowing intersects and
+subtracts types, so `$suit !== Suit::Hearts` leaves the other cases.
+By-reference arguments define their variables. Calls bind class templates
+from the receiver's type arguments, infer method and function templates
+from the arguments and resolve conditional return types.
 
 It reports undefined and possibly undefined variables; classes,
 functions, methods, properties and constants that do not exist; too few
 or too many arguments; arguments and return values of the wrong type,
 or of a type that might be wrong; method calls and property reads on
 `null`, possibly `null`, or a scalar; and the codex's doc types that do
-not convert. As at PHPStan's default levels, `mixed` and plain `array`
-are accepted where a more precise type is expected, and `int` where
-`float` is.
+not convert. Below level 9 `mixed`, plain `array` and the keys of plain
+arrays are accepted where a more precise type is expected, and `int`
+where `float` is.
+
+Comments suppress issues: `@phpstan-ignore-line`,
+`@phpstan-ignore-next-line` and `@phpstan-ignore identifier, ...` (on a
+line of code for that line, alone for the next line, with PHPStan's
+identifiers mapped to the codes they cover), `@psalm-suppress Name` and
+mago's `@mago-expect analysis:code` and `@mago-ignore analysis:code` (for
+the statement or declaration that follows, or the line they end). The
+optional `unused-pragma` code reports a suppression that matched nothing.
+A `Baseline` collects issues per path, code and message with a count,
+writes them one per line as ``count code "path" "message"``, reads them
+back and filters a later run's issues.
+
+Extensions adapt the analysis to a framework: a `ReturnTypeExtension`
+gives the return type of the functions and methods it names, given the
+argument types and the receiver; a `TypeSpecifyingExtension` narrows
+arguments or the receiver of such calls in a condition; a
+`MethodsExtension` and a `PropertiesExtension` supply the methods and
+properties a class has at run time. Without extensions the analysis pays
+nothing for them.
 
 ```go
-a := analyzer.New(cb)
-for _, issue := range a.File(tree, src, resolved, scan) {
-	fmt.Println(issue.Span, issue.Code, issue.Message)
+a := analyzer.New(cb, analyzer.Configure(analyzer.DefaultLevel))
+for _, issue := range a.File(analyzer.Input{Tree: tree, Src: src, Names: resolved, Scan: scan}).Issues() {
+	fmt.Println(issue.Span, issue.Code, issue.Message())
 }
 ```
 

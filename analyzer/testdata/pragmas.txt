@@ -1,0 +1,6 @@
+app.php:16:10 undefined-variable variable $d is not defined
+app.php:23:10 undefined-variable variable $h is not defined
+app.php:42:16 invalid-argument argument $value of Pragmas\expectsInt expects int, 'c' given
+app.php:16:17 unused-pragma @phpstan-ignore argument.type (the wrong identifier) suppresses no issue
+app.php:24:8 unused-pragma @phpstan-ignore-next-line suppresses no issue
+app.php:35:5 unused-pragma @psalm-suppress UndefinedVariable suppresses no issue

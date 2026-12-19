@@ -8,7 +8,10 @@ import (
 	"github.com/stubbedev/php-parser-go/types"
 )
 
-const pathSeparator = token.TextObjectOperator
+const (
+	pathSeparator = token.TextObjectOperator
+	dimOpen       = string(rune(token.CharLeftBracket))
+)
 
 type variable struct {
 	name  string
@@ -23,7 +26,12 @@ type scope struct {
 }
 
 func (s *scope) find(name string) int {
-	return slices.IndexFunc(s.vars, func(v variable) bool { return v.name == name })
+	for i := range s.vars {
+		if s.vars[i].name == name {
+			return i
+		}
+	}
+	return -1
 }
 
 func (s *scope) get(name string) (variable, bool) {
@@ -39,7 +47,12 @@ func (s *scope) set(name string, t types.Type) {
 	s.put(variable{name: name, typ: t})
 }
 
-func (s *scope) setPath(key string, t types.Type) { s.put(variable{name: key, typ: t, path: true}) }
+func (s *scope) setPath(key string, t types.Type) {
+	s.forget(key)
+	s.put(variable{name: key, typ: t, path: true})
+}
+
+func (s *scope) narrowPath(key string, t types.Type) { s.put(variable{name: key, typ: t, path: true}) }
 
 func (s *scope) put(v variable) {
 	if i := s.find(v.name); i >= 0 {
@@ -50,7 +63,13 @@ func (s *scope) put(v variable) {
 }
 
 func (s *scope) forget(name string) {
-	s.vars = slices.DeleteFunc(s.vars, func(v variable) bool { return v.path && strings.HasPrefix(v.name, name+pathSeparator) })
+	s.vars = slices.DeleteFunc(s.vars, func(v variable) bool {
+		return v.path && strings.HasPrefix(v.name, name) && within(v.name[len(name):])
+	})
+}
+
+func within(rest string) bool {
+	return strings.HasPrefix(rest, pathSeparator) || strings.HasPrefix(rest, dimOpen)
 }
 
 func (s *scope) unset(name string) {
@@ -60,40 +79,67 @@ func (s *scope) unset(name string) {
 	}
 }
 
-func (s *scope) clone() scope { return scope{vars: slices.Clone(s.vars), exited: s.exited} }
+func (a *Analyzer) fresh() *scope {
+	n := len(a.spare)
+	if n == 0 {
+		return &scope{}
+	}
+	s := a.spare[n-1]
+	a.spare = a.spare[:n-1]
+	s.vars, s.exited = s.vars[:0], false
+	return s
+}
 
-func merge(a *types.Arena, branches ...scope) scope {
-	var live []scope
-	for _, b := range branches {
-		if !b.exited {
-			live = append(live, b)
-		}
+func (a *Analyzer) clone(s *scope) *scope {
+	c := a.fresh()
+	c.vars, c.exited = append(c.vars, s.vars...), s.exited
+	return c
+}
+
+func (a *Analyzer) release(s *scope) { a.spare = append(a.spare, s) }
+
+func (a *Analyzer) replace(s, with *scope) {
+	s.vars, with.vars = with.vars, s.vars
+	s.exited = with.exited
+	a.release(with)
+}
+
+func (a *Analyzer) absorb(dst, src *scope) {
+	switch {
+	case src.exited:
+		return
+	case dst.exited:
+		dst.vars, dst.exited = append(dst.vars[:0], src.vars...), false
+		return
 	}
-	if len(live) == 0 {
-		return scope{exited: true}
-	}
-	out := live[0].clone()
-	for _, b := range live[1:] {
-		kept := out.vars[:0]
-		for _, v := range out.vars {
-			other, ok := b.get(v.name)
-			switch {
-			case ok:
-				v = variable{name: v.name, typ: a.Union(v.typ, other.typ), maybe: v.maybe || other.maybe, path: v.path}
-			case v.path:
-				continue
-			default:
-				v.maybe = true
+	kept := dst.vars[:0]
+	for _, v := range dst.vars {
+		other, ok := src.get(v.name)
+		switch {
+		case ok:
+			if v.typ != other.typ {
+				v.typ = a.arena.Union(v.typ, other.typ)
 			}
-			kept = append(kept, v)
+			v.maybe = v.maybe || other.maybe
+		case v.path:
+			continue
+		default:
+			v.maybe = true
 		}
-		out.vars = kept
-		for _, v := range b.vars {
-			if !v.path && out.find(v.name) < 0 {
-				v.maybe = true
-				out.vars = append(out.vars, v)
-			}
+		kept = append(kept, v)
+	}
+	dst.vars = kept
+	for _, v := range src.vars {
+		if !v.path && dst.find(v.name) < 0 {
+			v.maybe = true
+			dst.vars = append(dst.vars, v)
 		}
 	}
-	return out
+}
+
+func (a *Analyzer) absorbLive(dst, src *scope) {
+	exited := src.exited
+	src.exited = false
+	a.absorb(dst, src)
+	src.exited = exited
 }

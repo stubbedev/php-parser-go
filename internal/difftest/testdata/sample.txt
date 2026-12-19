@@ -19,6 +19,7 @@ precision null-property-access                    0 / 0       100.0%
 precision possibly-null-property-access           0 / 0       100.0%
 precision invalid-method-call                     0 / 0       100.0%
 precision invalid-property-access                 0 / 0       100.0%
+precision unused-pragma                           0 / 0       100.0%
 precision all                                    10 / 10      100.0%
 recall    variable.undefined                      3 / 3       100.0%
 recall    class.notFound                          0 / 0       100.0%
@@ -43,6 +44,7 @@ recall    parameter.unresolvableType              0 / 0       100.0%
 recall    return.unresolvableType                 0 / 0       100.0%
 recall    property.unresolvableType               0 / 0       100.0%
 recall    varTag.unresolvableType                 0 / 0       100.0%
+recall    ignore.unmatched                        0 / 0       100.0%
 recall    all                                    10 / 10      100.0%
 
 
