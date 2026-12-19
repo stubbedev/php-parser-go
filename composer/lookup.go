@@ -11,11 +11,11 @@ import (
 )
 
 const (
-	phpExtension   = ".php"
-	pathSeparator  = "/"
+	phpExtension   = token.TextSourceExtension
+	pathSeparator  = token.TextPathSeparator
 	classSeparator = string(rune(token.CharBackslash))
 	pearSeparator  = string(rune(token.CharUnderscore))
-	currentDir     = "."
+	currentDir     = token.TextCurrentDir
 )
 
 func (a *Autoload) Candidates(class string) iter.Seq[string] {

@@ -15,11 +15,11 @@ import (
 const (
 	constructorName  = "__construct"
 	pairArgs         = 2
-	rootPrefix       = "/"
-	currentDirPrefix = "./"
-	parentDirPrefix  = "../"
-	currentDir       = "."
-	parentDir        = ".."
+	rootPrefix       = token.TextPathSeparator
+	currentDirPrefix = token.TextCurrentDir + token.TextPathSeparator
+	parentDirPrefix  = token.TextParentDir + token.TextPathSeparator
+	currentDir       = token.TextCurrentDir
+	parentDir        = token.TextParentDir
 )
 
 var calls = map[string]func(*builder, ast.Call){

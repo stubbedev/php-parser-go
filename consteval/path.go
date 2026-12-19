@@ -3,12 +3,14 @@ package consteval
 import (
 	"path"
 	"strings"
+
+	"github.com/stubbedev/php-parser-go/token"
 )
 
 const (
-	separator  = "/"
-	currentDir = "."
-	parentDir  = ".."
+	separator  = token.TextPathSeparator
+	currentDir = token.TextCurrentDir
+	parentDir  = token.TextParentDir
 )
 
 func dirname(v Value, levels int64) (Value, bool) {

@@ -29,7 +29,7 @@ const (
 	recordSeparator  = "\n"
 	scriptFile       = "script.php"
 	scriptMode       = 0o644
-	phpExtension     = ".php"
+	phpExtension     = token.TextSourceExtension
 	autoloadFile     = "autoload.php"
 	minCorpusFiles   = 100
 	maxResultLine    = 1 << 30
