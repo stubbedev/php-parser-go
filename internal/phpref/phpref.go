@@ -103,7 +103,11 @@ func skipOutsideCI(t testing.TB, reason string) {
 // the lexer and parser are compared with PHP and nikic/php-parser over.
 func VendorDir() string {
 	_, here, _, _ := runtime.Caller(0)
-	return filepath.Join(append([]string{filepath.Dir(here)}, vendorPath...)...)
+	dir, err := filepath.Abs(filepath.Join(append([]string{filepath.Dir(here)}, vendorPath...)...))
+	if err != nil {
+		panic(err)
+	}
+	return dir
 }
 
 func CorpusDir() string { return filepath.Dir(VendorDir()) }

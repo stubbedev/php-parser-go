@@ -1,12 +1,12 @@
 package project_test
 
 import (
-	"os"
 	"slices"
 	"testing"
 
 	"github.com/stubbedev/php-parser-go/builtins"
 	"github.com/stubbedev/php-parser-go/composer"
+	"github.com/stubbedev/php-parser-go/hostfs"
 	"github.com/stubbedev/php-parser-go/internal/phpref"
 	"github.com/stubbedev/php-parser-go/project"
 	"github.com/stubbedev/php-parser-go/symbols"
@@ -15,7 +15,7 @@ import (
 
 func indexCorpus(tb testing.TB) *project.Index {
 	tb.Helper()
-	fsys := os.DirFS("/")
+	fsys := hostfs.OS()
 	a, err := composer.Load(composer.Host{FS: fsys, LookupEnv: noEnv}, phpref.CorpusDir())
 	if err != nil {
 		tb.Fatal(err)
@@ -24,8 +24,8 @@ func indexCorpus(tb testing.TB) *project.Index {
 	if err != nil {
 		tb.Fatal(err)
 	}
-	x := project.New(a)
-	if err := x.Parse(fsys, files, token.Latest); err != nil {
+	x := project.New(a, token.Latest)
+	if err := x.Parse(fsys, files); err != nil {
 		tb.Fatal(err)
 	}
 	return x

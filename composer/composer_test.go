@@ -3,36 +3,41 @@ package composer_test
 import (
 	"errors"
 	"io/fs"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
 
 	"github.com/stubbedev/php-parser-go/composer"
+	"github.com/stubbedev/php-parser-go/hostfs"
+	"github.com/stubbedev/php-parser-go/internal/hostfstest"
 )
 
-const projectDir = "/proj"
+var projectDir = hostfstest.Path("proj")
 
 func host(fsys fstest.MapFS, vars map[string]string) composer.Host {
-	rooted := fstest.MapFS{}
+	files := make(fstest.MapFS, len(fsys))
 	for name, f := range fsys {
-		if rest, ok := strings.CutPrefix(name, "/"); ok {
-			rooted[rest] = f
-			continue
-		}
-		rooted[projectDir[1:]+"/"+name] = f
+		files[hostfs.Name(abs(name))] = f
 	}
-	return composer.Host{FS: rooted, LookupEnv: func(name string) (string, bool) {
+	return composer.Host{FS: files, LookupEnv: func(name string) (string, bool) {
 		v, ok := vars[name]
+		if strings.HasPrefix(v, "/") {
+			v = hostfstest.Path(v)
+		}
 		return v, ok
 	}}
 }
 
 func abs(p string) string {
-	if p == "" || strings.HasPrefix(p, "/") {
-		return p
+	switch {
+	case p == "":
+		return ""
+	case strings.HasPrefix(p, "/"):
+		return hostfstest.Path(p)
 	}
-	return projectDir + "/" + p
+	return hostfstest.Path("proj/" + p)
 }
 
 func file(s string) *fstest.MapFile { return &fstest.MapFile{Data: []byte(s)} }
@@ -108,16 +113,29 @@ func TestManifest(t *testing.T) {
 	}
 }
 
+type location struct {
+	name   string
+	fsys   fstest.MapFS
+	env    map[string]string
+	vendor string
+	source composer.Source
+	first  string
+}
+
+func checkLocations(t *testing.T, cases []location) {
+	t.Helper()
+	for _, c := range cases {
+		a := load(t, c.fsys, c.env)
+		first, _ := firstOf(a, `App\A`)
+		if a.VendorDir() != abs(c.vendor) || a.Source() != c.source || first != abs(c.first) {
+			t.Errorf("%s: vendor %s, source %s, first %q", c.name, a.VendorDir(), a.Source(), first)
+		}
+	}
+}
+
 func TestLocations(t *testing.T) {
 	const generatedPSR4 = "<?php\n$vendorDir = dirname(__DIR__);\n$baseDir = dirname($vendorDir);\nreturn array('App\\\\' => array($baseDir . '/src'));\n"
-	for _, c := range []struct {
-		name   string
-		fsys   fstest.MapFS
-		env    map[string]string
-		vendor string
-		source composer.Source
-		first  string
-	}{
+	checkLocations(t, []location{
 		{"default", fstest.MapFS{"composer.json": file(manifest)}, nil, "vendor", composer.Manifest, "src/A.php"},
 		{"config", fstest.MapFS{"composer.json": file(`{"config": {"vendor-dir": "lib/deps/"}}`)}, nil, "lib/deps", composer.Manifest, ""},
 		{"env vendor", fstest.MapFS{"composer.json": file(`{"config": {"vendor-dir": "deps"}}`)}, map[string]string{"COMPOSER_VENDOR_DIR": "other"}, "other", composer.Manifest, ""},
@@ -127,19 +145,11 @@ func TestLocations(t *testing.T) {
 		{"outside the project", generatedFS("/shared/vendor", generatedPSR4, `{"config": {"vendor-dir": "../shared/vendor"}}`), nil, "/shared/vendor", composer.Generated, "/shared/src/A.php"},
 		{"absolute", generatedFS("/opt/vendor", generatedPSR4, ""), map[string]string{"COMPOSER_VENDOR_DIR": "/opt/vendor"}, "/opt/vendor", composer.Generated, "/opt/src/A.php"},
 		{"home", fstest.MapFS{"composer.json": file(`{"config": {"vendor-dir": "~/deps"}}`)}, map[string]string{"HOME": "/home/u"}, "/home/u/deps", composer.Manifest, ""},
+		{"unset env var", fstest.MapFS{"composer.json": file(`{"config": {"vendor-dir": "$UNSET/deps"}}`)}, nil, "/deps", composer.Manifest, ""},
 		{"env var", fstest.MapFS{"composer.json": file(`{"config": {"vendor-dir": "$SHARED/deps"}}`)}, map[string]string{"SHARED": "/srv"}, "/srv/deps", composer.Manifest, ""},
-		{"global xdg", withGlobal("/home/u/.config/composer/config.json", `{"config": {"vendor-dir": "xdg"}}`), map[string]string{"HOME": "/home/u"}, "xdg", composer.Manifest, ""},
-		{"global xdg env", withGlobal("/cfg/composer/config.json", `{"config": {"vendor-dir": "xdg-env"}}`), map[string]string{"HOME": "/home/u", "XDG_CONFIG_HOME": "/cfg"}, "xdg-env", composer.Manifest, ""},
-		{"global legacy", withGlobal("/home/u/.composer/config.json", `{"config": {"vendor-dir": "legacy"}}`), map[string]string{"HOME": "/home/u"}, "legacy", composer.Manifest, ""},
 		{"global env", withGlobal("/c/config.json", `{"config": {"vendor-dir": "{$home}/deps"}}`), map[string]string{"COMPOSER_HOME": "/c"}, "/c/deps", composer.Manifest, ""},
 		{"project over global", withGlobal("/c/config.json", `{"config": {"vendor-dir": "global"}}`, `{"config": {"vendor-dir": "local"}}`), map[string]string{"COMPOSER_HOME": "/c"}, "local", composer.Manifest, ""},
-	} {
-		a := load(t, c.fsys, c.env)
-		first, _ := firstOf(a, `App\A`)
-		if a.VendorDir() != abs(c.vendor) || a.Source() != c.source || first != abs(c.first) {
-			t.Errorf("%s: vendor %s, source %s, first %q", c.name, a.VendorDir(), a.Source(), first)
-		}
-	}
+	})
 }
 
 func withGlobal(config, global string, project ...string) fstest.MapFS {
@@ -250,7 +260,7 @@ func TestLoadFails(t *testing.T) {
 			t.Errorf("%s: loaded", c.name)
 		}
 	}
-	if _, err := composer.Load(host(fstest.MapFS{"composer.json": file("{}")}, nil), "proj"); err == nil {
+	if _, err := composer.Load(host(fstest.MapFS{"composer.json": file("{}")}, nil), filepath.Join("relative", "proj")); err == nil {
 		t.Error("loaded a relative project dir")
 	}
 }

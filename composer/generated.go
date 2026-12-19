@@ -4,12 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"path"
+	"path/filepath"
 	"strings"
 
 	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/consteval"
-	"github.com/stubbedev/php-parser-go/internal/hostfs"
+	"github.com/stubbedev/php-parser-go/hostfs"
 	"github.com/stubbedev/php-parser-go/names"
 	"github.com/stubbedev/php-parser-go/parser"
 	"github.com/stubbedev/php-parser-go/token"
@@ -63,7 +63,7 @@ func (a *Autoload) readGenerated(fsys fs.FS, dir string) error {
 }
 
 func (g generated) evaluate(file string, read func(tree *ast.File, src string, table *names.Table) error) error {
-	name := path.Join(g.dir, file)
+	name := filepath.Join(g.dir, file)
 	data, err := hostfs.ReadFile(g.fsys, name)
 	if err != nil {
 		return fmt.Errorf(errReading, name, err)
@@ -81,7 +81,7 @@ func (g generated) array(file string) (consteval.Value, error) {
 	err := g.evaluate(file, func(tree *ast.File, src string, table *names.Table) error {
 		var ok bool
 		if v, ok = consteval.Returned(tree, src, table); !ok || v.Kind() != consteval.Array {
-			return fmt.Errorf(errNotMap, path.Join(g.dir, file), ErrFormat)
+			return fmt.Errorf(errNotMap, filepath.Join(g.dir, file), ErrFormat)
 		}
 		return nil
 	})
@@ -90,17 +90,17 @@ func (g generated) array(file string) (consteval.Value, error) {
 
 func (g generated) path(v consteval.Value) (string, bool) {
 	if p, ok := v.Path(); ok {
-		return path.Join(g.dir, p), true
+		return filepath.Join(g.dir, p), true
 	}
-	if s, ok := v.Text(); ok && path.IsAbs(s) {
-		return path.Clean(s), true
+	if s, ok := v.Text(); ok && isAbsolute(s) {
+		return resolve(g.dir, s), true
 	}
 	return "", false
 }
 
 func (g generated) badEntry(file string, key consteval.Value) error {
 	k, _ := key.Text()
-	return fmt.Errorf(errEntry, path.Join(g.dir, file), k, ErrFormat)
+	return fmt.Errorf(errEntry, filepath.Join(g.dir, file), k, ErrFormat)
 }
 
 func (g generated) prefixes(file string, m consteval.Value, add func(prefix string, dirs []string)) error {

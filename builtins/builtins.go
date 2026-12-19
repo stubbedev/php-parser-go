@@ -1,8 +1,12 @@
 package builtins
 
 import (
-	_ "embed"
+	"bytes"
+	"compress/gzip"
+	"embed"
 	"fmt"
+	"io"
+	"path"
 	"slices"
 	"sync"
 
@@ -12,17 +16,54 @@ import (
 
 //go:generate go run ./gen
 
-const Path = "php://builtins.php"
+const (
+	Path          = "php://builtins.php"
+	stubsDir      = "stubs"
+	stubExtension = ".php.gz"
+)
 
-//go:embed stubs.php
-var Source string
+//go:embed stubs
+var stubs embed.FS
 
-var Table = sync.OnceValue(func() *symbols.Table {
-	t, err := symbols.Parse(Source, token.Latest)
-	if err != nil {
-		panic(fmt.Sprintf("parsing the embedded %s: %v", Path, err))
+type release struct {
+	version    string
+	extensions []string
+}
+
+var tables [token.Latest + 1]func() *symbols.Table
+
+func init() {
+	for v := range tables {
+		tables[v] = sync.OnceValue(func() *symbols.Table {
+			version := token.Version(v)
+			t, err := symbols.Parse(Source(version), version)
+			if err != nil {
+				panic(fmt.Sprintf("parsing the embedded PHP %s %s: %v", version, Path, err))
+			}
+			return t
+		})
 	}
-	return t
-})
+}
 
-func Extensions() []string { return slices.Clone(extensions) }
+func Source(v token.Version) string {
+	name := path.Join(stubsDir, v.String()+stubExtension)
+	compressed, err := stubs.ReadFile(name)
+	if err != nil {
+		panic(fmt.Sprintf("reading the embedded %s: %v", name, err))
+	}
+	r, err := gzip.NewReader(bytes.NewReader(compressed))
+	if err != nil {
+		panic(fmt.Sprintf("decompressing the embedded %s: %v", name, err))
+	}
+	src, err := io.ReadAll(r)
+	if err != nil {
+		panic(fmt.Sprintf("decompressing the embedded %s: %v", name, err))
+	}
+	return string(src)
+}
+
+func Table(v token.Version) *symbols.Table { return tables[v]() }
+
+func Release(v token.Version) string { return releases[v].version }
+
+func Extensions(v token.Version) []string { return slices.Clone(releases[v].extensions) }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -72,7 +73,7 @@ func describe(t *symbols.Table, src string) []string {
 		lines = append(lines, fmt.Sprintf("const %s = %s at %q %s", c.Name(), text(src, c.Value()), text(src, c.NameSpan()), partsText(c.Parts())))
 	}
 	for i := range t.Includes() {
-		lines = append(lines, fmt.Sprintf("%s %s %q at %q %s", i.Kind().Text(), i.Base(), i.Path(), text(src, i.Span()), partsText(i.Parts())))
+		lines = append(lines, fmt.Sprintf("%s %s %q at %q %s", i.Kind().Text(), i.Base(), filepath.ToSlash(i.Path()), text(src, i.Span()), partsText(i.Parts())))
 	}
 	for a := range t.Aliases() {
 		lines = append(lines, fmt.Sprintf("alias %s of %s at %q", a.Name(), a.Original(), text(src, a.Span())))

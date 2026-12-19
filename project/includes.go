@@ -1,11 +1,13 @@
 package project
 
 import (
-	"path"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/stubbedev/php-parser-go/consteval"
+	"github.com/stubbedev/php-parser-go/hostfs"
 	"github.com/stubbedev/php-parser-go/lexer"
 	"github.com/stubbedev/php-parser-go/symbols"
 )
@@ -46,7 +48,7 @@ func (x *Index) value(file string, parts []consteval.Part, seen map[string]bool)
 		case consteval.PartFile:
 			b.WriteString(file)
 		case consteval.PartDir:
-			b.WriteString(dirJoin(path.Dir(file), p.Text))
+			b.WriteString(dirJoin(filepath.Dir(file), p.Text))
 		case consteval.PartConstant, consteval.PartConstantOrGlobal:
 			v, ok := x.constantValue(p.Text, seen)
 			if !ok && p.Kind == consteval.PartConstantOrGlobal {
@@ -62,9 +64,9 @@ func (x *Index) value(file string, parts []consteval.Part, seen map[string]bool)
 }
 
 func dirJoin(dir, rel string) string {
-	joined := path.Join(dir, rel)
-	if strings.HasSuffix(rel, pathSeparator) && joined != pathSeparator {
-		joined += pathSeparator
+	joined := filepath.Join(dir, rel)
+	if strings.HasSuffix(rel, pathSeparator) && !os.IsPathSeparator(joined[len(joined)-1]) {
+		joined += hostSeparator
 	}
 	return joined
 }
@@ -81,17 +83,17 @@ func (x *Index) candidates(file string, inc symbols.IncludeSymbol, workingDirs [
 	join := func(dirs []string) []string {
 		out := make([]string, len(dirs))
 		for i, d := range dirs {
-			out[i] = path.Join(d, s)
+			out[i] = filepath.Join(d, s)
 		}
 		return out
 	}
 	switch symbols.PathBaseOf(s) {
 	case symbols.Absolute:
-		return []string{path.Clean(s)}
+		return []string{hostfs.OnVolumeOf(s, file)}
 	case symbols.FromWorkingDir:
 		return join(workingDirs)
 	}
-	return join(slices.Concat(x.includePaths, workingDirs, []string{path.Dir(file)}))
+	return join(slices.Concat(x.includePaths, workingDirs, []string{filepath.Dir(file)}))
 }
 
 func (x *Index) resolve(file string, inc symbols.IncludeSymbol, workingDirs []string) (string, bool) {
@@ -149,7 +151,7 @@ func entryDirs(in map[string][]string, file string) []string {
 		f := queue[0]
 		queue = queue[1:]
 		if len(in[f]) == 0 {
-			dirs = append(dirs, path.Dir(f))
+			dirs = append(dirs, filepath.Dir(f))
 			continue
 		}
 		for _, from := range in[f] {
@@ -160,7 +162,7 @@ func entryDirs(in map[string][]string, file string) []string {
 		}
 	}
 	if len(dirs) == 0 {
-		dirs = append(dirs, path.Dir(file))
+		dirs = append(dirs, filepath.Dir(file))
 	}
 	slices.Sort(dirs)
 	return slices.Compact(dirs)

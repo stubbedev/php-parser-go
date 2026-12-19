@@ -2,6 +2,7 @@ package builtins_test
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stubbedev/php-parser-go/builtins"
@@ -11,17 +12,17 @@ import (
 )
 
 func TestStubsParseCleanly(t *testing.T) {
-	tree, err := parser.Parse(builtins.Source, token.Latest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
+	for v := token.PHP74; v <= token.Latest; v++ {
+		tree, err := parser.Parse(builtins.Source(v), v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range tree.Errors {
+			t.Errorf("PHP %s: %v", v, e)
+		}
 		if err := tree.Close(); err != nil {
 			t.Error(err)
 		}
-	}()
-	for _, e := range tree.Errors {
-		t.Errorf("%v", e)
 	}
 }
 
@@ -33,46 +34,61 @@ func names[S interface{ Name() string }](seq func(func(S) bool)) []string {
 	return out
 }
 
-func TestTable(t *testing.T) {
-	table := builtins.Table()
-	classes, functions, constants := names(table.Classes()), names(table.Functions()), names(table.Constants())
+func TestTables(t *testing.T) {
 	for _, c := range []struct {
-		what string
-		have []string
-		want string
+		what     string
+		have     func(*symbols.Table) []string
+		name     string
+		from, to token.Version
 	}{
-		{"class", classes, "Exception"},
-		{"interface", classes, "ArrayAccess"},
-		{"namespaced class", classes, `Random\Randomizer`},
-		{"enum", classes, `Random\IntervalBoundary`},
-		{"function", functions, "strlen"},
-		{"constant", constants, "PHP_EOL"},
-		{"constant", constants, "E_ALL"},
+		{"class", classes, "Exception", token.PHP74, token.Latest},
+		{"interface", classes, "Stringable", token.PHP80, token.Latest},
+		{"enum", classes, `Random\IntervalBoundary`, token.PHP83, token.Latest},
+		{"function", functions, "strlen", token.PHP74, token.Latest},
+		{"function", functions, "str_contains", token.PHP80, token.Latest},
+		{"removed function", functions, "each", token.PHP74, token.PHP74},
+		{"constant", constants, "E_ALL", token.PHP74, token.Latest},
+		{"host constant", constants, "PHP_EOL", token.PHP74, token.Latest},
 	} {
-		if !slices.Contains(c.have, c.want) {
-			t.Errorf("no %s %s", c.what, c.want)
-		}
-	}
-	for _, keyword := range []string{"exit", "die"} {
-		if slices.Contains(functions, keyword) {
-			t.Errorf("%s is a language construct, not a function", keyword)
-		}
-	}
-	for c := range table.Classes() {
-		if c.Name() != "Exception" {
-			continue
-		}
-		var methods []string
-		for m := range c.Members() {
-			if m.Kind() == symbols.Method {
-				methods = append(methods, m.Name())
+		for v := token.PHP74; v <= token.Latest; v++ {
+			want := v >= c.from && v <= c.to
+			if got := slices.Contains(c.have(builtins.Table(v)), c.name); got != want {
+				t.Errorf("PHP %s has %s %s: %t, want %t", v, c.what, c.name, got, want)
 			}
 		}
-		if !slices.Contains(methods, "getMessage") {
-			t.Errorf("Exception methods %q", methods)
+	}
+	for v := token.PHP74; v <= token.Latest; v++ {
+		if !slices.Contains(builtins.Extensions(v), "Core") || !strings.HasPrefix(builtins.Release(v), v.String()+".") {
+			t.Errorf("PHP %s stubs come from PHP %s with %q", v, builtins.Release(v), builtins.Extensions(v))
 		}
 	}
-	if builtins.PHPVersion == "" || !slices.Contains(builtins.Extensions(), "Core") {
-		t.Errorf("PHP %q with %q", builtins.PHPVersion, builtins.Extensions())
+}
+
+func TestHostConstantsHaveNoValue(t *testing.T) {
+	for c := range builtins.Table(token.Latest).Constants() {
+		switch c.Name() {
+		case "PHP_EOL", "PHP_OS", "DIRECTORY_SEPARATOR":
+			if len(c.Parts()) != 1 || c.Parts()[0].Text != "UNKNOWN" {
+				t.Errorf("%s = %v, which differs between hosts", c.Name(), c.Parts())
+			}
+		case "E_ALL":
+			if len(c.Parts()) != 1 || c.Parts()[0].Text == "UNKNOWN" {
+				t.Errorf("E_ALL = %v", c.Parts())
+			}
+		}
 	}
 }
+
+func TestKeywordsAreNotFunctions(t *testing.T) {
+	for v := token.PHP74; v <= token.Latest; v++ {
+		for _, keyword := range []string{"exit", "die"} {
+			if slices.Contains(functions(builtins.Table(v)), keyword) {
+				t.Errorf("PHP %s: %s is a language construct, not a function", v, keyword)
+			}
+		}
+	}
+}
+
+func classes(t *symbols.Table) []string   { return names(t.Classes()) }
+func functions(t *symbols.Table) []string { return names(t.Functions()) }
+func constants(t *symbols.Table) []string { return names(t.Constants()) }

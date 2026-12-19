@@ -4,14 +4,14 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"path"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"sync"
 
 	"github.com/stubbedev/php-parser-go/composer"
-	"github.com/stubbedev/php-parser-go/internal/hostfs"
+	"github.com/stubbedev/php-parser-go/hostfs"
 	"github.com/stubbedev/php-parser-go/symbols"
 	"github.com/stubbedev/php-parser-go/token"
 )
@@ -19,6 +19,7 @@ import (
 const (
 	phpExtension   = token.TextSourceExtension
 	pathSeparator  = token.TextPathSeparator
+	hostSeparator  = string(filepath.Separator)
 	classSeparator = string(rune(token.CharBackslash))
 )
 
@@ -30,12 +31,16 @@ type Workspace struct {
 }
 
 func (w Workspace) Sources() ([]string, error) {
+	if !filepath.IsAbs(w.Dir) {
+		return nil, fmt.Errorf(errNotAbsolute, w.Dir)
+	}
+	w.Dir = filepath.Clean(w.Dir)
 	skip := make(map[string]bool, len(w.Excludes)+1)
 	for _, e := range w.Excludes {
-		if !path.IsAbs(e) {
-			e = path.Join(w.Dir, e)
+		if !filepath.IsAbs(e) {
+			e = filepath.Join(w.Dir, e)
 		}
-		skip[path.Clean(e)] = true
+		skip[filepath.Clean(e)] = true
 	}
 	var files []string
 	walk := func(root string) error {
@@ -61,7 +66,7 @@ func (w Workspace) Sources() ([]string, error) {
 		vendor := w.Autoload.VendorDir()
 		delete(skip, vendor)
 		for _, root := range w.Autoload.Roots() {
-			if strings.HasPrefix(root, w.Dir+pathSeparator) && !strings.HasPrefix(root, vendor+pathSeparator) {
+			if strings.HasPrefix(root, w.Dir+hostSeparator) && !strings.HasPrefix(root, vendor+hostSeparator) {
 				continue
 			}
 			if err := walk(root); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -73,7 +78,7 @@ func (w Workspace) Sources() ([]string, error) {
 	return slices.Compact(files), nil
 }
 
-func (x *Index) Parse(fsys fs.FS, files []string, version token.Version) error {
+func (x *Index) Parse(fsys fs.FS, files []string) error {
 	type result struct {
 		path  string
 		table *symbols.Table
@@ -85,7 +90,7 @@ func (x *Index) Parse(fsys fs.FS, files []string, version token.Version) error {
 	for range runtime.GOMAXPROCS(0) {
 		workers.Go(func() {
 			for p := range paths {
-				t, err := build(fsys, p, version)
+				t, err := build(fsys, p, x.version)
 				results <- result{p, t, err}
 			}
 		})

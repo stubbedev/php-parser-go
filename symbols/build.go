@@ -1,7 +1,8 @@
 package symbols
 
 import (
-	"path"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -14,13 +15,10 @@ import (
 )
 
 const (
-	constructorName  = "__construct"
-	pairArgs         = 2
-	rootPrefix       = token.TextPathSeparator
-	currentDirPrefix = token.TextCurrentDir + token.TextPathSeparator
-	parentDirPrefix  = token.TextParentDir + token.TextPathSeparator
-	currentDir       = token.TextCurrentDir
-	parentDir        = token.TextParentDir
+	constructorName = "__construct"
+	pairArgs        = 2
+	currentDir      = token.TextCurrentDir
+	parentDir       = token.TextParentDir
 )
 
 var calls = map[string]func(*builder, ast.Call){
@@ -473,23 +471,30 @@ func includePath(v consteval.Value) (PathBase, string) {
 		return Composite, ""
 	}
 	if p, ok := v.Path(); ok {
-		return FromFile, p
+		return FromFile, filepath.Clean(p)
 	}
 	s, ok := v.Text()
 	if !ok {
 		return Dynamic, ""
 	}
-	return PathBaseOf(s), path.Clean(s)
+	return PathBaseOf(s), filepath.Clean(s)
 }
 
 func PathBaseOf(s string) PathBase {
 	switch {
-	case strings.HasPrefix(s, rootPrefix):
+	case s == "":
+		return FromIncludePath
+	case filepath.IsAbs(s) || os.IsPathSeparator(s[0]):
 		return Absolute
-	case s == currentDir || s == parentDir || strings.HasPrefix(s, currentDirPrefix) || strings.HasPrefix(s, parentDirPrefix):
+	case under(s, currentDir) || under(s, parentDir):
 		return FromWorkingDir
 	}
 	return FromIncludePath
+}
+
+func under(s, dir string) bool {
+	rest, ok := strings.CutPrefix(s, dir)
+	return ok && rest != "" && os.IsPathSeparator(rest[0])
 }
 
 func (b *builder) typeText(t ast.Type) text {

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/stubbedev/php-parser-go/composer"
+	"github.com/stubbedev/php-parser-go/hostfs"
 	"github.com/stubbedev/php-parser-go/internal/phpref"
 	"github.com/stubbedev/php-parser-go/internal/treetest"
 	"github.com/stubbedev/php-parser-go/names"
@@ -26,7 +27,7 @@ func TestCandidatesMatchComposer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := composer.Load(composer.Host{FS: os.DirFS("/"), LookupEnv: func(string) (string, bool) { return "", false }}, root)
+	a, err := composer.Load(composer.Host{FS: hostfs.OS(), LookupEnv: func(string) (string, bool) { return "", false }}, root)
 	if err != nil {
 		t.Fatal(err)
 	}

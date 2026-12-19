@@ -4,10 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"path"
+	"path/filepath"
+	"regexp"
 	"strings"
 
-	"github.com/stubbedev/php-parser-go/internal/hostfs"
+	"github.com/stubbedev/php-parser-go/hostfs"
 	"github.com/stubbedev/php-parser-go/token"
 )
 
@@ -33,18 +34,17 @@ const (
 	vendorDirEnv     = "COMPOSER_VENDOR_DIR"
 	homeEnv          = "COMPOSER_HOME"
 	userHomeEnv      = "HOME"
-	xdgConfigEnv     = "XDG_CONFIG_HOME"
-	xdgConfigDir     = ".config"
-	xdgComposerDir   = "composer"
-	legacyHomeDir    = ".composer"
 	globalConfig     = "config.json"
 	defaultManifest  = "composer.json"
 	defaultVendorDir = "vendor"
 	generatedDir     = "composer"
 	homePlaceholder  = "{$home}"
-	userHomePrefix   = "~" + token.TextPathSeparator
-	envPrefix        = "$"
+	userHome         = "~"
+	slash            = string(rune(token.CharSlash))
+	uncPrefix        = string(rune(token.CharBackslash)) + string(rune(token.CharBackslash))
 )
+
+var envReference = regexp.MustCompile(`^(?:\$(\w+)|%(\w+)%)(.*)$`)
 
 type rule struct {
 	prefix string
@@ -82,38 +82,31 @@ func (l loader) home() (string, bool) {
 	if v, ok := l.env(homeEnv); ok {
 		return l.expand(v, l.dir), true
 	}
-	user, ok := l.env(userHomeEnv)
-	if !ok {
-		return "", false
-	}
-	xdg, ok := l.env(xdgConfigEnv)
-	if !ok {
-		xdg = path.Join(user, xdgConfigDir)
-	}
-	for _, dir := range []string{path.Join(xdg, xdgComposerDir), path.Join(user, legacyHomeDir)} {
-		if hostfs.IsDir(l.host.FS, dir) {
-			return dir, true
-		}
-	}
-	return "", false
+	return l.defaultHome()
 }
 
 func (l loader) expand(p, base string) string {
-	if rest, ok := strings.CutPrefix(p, userHomePrefix); ok {
-		if user, ok := l.env(userHomeEnv); ok {
-			p = path.Join(user, rest)
+	if rest, ok := strings.CutPrefix(p, userHome); ok && rest != "" && isSeparator(rest[0]) {
+		if user, ok := l.userDir(); ok {
+			p = user + rest
 		}
+	} else if m := envReference.FindStringSubmatch(p); m != nil {
+		p = l.envValue(m[1]+m[2]) + m[3]
 	}
-	if rest, ok := strings.CutPrefix(p, envPrefix); ok {
-		name, tail, _ := strings.Cut(rest, token.TextPathSeparator)
-		if v, ok := l.env(name); ok {
-			p = path.Join(v, tail)
-		}
+	return resolve(base, p)
+}
+
+func isSeparator(c byte) bool { return c == token.CharSlash || c == token.CharBackslash }
+
+func isAbsolute(p string) bool {
+	return strings.HasPrefix(p, slash) || strings.HasPrefix(p, uncPrefix) || (len(p) > 1 && p[1] == token.CharColon)
+}
+
+func resolve(base, p string) string {
+	if !isAbsolute(p) {
+		return filepath.Join(base, p)
 	}
-	if path.IsAbs(p) {
-		return path.Clean(p)
-	}
-	return path.Join(base, p)
+	return hostfs.OnVolumeOf(p, base)
 }
 
 func (l loader) setting(p, base string) string {
@@ -126,11 +119,11 @@ func (l loader) setting(p, base string) string {
 }
 
 func Load(host Host, dir string) (*Autoload, error) {
-	if !path.IsAbs(dir) {
+	if !filepath.IsAbs(dir) {
 		return nil, fmt.Errorf(errNotAbsolute, dir)
 	}
-	l := loader{host, path.Clean(dir)}
-	name := path.Join(l.dir, defaultManifest)
+	l := loader{host, filepath.Clean(dir)}
+	name := filepath.Join(l.dir, defaultManifest)
 	if v, ok := l.env(manifestEnv); ok {
 		name = l.expand(v, l.dir)
 	}
@@ -138,7 +131,7 @@ func Load(host Host, dir string) (*Autoload, error) {
 	if err != nil {
 		return nil, err
 	}
-	root := path.Dir(name)
+	root := filepath.Dir(name)
 	vendor, err := l.vendorDir(m)
 	if err != nil {
 		return nil, err
@@ -147,7 +140,7 @@ func Load(host Host, dir string) (*Autoload, error) {
 		dir: root, vendorDir: l.setting(vendor, root),
 		psr4At: map[string]int{}, classMap: map[string]string{}, classesByFile: map[string][]string{},
 	}
-	switch err := a.readGenerated(host.FS, path.Join(a.vendorDir, generatedDir)); {
+	switch err := a.readGenerated(host.FS, filepath.Join(a.vendorDir, generatedDir)); {
 	case errors.Is(err, errNotGenerated):
 		a.source = Manifest
 		a.addManifest(root, m)
@@ -168,7 +161,7 @@ func (l loader) vendorDir(m manifest) (string, error) {
 	if !ok {
 		return defaultVendorDir, nil
 	}
-	g, err := readManifest(l.host.FS, path.Join(home, globalConfig))
+	g, err := readManifest(l.host.FS, filepath.Join(home, globalConfig))
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return defaultVendorDir, nil

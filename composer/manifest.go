@@ -5,10 +5,9 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
-	"path"
 	"slices"
 
-	"github.com/stubbedev/php-parser-go/internal/hostfs"
+	"github.com/stubbedev/php-parser-go/hostfs"
 )
 
 type manifest struct {
@@ -60,11 +59,7 @@ func (a *Autoload) addManifest(root string, m manifest) {
 	join := func(dirs []string) []string {
 		out := make([]string, len(dirs))
 		for i, d := range dirs {
-			if path.IsAbs(d) {
-				out[i] = path.Clean(d)
-				continue
-			}
-			out[i] = path.Join(root, d)
+			out[i] = resolve(root, d)
 		}
 		return out
 	}

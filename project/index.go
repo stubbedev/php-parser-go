@@ -36,6 +36,7 @@ func (d declared[S]) all(key string) []Decl[S] {
 }
 
 type Index struct {
+	version      token.Version
 	autoload     *composer.Autoload
 	loadOrder    map[string]int
 	tables       map[string]*symbols.Table
@@ -48,8 +49,9 @@ type Index struct {
 	graphLock    sync.Mutex
 }
 
-func New(autoload *composer.Autoload) *Index {
+func New(autoload *composer.Autoload, version token.Version) *Index {
 	x := &Index{
+		version:   version,
 		autoload:  autoload,
 		loadOrder: map[string]int{},
 		tables:    map[string]*symbols.Table{},
@@ -58,7 +60,7 @@ func New(autoload *composer.Autoload) *Index {
 		functions: declared[symbols.FunctionSymbol]{},
 		constants: declared[symbols.ConstantSymbol]{},
 	}
-	x.declare(builtins.Path, builtins.Table())
+	x.declare(builtins.Path, builtins.Table(version))
 	if autoload != nil {
 		x.includePaths = autoload.IncludePaths()
 		for i, file := range autoload.Files() {

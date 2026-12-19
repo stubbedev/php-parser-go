@@ -2,7 +2,7 @@ package composer
 
 import (
 	"iter"
-	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -13,6 +13,7 @@ import (
 const (
 	phpExtension   = token.TextSourceExtension
 	pathSeparator  = token.TextPathSeparator
+	hostSeparator  = string(filepath.Separator)
 	classSeparator = string(rune(token.CharBackslash))
 	pearSeparator  = string(rune(token.CharUnderscore))
 )
@@ -52,7 +53,7 @@ func (a *Autoload) Candidates(class string) iter.Seq[string] {
 
 func yieldAll(yield func(string) bool, dirs []string, file string) bool {
 	for _, dir := range dirs {
-		if !yield(path.Join(dir, file)) {
+		if !yield(filepath.Join(dir, file)) {
 			return false
 		}
 	}
@@ -106,16 +107,19 @@ func (a *Autoload) ClassesAt(file string) []string {
 	return classes
 }
 
-func within(dir, file string) (string, bool) {
-	return strings.CutPrefix(file, strings.TrimSuffix(dir, pathSeparator)+pathSeparator)
+func segmentsWithin(dir, file string) ([]string, bool) {
+	rel, ok := strings.CutPrefix(file, strings.TrimSuffix(dir, hostSeparator)+hostSeparator)
+	if !ok {
+		return nil, false
+	}
+	return strings.Split(filepath.ToSlash(rel), pathSeparator), true
 }
 
 func psr4Class(prefix, dir, stem string) (string, bool) {
-	rel, ok := within(dir, stem)
+	segments, ok := segmentsWithin(dir, stem)
 	if !ok {
 		return "", false
 	}
-	segments := strings.Split(rel, pathSeparator)
 	if !slices.ContainsFunc(segments, func(s string) bool { return !lexer.IsLabel(s) }) {
 		return prefix + strings.Join(segments, classSeparator), true
 	}
@@ -124,11 +128,10 @@ func psr4Class(prefix, dir, stem string) (string, bool) {
 
 func psr0Classes(dir, stem string) iter.Seq[string] {
 	return func(yield func(string) bool) {
-		rel, ok := within(dir, stem)
+		segments, ok := segmentsWithin(dir, stem)
 		if !ok {
 			return
 		}
-		segments := strings.Split(rel, pathSeparator)
 		if slices.ContainsFunc(segments, func(s string) bool { return !lexer.IsLabel(s) }) {
 			return
 		}
@@ -174,11 +177,11 @@ func (a *Autoload) Roots() []string {
 }
 
 func coveredBy(kept map[string]bool, p string) bool {
-	for dir := path.Dir(p); ; dir = path.Dir(dir) {
+	for dir := filepath.Dir(p); ; dir = filepath.Dir(dir) {
 		if kept[dir] {
 			return true
 		}
-		if dir == pathSeparator {
+		if dir == filepath.Dir(dir) {
 			return false
 		}
 	}

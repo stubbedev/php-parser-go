@@ -1,6 +1,7 @@
 package project_test
 
 import (
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/stubbedev/php-parser-go/builtins"
 	"github.com/stubbedev/php-parser-go/composer"
+	"github.com/stubbedev/php-parser-go/internal/hostfstest"
 	"github.com/stubbedev/php-parser-go/project"
 	"github.com/stubbedev/php-parser-go/token"
 )
@@ -16,20 +18,22 @@ func file(s string) *fstest.MapFile { return &fstest.MapFile{Data: []byte(s)} }
 
 func noEnv(string) (string, bool) { return "", false }
 
-const projectDir = "/proj"
+const projectName = "proj/"
+
+var projectDir = hostfstest.Path(projectName)
 
 func rooted(fsys fstest.MapFS) fstest.MapFS {
-	out := fstest.MapFS{}
+	files := make(map[string]*fstest.MapFile, len(fsys))
 	for name, f := range fsys {
-		out[projectDir[1:]+"/"+name] = f
+		files[projectName+name] = f
 	}
-	return out
+	return hostfstest.FS(files)
 }
 
 func abs(paths ...string) []string {
 	out := make([]string, len(paths))
 	for i, p := range paths {
-		out[i] = projectDir + "/" + p
+		out[i] = hostfstest.Path(projectName + p)
 	}
 	return out
 }
@@ -52,7 +56,7 @@ var app = fstest.MapFS{
 	"notes.txt":                file(`not php`),
 }
 
-func index(t *testing.T, fsys fstest.MapFS, excludes []string) (*project.Index, []string) {
+func index(t *testing.T, version token.Version, fsys fstest.MapFS, excludes []string) (*project.Index, []string) {
 	t.Helper()
 	root := rooted(fsys)
 	a, err := composer.Load(composer.Host{FS: root, LookupEnv: noEnv}, projectDir)
@@ -63,8 +67,8 @@ func index(t *testing.T, fsys fstest.MapFS, excludes []string) (*project.Index, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	x := project.New(a)
-	if err := x.Parse(root, files, token.Latest); err != nil {
+	x := project.New(a, version)
+	if err := x.Parse(root, files); err != nil {
 		t.Fatal(err)
 	}
 	return x, files
@@ -74,11 +78,11 @@ func pathOf[S any](d project.Decl[S], ok bool) string {
 	if !ok {
 		return "none"
 	}
-	return strings.TrimPrefix(d.Path, projectDir+"/")
+	return filepath.ToSlash(strings.TrimPrefix(d.Path, projectDir+string(filepath.Separator)))
 }
 
 func TestIndex(t *testing.T) {
-	x, files := index(t, app, []string{"storage"})
+	x, files := index(t, token.Latest, app, []string{"storage"})
 	wantFiles := []string{
 		"aliases.php", "helpers.php", "lib/conditional.php", "lib/inc.php", "lib/one.php", "lib/sibling.php",
 		"lib/two.php", "polyfill.php", "src/Misplaced.php", "src/User.php", "stubs.php",
@@ -137,7 +141,7 @@ func TestIndex(t *testing.T) {
 	x.Remove(abs("lib/two.php")[0])
 	check("after remove", []string{pathOf(x.Class("Dup"))}, []string{"lib/one.php"})
 	changed := rooted(fstest.MapFS{"helpers.php": file(`<?php function helper2() {}`)})
-	if err := x.Parse(changed, abs("helpers.php"), token.Latest); err != nil {
+	if err := x.Parse(changed, abs("helpers.php")); err != nil {
 		t.Fatal(err)
 	}
 	check("after update", []string{pathOf(x.Function("helper")), pathOf(x.Function("helper2"))}, []string{"none", "helpers.php"})
@@ -150,8 +154,8 @@ func TestWithoutComposer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	x := project.New(nil)
-	if err := x.Parse(fsys, files, token.Latest); err != nil {
+	x := project.New(nil, token.Latest)
+	if err := x.Parse(fsys, files); err != nil {
 		t.Fatal(err)
 	}
 	if pathOf(x.Class("B")) != "vendor/b.php" {
@@ -163,8 +167,8 @@ func TestWithoutComposer(t *testing.T) {
 }
 
 func TestParseReportsUnreadableFiles(t *testing.T) {
-	x := project.New(nil)
-	err := x.Parse(rooted(fstest.MapFS{"a.php": file(`<?php class A {}`)}), abs("a.php", "gone.php"), token.Latest)
+	x := project.New(nil, token.Latest)
+	err := x.Parse(rooted(fstest.MapFS{"a.php": file(`<?php class A {}`)}), abs("a.php", "gone.php"))
 	if err == nil || pathOf(x.Class("A")) != "a.php" {
 		t.Errorf("error %v, A in %s", err, pathOf(x.Class("A")))
 	}
@@ -172,7 +176,7 @@ func TestParseReportsUnreadableFiles(t *testing.T) {
 
 func TestVendorOutsideTheProject(t *testing.T) {
 	const prologue = "<?php $vendorDir = dirname(__DIR__); return array("
-	fsys := fstest.MapFS{
+	fsys := hostfstest.FS(map[string]*fstest.MapFile{
 		"proj/composer.json": file(`{"config": {"vendor-dir": "../shared/vendor"}}`),
 		"proj/app.php":       file(`<?php new Acme\Thing;`),
 		"shared/vendor/composer/autoload_psr4.php":       file(prologue + `'Acme\\' => array($vendorDir . '/acme/src'));`),
@@ -182,7 +186,7 @@ func TestVendorOutsideTheProject(t *testing.T) {
 		"shared/vendor/composer/autoload_real.php":       file("<?php"),
 		"shared/vendor/acme/src/Thing.php":               file(`<?php namespace Acme; class Thing {}`),
 		"shared/vendor/acme/tests/ThingTest.php":         file(`<?php class ThingTest {}`),
-	}
+	})
 	a, err := composer.Load(composer.Host{FS: fsys, LookupEnv: noEnv}, projectDir)
 	if err != nil {
 		t.Fatal(err)
@@ -191,12 +195,12 @@ func TestVendorOutsideTheProject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"/proj/app.php", "/shared/vendor/acme/src/Thing.php"}
+	want := []string{hostfstest.Path("proj/app.php"), hostfstest.Path("shared/vendor/acme/src/Thing.php")}
 	if !slices.Equal(files, want) {
 		t.Errorf("sources %q, want %q", files, want)
 	}
-	x := project.New(a)
-	if err := x.Parse(fsys, files, token.Latest); err != nil {
+	x := project.New(a, token.Latest)
+	if err := x.Parse(fsys, files); err != nil {
 		t.Fatal(err)
 	}
 	if d, ok := x.Class(`Acme\Thing`); !ok || d.Path != want[1] {
@@ -205,7 +209,7 @@ func TestVendorOutsideTheProject(t *testing.T) {
 }
 
 func TestIncludesThroughConstants(t *testing.T) {
-	x, _ := index(t, fstest.MapFS{
+	x, _ := index(t, token.Latest, fstest.MapFS{
 		"composer.json":                     file(`{"include-path": ["lib/pear"]}`),
 		"wp-config.php":                     file(`<?php define('ABSPATH', __DIR__ . '/'); require_once ABSPATH . 'wp-settings.php';`),
 		"wp-settings.php":                   file(`<?php define('WPINC', 'wp-includes'); require ABSPATH . WPINC . '/load.php'; require_once './relative.php'; require 'from-include-path.php'; require LOOP . '/x.php';`),
@@ -222,7 +226,7 @@ func TestIncludesThroughConstants(t *testing.T) {
 			t.Errorf("%s: %q, want %q", what, got, want)
 		}
 	}
-	if v, ok := x.ConstantValue("ABSPATH"); !ok || v != projectDir+"/" {
+	if v, ok := x.ConstantValue("ABSPATH"); !ok || v != projectDir+string(filepath.Separator) {
 		t.Errorf("ABSPATH = %q, %t", v, ok)
 	}
 	if v, ok := x.ConstantValue(`N\LOOP`); ok {
@@ -235,23 +239,31 @@ func TestIncludesThroughConstants(t *testing.T) {
 }
 
 func TestBuiltinsWinOverPolyfills(t *testing.T) {
-	x, _ := index(t, fstest.MapFS{
+	polyfills := fstest.MapFS{
 		"composer.json":           file(`{"autoload": {"classmap": ["polyfill"], "files": ["polyfill/functions.php"]}}`),
 		"polyfill/Stringable.php": file(`<?php interface Stringable {}`),
 		"polyfill/functions.php":  file(`<?php function str_contains($h, $n) {} const PHP_EOL = "\n"; function app_helper() {}`),
-	}, nil)
+	}
+	polyfill := abs("polyfill/functions.php")[0]
+	class := func(x *project.Index, name string) (string, bool) { d, ok := x.Class(name); return d.Path, ok }
+	function := func(x *project.Index, name string) (string, bool) { d, ok := x.Function(name); return d.Path, ok }
+	constant := func(x *project.Index, name string) (string, bool) { d, ok := x.Constant(name); return d.Path, ok }
 	for _, c := range []struct {
-		what string
-		got  func() (string, bool)
-		want string
+		version token.Version
+		find    func(*project.Index, string) (string, bool)
+		name    string
+		want    string
 	}{
-		{"class", func() (string, bool) { d, ok := x.Class("Stringable"); return d.Path, ok }, builtins.Path},
-		{"function", func() (string, bool) { d, ok := x.Function(`\STR_CONTAINS`); return d.Path, ok }, builtins.Path},
-		{"constant", func() (string, bool) { d, ok := x.Constant("PHP_EOL"); return d.Path, ok }, builtins.Path},
-		{"user function", func() (string, bool) { d, ok := x.Function("app_helper"); return d.Path, ok }, abs("polyfill/functions.php")[0]},
+		{token.Latest, class, "Stringable", builtins.Path},
+		{token.PHP74, class, "Stringable", abs("polyfill/Stringable.php")[0]},
+		{token.Latest, function, `\STR_CONTAINS`, builtins.Path},
+		{token.PHP74, function, "str_contains", polyfill},
+		{token.PHP74, constant, "PHP_EOL", builtins.Path},
+		{token.Latest, function, "app_helper", polyfill},
 	} {
-		if got, ok := c.got(); !ok || got != c.want {
-			t.Errorf("%s in %q, want %q", c.what, got, c.want)
+		x, _ := index(t, c.version, polyfills, nil)
+		if got, ok := c.find(x, c.name); !ok || got != c.want {
+			t.Errorf("PHP %s: %s in %q, want %q", c.version, c.name, got, c.want)
 		}
 	}
 }
