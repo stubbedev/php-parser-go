@@ -66,7 +66,7 @@ func (x *Index) value(file string, parts []consteval.Part, seen map[string]bool)
 func dirJoin(dir, rel string) string {
 	joined := filepath.Join(dir, rel)
 	if strings.HasSuffix(rel, pathSeparator) && !os.IsPathSeparator(joined[len(joined)-1]) {
-		joined += hostSeparator
+		joined += string(filepath.Separator)
 	}
 	return joined
 }
@@ -98,8 +98,8 @@ func (x *Index) candidates(file string, inc symbols.IncludeSymbol, workingDirs [
 
 func (x *Index) resolve(file string, inc symbols.IncludeSymbol, workingDirs []string) (string, bool) {
 	for _, c := range x.candidates(file, inc, workingDirs) {
-		if _, ok := x.tables[c]; ok {
-			return c, true
+		if f, ok := x.indexed(c); ok {
+			return f.path, true
 		}
 	}
 	return "", false
@@ -127,8 +127,9 @@ func (x *Index) links() links {
 
 func (x *Index) link(workingDirs func(file string) []string) links {
 	g := links{out: map[string][]string{}, in: map[string][]string{}}
-	for file, t := range x.tables {
-		for inc := range t.Includes() {
+	for _, f := range x.files {
+		file := f.path
+		for inc := range f.table.Includes() {
 			to, ok := x.resolve(file, inc, workingDirs(file))
 			if !ok || slices.Contains(g.out[file], to) {
 				continue
@@ -168,6 +169,18 @@ func entryDirs(in map[string][]string, file string) []string {
 	return slices.Compact(dirs)
 }
 
-func (x *Index) Includes(file string) []string { return slices.Clone(x.links().out[file]) }
+func (x *Index) Includes(file string) []string {
+	f, ok := x.indexed(file)
+	if !ok {
+		return nil
+	}
+	return slices.Clone(x.links().out[f.path])
+}
 
-func (x *Index) IncludedBy(file string) []string { return slices.Clone(x.links().in[file]) }
+func (x *Index) IncludedBy(file string) []string {
+	f, ok := x.indexed(file)
+	if !ok {
+		return nil
+	}
+	return slices.Clone(x.links().in[f.path])
+}

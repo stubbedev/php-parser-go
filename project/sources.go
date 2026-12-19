@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strings"
 	"sync"
 
 	"github.com/stubbedev/php-parser-go/composer"
@@ -19,7 +18,6 @@ import (
 const (
 	phpExtension   = token.TextSourceExtension
 	pathSeparator  = token.TextPathSeparator
-	hostSeparator  = string(filepath.Separator)
 	classSeparator = string(rune(token.CharBackslash))
 )
 
@@ -40,7 +38,7 @@ func (w Workspace) Sources() ([]string, error) {
 		if !filepath.IsAbs(e) {
 			e = filepath.Join(w.Dir, e)
 		}
-		skip[filepath.Clean(e)] = true
+		skip[hostfs.Key(filepath.Clean(e))] = true
 	}
 	var files []string
 	walk := func(root string) error {
@@ -48,25 +46,25 @@ func (w Workspace) Sources() ([]string, error) {
 			switch {
 			case err != nil:
 				return fmt.Errorf(errWalking, p, err)
-			case skip[p] && d.IsDir():
+			case skip[hostfs.Key(p)] && d.IsDir():
 				return fs.SkipDir
-			case !skip[p] && !d.IsDir() && strings.HasSuffix(p, phpExtension):
+			case !skip[hostfs.Key(p)] && !d.IsDir() && hostfs.HasSuffix(p, phpExtension):
 				files = append(files, p)
 			}
 			return nil
 		})
 	}
 	if w.Autoload != nil {
-		skip[w.Autoload.VendorDir()] = true
+		skip[hostfs.Key(w.Autoload.VendorDir())] = true
 	}
 	if err := walk(w.Dir); err != nil {
 		return nil, err
 	}
 	if w.Autoload != nil {
 		vendor := w.Autoload.VendorDir()
-		delete(skip, vendor)
+		delete(skip, hostfs.Key(vendor))
 		for _, root := range w.Autoload.Roots() {
-			if strings.HasPrefix(root, w.Dir+hostSeparator) && !strings.HasPrefix(root, vendor+hostSeparator) {
+			if within(w.Dir, root) && !within(vendor, root) {
 				continue
 			}
 			if err := walk(root); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -76,6 +74,11 @@ func (w Workspace) Sources() ([]string, error) {
 	}
 	slices.Sort(files)
 	return slices.Compact(files), nil
+}
+
+func within(dir, p string) bool {
+	_, ok := hostfs.Within(dir, p)
+	return ok
 }
 
 func (x *Index) Parse(fsys fs.FS, files []string) error {

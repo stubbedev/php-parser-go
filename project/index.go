@@ -8,6 +8,7 @@ import (
 
 	"github.com/stubbedev/php-parser-go/builtins"
 	"github.com/stubbedev/php-parser-go/composer"
+	"github.com/stubbedev/php-parser-go/hostfs"
 	"github.com/stubbedev/php-parser-go/lexer"
 	"github.com/stubbedev/php-parser-go/symbols"
 	"github.com/stubbedev/php-parser-go/token"
@@ -23,7 +24,7 @@ type declared[S any] map[string][]Decl[S]
 func (d declared[S]) add(key string, decl Decl[S]) { d[key] = append(d[key], decl) }
 
 func (d declared[S]) remove(key, path string) {
-	list := slices.DeleteFunc(d[key], func(x Decl[S]) bool { return x.Path == path })
+	list := slices.DeleteFunc(d[key], func(x Decl[S]) bool { return hostfs.Same(x.Path, path) })
 	if len(list) == 0 {
 		delete(d, key)
 		return
@@ -39,7 +40,7 @@ type Index struct {
 	version      token.Version
 	autoload     *composer.Autoload
 	loadOrder    map[string]int
-	tables       map[string]*symbols.Table
+	files        map[string]indexed
 	classes      declared[symbols.ClassSymbol]
 	aliases      declared[symbols.AliasSymbol]
 	functions    declared[symbols.FunctionSymbol]
@@ -54,7 +55,7 @@ func New(autoload *composer.Autoload, version token.Version) *Index {
 		version:   version,
 		autoload:  autoload,
 		loadOrder: map[string]int{},
-		tables:    map[string]*symbols.Table{},
+		files:     map[string]indexed{},
 		classes:   declared[symbols.ClassSymbol]{},
 		aliases:   declared[symbols.AliasSymbol]{},
 		functions: declared[symbols.FunctionSymbol]{},
@@ -63,9 +64,9 @@ func New(autoload *composer.Autoload, version token.Version) *Index {
 	x.declare(builtins.Path, builtins.Table(version))
 	if autoload != nil {
 		x.includePaths = autoload.IncludePaths()
-		for i, file := range autoload.Files() {
-			if _, ok := x.loadOrder[file]; !ok {
-				x.loadOrder[file] = i
+		for i, path := range autoload.Files() {
+			if _, ok := x.loadOrder[hostfs.Key(path)]; !ok {
+				x.loadOrder[hostfs.Key(path)] = i
 			}
 		}
 	}
@@ -85,11 +86,21 @@ func constantKey(name string) string {
 	return foldKey(name[:last]) + name[last:]
 }
 
+type indexed struct {
+	path  string
+	table *symbols.Table
+}
+
 func (x *Index) Set(path string, t *symbols.Table) {
 	x.Remove(path)
-	x.tables[path] = t
+	x.files[hostfs.Key(path)] = indexed{path, t}
 	x.declare(path, t)
 	x.graph = nil
+}
+
+func (x *Index) indexed(path string) (indexed, bool) {
+	f, ok := x.files[hostfs.Key(path)]
+	return f, ok
 }
 
 func (x *Index) declare(path string, t *symbols.Table) {
@@ -108,11 +119,12 @@ func (x *Index) declare(path string, t *symbols.Table) {
 }
 
 func (x *Index) Remove(path string) {
-	t, ok := x.tables[path]
+	f, ok := x.indexed(path)
 	if !ok {
 		return
 	}
-	delete(x.tables, path)
+	delete(x.files, hostfs.Key(path))
+	t := f.table
 	for c := range t.Classes() {
 		x.classes.remove(foldKey(c.Name()), path)
 	}
@@ -129,19 +141,19 @@ func (x *Index) Remove(path string) {
 }
 
 func (x *Index) Table(path string) (*symbols.Table, bool) {
-	t, ok := x.tables[path]
-	return t, ok
+	f, ok := x.indexed(path)
+	return f.table, ok
 }
 
-func (x *Index) Len() int { return len(x.tables) }
+func (x *Index) Len() int { return len(x.files) }
 
 func (x *Index) AutoloadFile(class string) (string, bool) {
 	if x.autoload == nil {
 		return "", false
 	}
-	for file := range x.autoload.Candidates(strings.TrimPrefix(class, classSeparator)) {
-		if _, ok := x.tables[file]; ok {
-			return file, true
+	for candidate := range x.autoload.Candidates(strings.TrimPrefix(class, classSeparator)) {
+		if f, ok := x.indexed(candidate); ok {
+			return f.path, true
 		}
 	}
 	return "", false
@@ -160,7 +172,7 @@ func choose[S any](decls []Decl[S], autoloaded string, loadOrder map[string]int)
 	}
 	first, at := -1, 0
 	for i, d := range decls {
-		if o, ok := loadOrder[d.Path]; ok && (first < 0 || o < at) {
+		if o, ok := loadOrder[hostfs.Key(d.Path)]; ok && (first < 0 || o < at) {
 			first, at = i, o
 		}
 	}

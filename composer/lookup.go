@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/php-parser-go/hostfs"
 	"github.com/stubbedev/php-parser-go/lexer"
 	"github.com/stubbedev/php-parser-go/token"
 )
@@ -13,7 +14,6 @@ import (
 const (
 	phpExtension   = token.TextSourceExtension
 	pathSeparator  = token.TextPathSeparator
-	hostSeparator  = string(filepath.Separator)
 	classSeparator = string(rune(token.CharBackslash))
 	pearSeparator  = string(rune(token.CharUnderscore))
 )
@@ -67,9 +67,9 @@ func psr0Path(class string) string {
 }
 
 func (a *Autoload) ClassesAt(file string) []string {
-	classes := slices.Clone(a.classesByFile[file])
+	classes := slices.Clone(a.classesByFile[hostfs.Key(file)])
 	slices.Sort(classes)
-	stem, ok := strings.CutSuffix(file, phpExtension)
+	stem, ok := cutExtension(file)
 	if !ok {
 		return classes
 	}
@@ -107,8 +107,15 @@ func (a *Autoload) ClassesAt(file string) []string {
 	return classes
 }
 
+func cutExtension(file string) (string, bool) {
+	if !hostfs.HasSuffix(file, phpExtension) {
+		return "", false
+	}
+	return file[:len(file)-len(phpExtension)], true
+}
+
 func segmentsWithin(dir, file string) ([]string, bool) {
-	rel, ok := strings.CutPrefix(file, strings.TrimSuffix(dir, hostSeparator)+hostSeparator)
+	rel, ok := hostfs.Within(dir, file)
 	if !ok {
 		return nil, false
 	}
@@ -160,7 +167,7 @@ func (a *Autoload) Roots() []string {
 	for _, r := range a.psr0 {
 		all = append(all, r.dirs...)
 	}
-	for file := range a.classesByFile {
+	for _, file := range a.classMap {
 		all = append(all, file)
 	}
 	slices.Sort(all)
@@ -169,7 +176,7 @@ func (a *Autoload) Roots() []string {
 	roots := all[:0]
 	for _, p := range all {
 		if !coveredBy(kept, p) {
-			kept[p] = true
+			kept[hostfs.Key(p)] = true
 			roots = append(roots, p)
 		}
 	}
@@ -178,7 +185,7 @@ func (a *Autoload) Roots() []string {
 
 func coveredBy(kept map[string]bool, p string) bool {
 	for dir := filepath.Dir(p); ; dir = filepath.Dir(dir) {
-		if kept[dir] {
+		if kept[hostfs.Key(dir)] {
 			return true
 		}
 		if dir == filepath.Dir(dir) {
