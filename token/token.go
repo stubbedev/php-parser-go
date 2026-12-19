@@ -710,20 +710,11 @@ func Keyword(label string) (Kind, bool) {
 	}
 	b := keywords.buckets[len(label)][LowerASCII(label[0])]
 	for _, e := range keywords.entries[b.from:b.to] {
-		if equalFold(label, e.text) {
+		if EqualFoldASCII(label, e.text) {
 			return e.kind, true
 		}
 	}
 	return Invalid, false
-}
-
-func equalFold(label, lower string) bool {
-	for i := range len(lower) {
-		if LowerASCII(label[i]) != lower[i] {
-			return false
-		}
-	}
-	return true
 }
 
 func LowerASCII(c byte) byte {

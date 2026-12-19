@@ -1,0 +1,11 @@
+# Two texts, their lowercase forms compared byte by byte (-1, 0 or 1), and the lowercase form of the first.
+"" "" 0 ""
+"Foo" "foo" 0 "foo"
+"App\\Models\\User" "app\\models\\USER" 0 "app\\models\\user"
+"abc" "abd" -1 "abc"
+"ABD" "abc" 1 "abd"
+"Ab" "abc" -1 "ab"
+"abc" "AB" 1 "abc"
+"_Z" "_a" 1 "_z"
+"[" "a" -1 "["
+"É" "é" -1 "É"
