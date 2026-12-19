@@ -9,6 +9,7 @@ import (
 
 	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/consteval"
+	"github.com/stubbedev/php-parser-go/internal/intern"
 	"github.com/stubbedev/php-parser-go/names"
 	"github.com/stubbedev/php-parser-go/parser"
 	"github.com/stubbedev/php-parser-go/token"
@@ -71,12 +72,11 @@ type builder struct {
 	enterCall func(ast.Node) bool
 	t         Table
 	text      []byte
-	interned  map[string]text
-	scratch   []byte
+	interned  intern.Set
 }
 
 var builders = sync.Pool{New: func() any {
-	b := &builder{interned: map[string]text{}}
+	b := &builder{interned: intern.New()}
 	b.enterTop, b.enter, b.enterCall = b.visitTop, b.visit, b.visitCall
 	return b
 }}
@@ -113,14 +113,14 @@ func Build(tree *ast.File, src string, table *names.Table) *Table {
 }
 
 func (b *builder) release() {
-	clear(b.interned)
+	b.interned.Reset()
 	b.src, b.names, b.scope = "", nil, nil
 	b.top, b.local = consteval.Evaluator{}, consteval.Evaluator{}
 	b.t = Table{
 		classes: b.t.classes[:0], members: b.t.members[:0], params: b.t.params[:0], functions: b.t.functions[:0],
 		constants: b.t.constants[:0], includes: b.t.includes[:0], aliases: b.t.aliases[:0], parts: b.t.parts[:0], names: b.t.names[:0],
 	}
-	b.text, b.scratch = b.text[:0], b.scratch[:0]
+	b.text = b.text[:0]
 	builders.Put(b)
 }
 
@@ -180,14 +180,13 @@ func (b *builder) loop(loop ast.Foreach) {
 		b.scope = &iterations[i]
 		ast.Walk(loop.Body(), b.enterCall)
 	}
-	inner := outer.Entering(loop)
-	b.scope = &inner
+	b.scope = outer
+	outer.EnterLoop(loop)
 	if unrolled {
 		ast.Walk(loop.Body(), func(n ast.Node) bool { return n.Kind() == ast.KindCall || walker(n) })
 	} else {
 		ast.Walk(loop.Body(), walker)
 	}
-	b.scope = outer
 }
 
 func (b *builder) visitCall(n ast.Node) bool {
@@ -200,19 +199,15 @@ func (b *builder) visitCall(n ast.Node) bool {
 	return true
 }
 
-func (b *builder) intern(s []byte) text {
-	if t, ok := b.interned[string(s)]; ok {
-		return t
-	}
-	t := text{at: uint32(len(b.text)), length: uint32(len(s))}
-	b.text = append(b.text, s...)
-	b.interned[string(s)] = t
-	return t
+func (b *builder) internString(s string) text {
+	return b.internFrom(len(b.text), append(b.text, s...))
 }
 
-func (b *builder) internString(s string) text {
-	b.scratch = append(b.scratch[:0], s...)
-	return b.intern(b.scratch)
+func (b *builder) internFrom(start int, appended []byte) text {
+	length := uint32(len(appended) - start)
+	var at uint32
+	b.text, at = b.interned.Dedupe(appended, start)
+	return text{at: at, length: length}
 }
 
 func (b *builder) declared(id ast.Identifier) text {
@@ -541,8 +536,7 @@ func (b *builder) typeText(t ast.Type) text {
 	if t.IsNil() {
 		return text{}
 	}
-	b.scratch = b.writeType(b.scratch[:0], t)
-	return b.intern(b.scratch)
+	return b.internFrom(len(b.text), b.writeType(b.text, t))
 }
 
 func (b *builder) writeType(dst []byte, t ast.Type) []byte {

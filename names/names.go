@@ -3,12 +3,12 @@ package names
 import (
 	"bytes"
 	"cmp"
-	"hash/maphash"
 	"slices"
 	"strings"
 	"sync"
 
 	"github.com/stubbedev/php-parser-go/ast"
+	"github.com/stubbedev/php-parser-go/internal/intern"
 	"github.com/stubbedev/php-parser-go/lexer"
 	"github.com/stubbedev/php-parser-go/token"
 )
@@ -82,12 +82,11 @@ type resolver struct {
 	claimed  []uint64
 	entries  []entry
 	text     []byte
-	interned map[uint64]uint32
-	seed     maphash.Seed
+	interned intern.Set
 	buffers
 }
 
-var resolvers = sync.Pool{New: func() any { return &resolver{interned: map[uint64]uint32{}, seed: maphash.MakeSeed()} }}
+var resolvers = sync.Pool{New: func() any { return &resolver{interned: intern.New()} }}
 
 func Resolve(tree *ast.File, src string) *Table {
 	return Update(nil, tree, src, nil)
@@ -110,7 +109,7 @@ func Update(prev *Table, tree *ast.File, src string, reused []ast.Relocation) *T
 }
 
 func (r *resolver) release() {
-	clear(r.interned)
+	r.interned.Reset()
 	r.tree, r.src, r.scoped = nil, "", view{}
 	r.scopes, r.imports, r.claimed, r.entries, r.text = r.scopes[:0], r.imports[:0], r.claimed[:0], r.entries[:0], r.text[:0]
 	resolvers.Put(r)
@@ -190,7 +189,7 @@ func (r *resolver) use(u ast.Use) {
 		}
 		keyLength := len(r.text) - key
 		r.text = append(r.text, fieldEnd)
-		target := r.remember(maphash.Bytes(r.seed, r.out))
+		target := r.remember()
 		r.text = append(r.text, fieldEnd)
 		r.imports = append(r.imports, importAt{symbol: sym, key: span{uint32(key), uint32(keyLength)}, target: target, at: u.Span().End})
 		r.record(name.ID(), sym, Import, false, target)
@@ -372,21 +371,16 @@ func (r *resolver) add(id ast.NodeID, sym Symbol, role Role, fallback bool) {
 	if len(r.out) == 0 {
 		return
 	}
-	hash := maphash.Bytes(r.seed, r.out)
-	at, ok := r.interned[hash]
-	if !ok || !bytes.Equal(r.text[at:min(int(at)+len(r.out), len(r.text))], r.out) {
-		at = r.remember(hash).at
-	}
+	var at uint32
+	r.text, at = r.interned.Dedupe(append(r.text, r.out...), len(r.text))
 	r.record(id, sym, role, fallback, span{at, uint32(len(r.out))})
 }
 
-func (r *resolver) remember(hash uint64) span {
-	at := uint32(len(r.text))
+func (r *resolver) remember() span {
+	at := len(r.text)
 	r.text = append(r.text, r.out...)
-	if _, taken := r.interned[hash]; !taken {
-		r.interned[hash] = at
-	}
-	return span{at, uint32(len(r.out))}
+	r.interned.Keep(r.text, at)
+	return span{uint32(at), uint32(len(r.out))}
 }
 
 func (r *resolver) record(id ast.NodeID, sym Symbol, role Role, fallback bool, name span) {
