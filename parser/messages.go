@@ -4,10 +4,10 @@ const (
 	internalErrorPrefix = "internal parser error: "
 	msgInternalError    = internalErrorPrefix + "%v"
 
-	msgSyntaxError         = "syntax error, unexpected %s"
+	msgSyntaxError         = "syntax error, unexpected "
 	msgDetailSeparator     = ", "
 	msgEndOfFile           = "end of file"
-	msgExpected            = "expected %s"
+	msgExpected            = "expected "
 	msgRequiresVersion     = "%s requires PHP %s"
 	msgUnterminatedString  = "unterminated string"
 	msgUnterminatedComment = "unterminated comment"

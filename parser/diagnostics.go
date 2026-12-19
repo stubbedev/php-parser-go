@@ -45,28 +45,44 @@ func quoted(text string) string {
 	return string(token.CharSingleQuote) + text + string(token.CharSingleQuote)
 }
 
-func expected(what string) string { return fmt.Sprintf(msgExpected, what) }
+var (
+	expectedKinds = func() (texts [token.NumKinds]string) {
+		for k := range texts {
+			texts[k] = msgExpected + kindName(token.Kind(k))
+		}
+		return texts
+	}()
+	expectedModifierOrFunction = msgExpected + fmt.Sprintf(descModifierOrFunction, kindName(token.Function), kindName(token.Const))
+)
 
-func expectedKind(k token.Kind) string { return expected(kindName(k)) }
+func expectedKind(k token.Kind) string { return expectedKinds[k] }
 
-func (p *parser) unexpected(message string) {
+func (p *parser) unexpected(detail string) {
 	t := p.tok()
-	found := msgEndOfFile
+	span := ast.Span{Start: t.Start, End: t.End}
+	if !p.reports(span) {
+		return
+	}
+	found, quote, separator := msgEndOfFile, "", ""
 	if t.Kind != eof {
-		found = quoted(t.Text(p.src))
+		found, quote = t.Text(p.src), string(token.CharSingleQuote)
 	}
-	if message != "" {
-		message = msgDetailSeparator + message
+	if detail != "" {
+		separator = msgDetailSeparator
 	}
-	p.errorAt(ast.Span{Start: t.Start, End: t.End}, fmt.Sprintf(msgSyntaxError, found)+message)
+	p.errors = append(p.errors, ast.Error{Span: span, Message: msgSyntaxError + quote + found + quote + separator + detail})
 }
 
 func (p *parser) errorAt(span ast.Span, message string) {
-	p.errorCalls++
-	if n := len(p.errors); n > 0 && p.errors[n-1].Start == span.Start || p.truncated && span.Start == uint32(len(p.src)) {
-		return
+	if p.reports(span) {
+		p.errors = append(p.errors, ast.Error{Span: span, Message: message})
 	}
-	p.errors = append(p.errors, ast.Error{Span: span, Message: message})
+}
+
+func (p *parser) reports(span ast.Span) bool {
+	p.errorCalls++
+	n := len(p.errors)
+	return (n == 0 || p.errors[n-1].Start != span.Start) && (!p.truncated || span.Start != uint32(len(p.src)))
 }
 
 func (p *parser) requires(v token.Version, start uint32, feature string) {

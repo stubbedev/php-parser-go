@@ -173,7 +173,7 @@ func (p *parser) file() {
 	for k := p.peek(); k != eof; k = p.peek() {
 		start, before := p.start(), p.pos
 		if k == token.RightBrace {
-			p.unexpected(expected(descStatement))
+			p.unexpected(msgExpected + descStatement)
 			p.next()
 			p.stmts = append(p.stmts, p.b.AddBadStmt(ast.BadStmtData{Span: p.span(start)}).Stmt())
 			continue

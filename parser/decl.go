@@ -440,7 +440,7 @@ func (p *parser) untracedMember() ast.Member {
 	if p.startsType() || p.peek() == token.Variable {
 		return p.property(start, doc, attrs, mods)
 	}
-	p.unexpected(expected(descClassMember))
+	p.unexpected(msgExpected + descClassMember)
 	p.skipTo(func(k token.Kind) bool { return k == token.Semicolon })
 	p.accept(token.Semicolon)
 	return p.b.AddBadMember(ast.BadMemberData{Span: p.span(start)}).Member()
@@ -496,7 +496,7 @@ func (p *parser) method(start uint32, doc ast.Span, attrs ast.Nodes[ast.Attribut
 
 func (p *parser) property(start uint32, doc ast.Span, attrs ast.Nodes[ast.AttributeGroup], mods ast.Nodes[ast.Modifier]) ast.Member {
 	if mods.Len() == 0 {
-		p.unexpected(expected(fmt.Sprintf(descModifierOrFunction, kindName(token.Function), kindName(token.Const))))
+		p.unexpected(expectedModifierOrFunction)
 	}
 	p.checkModifiers(mods, onProperty)
 	d := ast.PropertyData{Attrs: attrs, Doc: doc, Modifiers: mods}

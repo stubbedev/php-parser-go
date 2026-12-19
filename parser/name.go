@@ -20,7 +20,7 @@ func (p *parser) identifierToken() ast.Identifier {
 
 func (p *parser) memberName() ast.Identifier {
 	if !p.peek().IsSemiReserved() {
-		p.unexpected(expected(descName))
+		p.unexpected(msgExpected + descName)
 		return ast.Identifier{}
 	}
 	return p.identifierToken()
@@ -29,7 +29,7 @@ func (p *parser) memberName() ast.Identifier {
 func (p *parser) name() ast.Name {
 	n := p.nameTokens()
 	if n == 0 {
-		p.unexpected(expected(descName))
+		p.unexpected(msgExpected + descName)
 		return ast.Name{}
 	}
 	return p.takeName(n)
@@ -55,7 +55,7 @@ func (p *parser) keywordFetch(start uint32, kind token.Kind) ast.Expr {
 
 func (p *parser) nameOf(allowed func(token.Kind) bool) ast.Name {
 	if n := p.nameTokens(); n > 0 && !allowed(p.nameKind(n)) {
-		p.unexpected(expected(descName))
+		p.unexpected(msgExpected + descName)
 	}
 	return p.name()
 }

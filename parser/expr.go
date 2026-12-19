@@ -350,7 +350,7 @@ func (p *parser) primary() ast.Expr {
 	start := p.start()
 	k := p.peek()
 	if p.atStatementStart() {
-		p.unexpected(expected(descExpression))
+		p.unexpected(msgExpected + descExpression)
 		return p.badExpr(start)
 	}
 	switch k {
@@ -437,7 +437,7 @@ func (p *parser) primary() ast.Expr {
 			return p.constFetch(start)
 		}
 	}
-	p.unexpected(expected(descExpression))
+	p.unexpected(msgExpected + descExpression)
 	if k != eof && k != token.Semicolon && k != token.RightBrace && k != token.RightParen && k != token.CloseTag {
 		p.next()
 	}
@@ -555,7 +555,7 @@ func (p *parser) identifierExpr(start uint32) ast.Expr {
 func (p *parser) memberAccessName() ast.Expr {
 	start := p.start()
 	if p.keywordStartsNextStatement() {
-		p.unexpected(expected(descMemberName))
+		p.unexpected(msgExpected + descMemberName)
 		return p.badExpr(start)
 	}
 	switch p.peek() {
@@ -570,7 +570,7 @@ func (p *parser) memberAccessName() ast.Expr {
 		p.expect(token.RightBrace)
 		return name
 	}
-	p.unexpected(expected(descMemberName))
+	p.unexpected(msgExpected + descMemberName)
 	return p.badExpr(start)
 }
 
@@ -611,7 +611,7 @@ func (p *parser) classConstFetch(class, name ast.Expr, start uint32) ast.Expr {
 }
 
 func (p *parser) missingClassMember(class ast.Expr, start, nameStart uint32) ast.Expr {
-	p.unexpected(expected(descClassMember))
+	p.unexpected(msgExpected + descClassMember)
 	return p.classConstFetch(class, p.badExpr(nameStart), start)
 }
 
@@ -751,7 +751,7 @@ func (p *parser) untracedArg() ast.Arg {
 		}
 	}
 	if p.peek() == token.Comma {
-		p.unexpected(expected(descExpression))
+		p.unexpected(msgExpected + descExpression)
 		d.Value = p.badExpr(p.start())
 	} else {
 		d.Value = p.expr()
@@ -913,7 +913,7 @@ func (p *parser) attributedClosure(start uint32, attrs ast.Nodes[ast.AttributeGr
 	if k := p.peek(); k == token.Function || k == token.Fn {
 		return p.closure(start, attrs, static)
 	}
-	p.unexpected(expected(descClosureAfterAttrs))
+	p.unexpected(msgExpected + descClosureAfterAttrs)
 	return p.b.AddBadExpr(ast.BadExprData{Span: p.span(start), Attrs: attrs}).Expr()
 }
 
@@ -1011,7 +1011,7 @@ func (p *parser) interpolated(open, close token.Kind) ast.Expr {
 			p.next()
 			parts.Add(p.dollarBraces(partStart))
 		default:
-			p.unexpected(expected(descStringContent))
+			p.unexpected(msgExpected + descStringContent)
 			p.next()
 		}
 	}
@@ -1045,7 +1045,7 @@ func (p *parser) variableInString() ast.Expr {
 			p.next()
 			dim = p.b.AddVariable(ast.VariableData{Span: p.span(dimStart)}).Expr()
 		default:
-			p.unexpected(expected(descArrayOffset))
+			p.unexpected(msgExpected + descArrayOffset)
 		}
 		p.expect(token.RightBracket)
 		e = p.b.AddArrayDimFetch(ast.ArrayDimFetchData{Array: e, Dim: dim, Span: p.span(start)}).Expr()
