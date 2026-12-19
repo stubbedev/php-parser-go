@@ -118,11 +118,11 @@ func (x *Index) Parse(fsys fs.FS, files []string) error {
 }
 
 func build(fsys fs.FS, name string, version token.Version) (*symbols.Table, error) {
-	data, err := hostfs.ReadFile(fsys, name)
+	src, err := hostfs.ReadString(fsys, name)
 	if err != nil {
 		return nil, fmt.Errorf(errReading, name, err)
 	}
-	table, err := symbols.Parse(string(data), version)
+	table, err := symbols.Parse(src, version)
 	if err != nil {
 		return nil, fmt.Errorf(errParsing, name, err)
 	}

@@ -64,11 +64,10 @@ func (a *Autoload) readGenerated(fsys fs.FS, dir string) error {
 
 func (g generated) evaluate(file string, read func(tree *ast.File, src string, table *names.Table) error) error {
 	name := filepath.Join(g.dir, file)
-	data, err := hostfs.ReadFile(g.fsys, name)
+	src, err := hostfs.ReadString(g.fsys, name)
 	if err != nil {
 		return fmt.Errorf(errReading, name, err)
 	}
-	src := string(data)
 	tree, err := parser.Parse(src, token.Latest)
 	if err != nil {
 		return fmt.Errorf(errParsing, name, err)

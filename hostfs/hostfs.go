@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"unsafe"
 )
 
 type host struct{}
@@ -50,6 +51,11 @@ func absOf(op, name string) (string, error) {
 }
 
 func ReadFile(fsys fs.FS, abs string) ([]byte, error) { return fs.ReadFile(fsys, Name(abs)) }
+
+func ReadString(fsys fs.FS, abs string) (string, error) {
+	data, err := ReadFile(fsys, abs)
+	return unsafe.String(unsafe.SliceData(data), len(data)), err //nolint:gosec // fs.ReadFile gives the caller its own copy, so the string takes it over unchanged
+}
 
 func IsDir(fsys fs.FS, abs string) bool {
 	info, err := fs.Stat(fsys, Name(abs))

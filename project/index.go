@@ -75,17 +75,18 @@ func New(autoload *composer.Autoload, version token.Version) *Index {
 	return x
 }
 
-func foldKey(name string) string {
-	b := []byte(name)
-	for i, c := range b {
-		b[i] = token.LowerASCII(c)
-	}
-	return string(b)
-}
+func foldKey(name string) string { return folded(name, len(name)) }
 
-func constantKey(name string) string {
-	last := len(name) - len(lexer.LastSegment(name))
-	return foldKey(name[:last]) + name[last:]
+func constantKey(name string) string { return folded(name, len(name)-len(lexer.LastSegment(name))) }
+
+func folded(name string, upTo int) string {
+	var b strings.Builder
+	b.Grow(len(name))
+	for i := range upTo {
+		b.WriteByte(token.LowerASCII(name[i]))
+	}
+	b.WriteString(name[upTo:])
+	return b.String()
 }
 
 type indexed struct {

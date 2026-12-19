@@ -156,11 +156,10 @@ type file struct {
 }
 
 func (r reader) open(name string) (*file, error) {
-	data, err := hostfs.ReadFile(r.fsys, name)
+	src, err := hostfs.ReadString(r.fsys, name)
 	if err != nil {
 		return nil, fmt.Errorf(errReading, name, err)
 	}
-	src := string(data)
 	tree, err := parser.Parse(src, token.Latest)
 	if err != nil {
 		return nil, fmt.Errorf(errParsing, name, err)

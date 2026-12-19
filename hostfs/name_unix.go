@@ -19,4 +19,9 @@ func Name(abs string) string {
 	return strings.TrimPrefix(abs, root)
 }
 
-func Abs(name string) string { return filepath.Join(root, name) }
+func Abs(name string) string {
+	if name == rootDir {
+		return root
+	}
+	return root + name
+}
