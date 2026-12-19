@@ -41,17 +41,17 @@ func TestCallArg(t *testing.T) {
 		want    cursor.CallArg
 		inArray bool
 	}{
-		{name: "function", code: "\\config('a|", ok: true, want: cursor.CallArg{Function: "config", Value: cursor.ArgString, Partial: "a", Text: "a", Quote: "'"}},
-		{name: "callable variable", code: "$fn('a|')", ok: true, want: cursor.CallArg{Value: cursor.ArgString, Partial: "a", Text: "a", Quote: "'"}},
-		{name: "dynamic method", code: "$x->$m('a|')", ok: true, want: cursor.CallArg{Value: cursor.ArgString, Partial: "a", Text: "a", Quote: "'"}},
-		{name: "static method", code: "\\App\\Foo::bar(b|)", ok: true, want: cursor.CallArg{Method: "bar", Class: `App\Foo`, Static: true, Value: cursor.ArgName, Partial: "b", Text: "b"}},
-		{name: "constructor", code: "new Foo(\n    'ab|c'\n)", ok: true, want: cursor.CallArg{Class: "Foo", New: true, Value: cursor.ArgString, Partial: "ab", Text: "abc", Quote: "'"}},
-		{name: "second argument", code: "f('a', '|')", ok: true, want: cursor.CallArg{Function: "f", Index: 1, Value: cursor.ArgString, Quote: "'"}},
+		{name: "function", code: "\\config('a|", ok: true, want: cursor.CallArg{Function: "config", Value: cursor.ArgString, Partial: "a", Text: "a", Quote: '\''}},
+		{name: "callable variable", code: "$fn('a|')", ok: true, want: cursor.CallArg{Value: cursor.ArgString, Partial: "a", Text: "a", Quote: '\''}},
+		{name: "dynamic method", code: "$x->$m('a|')", ok: true, want: cursor.CallArg{Kind: cursor.CallMethod, Value: cursor.ArgString, Partial: "a", Text: "a", Quote: '\''}},
+		{name: "static method", code: "\\App\\Foo::bar(b|)", ok: true, want: cursor.CallArg{Method: "bar", Class: `App\Foo`, Kind: cursor.CallStatic, Value: cursor.ArgName, Partial: "b", Text: "b"}},
+		{name: "constructor", code: "new Foo(\n    'ab|c'\n)", ok: true, want: cursor.CallArg{Class: "Foo", Kind: cursor.CallNew, Value: cursor.ArgString, Partial: "ab", Text: "abc", Quote: '\''}},
+		{name: "second argument", code: "f('a', '|')", ok: true, want: cursor.CallArg{Function: "f", Index: 1, Value: cursor.ArgString, Quote: '\''}},
 		{name: "before the first argument", code: "f(|'a')", ok: true, want: cursor.CallArg{Function: "f"}},
 		{name: "before a later argument", code: "f('a', |'b')", ok: true, want: cursor.CallArg{Function: "f", Index: 1}},
-		{name: "plain part of an interpolated string", code: "f(\"a|$b\")", ok: true, want: cursor.CallArg{Function: "f", Value: cursor.ArgString, Partial: "a", Text: "a$b", Quote: `"`}},
-		{name: "unclosed interpolated string", code: "f(\"ab|", ok: true, want: cursor.CallArg{Function: "f", Value: cursor.ArgString, Partial: "ab", Text: "ab", Quote: `"`}},
-		{name: "array after a skipped slot", code: "f([, 'a|'])", ok: true, inArray: true, want: cursor.CallArg{Function: "f", Value: cursor.ArgString, Partial: "a", Text: "a", Quote: "'"}},
+		{name: "plain part of an interpolated string", code: "f(\"a|$b\")", ok: true, want: cursor.CallArg{Function: "f", Value: cursor.ArgString, Partial: "a", Text: "a$b", Quote: '"'}},
+		{name: "unclosed interpolated string", code: "f(\"ab|", ok: true, want: cursor.CallArg{Function: "f", Value: cursor.ArgString, Partial: "ab", Text: "ab", Quote: '"'}},
+		{name: "array after a skipped slot", code: "f([, 'a|'])", ok: true, inArray: true, want: cursor.CallArg{Function: "f", Value: cursor.ArgString, Partial: "a", Text: "a", Quote: '\''}},
 		{name: "array after its last item", code: "f(['a', |])", ok: true, inArray: true, want: cursor.CallArg{Function: "f"}},
 		{name: "space before a later argument", code: "f('a', | 'b')", ok: true, want: cursor.CallArg{Function: "f", Index: 1}},
 		{name: "after the last argument and a comma", code: "f('a', |)", ok: true, want: cursor.CallArg{Function: "f", Index: 1}},
@@ -77,7 +77,7 @@ func TestCallArg(t *testing.T) {
 				t.Fatalf("call %v, in array %v", arg.Call.Kind(), arg.InArray)
 			}
 			got := cursor.CallArg{
-				Function: arg.Function, Method: arg.Method, Class: arg.Class, Static: arg.Static, New: arg.New,
+				Function: arg.Function, Method: arg.Method, Class: arg.Class, Kind: arg.Kind,
 				Index: arg.Index, Value: arg.Value, Partial: arg.Partial, Text: arg.Text, Quote: arg.Quote,
 			}
 			if got != tt.want {
@@ -285,7 +285,7 @@ func TestCallArgOf(t *testing.T) {
 func TestAttributeArg(t *testing.T) {
 	tree, src, off := cursorTree(t, `#[\Symfony\Autowire(value: 'x', param: 'app.|')] function f() {}`)
 	arg, ok := cursor.AttributeArgAt(tree, src, off)
-	if !ok || !arg.Attribute || arg.Class != `\Symfony\Autowire` || arg.Index != 1 || arg.Name != "param" || arg.Partial != "app." || !arg.Call.IsNil() {
+	if !ok || arg.Kind != cursor.CallAttribute || arg.Class != `\Symfony\Autowire` || arg.Index != 1 || arg.Name != "param" || arg.Partial != "app." || !arg.Call.IsNil() {
 		t.Errorf("got %+v, %v", arg, ok)
 	}
 	tree, src, off = cursorTree(t, `#[Autowire(new Expression('a|'))] function f() {}`)
@@ -297,7 +297,7 @@ func TestAttributeArg(t *testing.T) {
 		t.Error("a call outside the attribute was read as its argument")
 	}
 	tree, src, off = cursorTree(t, `f(1, name: '|');`)
-	if arg, ok := cursor.CallArgAt(tree, src, off); !ok || arg.Name != "name" || arg.Attribute {
+	if arg, ok := cursor.CallArgAt(tree, src, off); !ok || arg.Name != "name" || arg.Kind == cursor.CallAttribute {
 		t.Errorf("named call argument: got %+v, %v", arg, ok)
 	}
 }

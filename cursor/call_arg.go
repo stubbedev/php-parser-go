@@ -16,18 +16,26 @@ const (
 	ArgName
 )
 
+type CallKind uint8
+
+const (
+	CallFunction CallKind = iota
+	CallMethod
+	CallStatic
+	CallNew
+	// CallAttribute is an argument of an attribute, whose name Class holds
+	// as written; Call is nil then.
+	CallAttribute
+)
+
 type CallArg struct {
 	Call     ast.Expr
 	Function string
 	Method   string
 	Class    string
 	Receiver ast.Expr
-	Static   bool
-	New      bool
-	// Attribute is set for an argument of an attribute, whose name Class
-	// holds as written; Call is nil then.
-	Attribute bool
-	Index     int
+	Kind     CallKind
+	Index    int
 	// Name is the argument's name when it is passed by name.
 	Name    string
 	InArray bool
@@ -37,7 +45,7 @@ type CallArg struct {
 	Value    ArgValue
 	Partial  string
 	Text     string
-	Quote    string
+	Quote    byte
 	src      string
 	args     ast.ArgList
 }
@@ -48,7 +56,7 @@ type StringDim struct {
 	Keys    []string
 	Value   ArgValue
 	Partial string
-	Quote   string
+	Quote   byte
 }
 
 type cursor struct {
@@ -82,7 +90,7 @@ func AttributeArgAt(tree *ast.File, src string, off uint32) (CallArg, bool) {
 	if !ok {
 		return CallArg{}, false
 	}
-	out.Attribute, out.Class = true, attr.Name().Span().Text(src)
+	out.Kind, out.Class = CallAttribute, attr.Name().Span().Text(src)
 	return out, true
 }
 
@@ -229,13 +237,13 @@ func (cur cursor) callee(call ast.Expr, out *CallArg) {
 	case ast.KindCall:
 		out.Function = ast.FunctionName(cur.src, ast.Narrow[ast.Call](call))
 	case ast.KindMethodCall:
-		out.Receiver, out.Method = ast.Narrow[ast.MethodCall](call).Object(), ast.MethodName(cur.src, call)
+		out.Kind, out.Receiver, out.Method = CallMethod, ast.Narrow[ast.MethodCall](call).Object(), ast.MethodName(cur.src, call)
 	case ast.KindStaticCall:
 		class := ast.Narrow[ast.StaticCall](call).Class()
-		out.Receiver, out.Static, out.Method = class, true, ast.MethodName(cur.src, call)
+		out.Receiver, out.Kind, out.Method = class, CallStatic, ast.MethodName(cur.src, call)
 		out.Class = ast.ClassName(cur.src, class)
 	case ast.KindNew:
-		out.New, out.Class = true, ast.ClassName(cur.src, ast.Narrow[ast.New](call).Class())
+		out.Kind, out.Class = CallNew, ast.ClassName(cur.src, ast.Narrow[ast.New](call).Class())
 	}
 }
 
@@ -284,35 +292,35 @@ func (cur cursor) tokenIn(from, to uint32, kind token.Kind) bool {
 	return false
 }
 
-func (cur cursor) classify(e ast.Expr) (value ArgValue, partial, text, quote string, ok bool) {
+func (cur cursor) classify(e ast.Expr) (value ArgValue, partial, text string, quote byte, ok bool) {
 	span := e.Span()
 	if e.IsNil() || ast.IsMissing(e) || cur.off <= span.Start {
-		return ArgEmpty, "", "", "", true
+		return ArgEmpty, "", "", 0, true
 	}
 	switch e.Kind() {
 	case ast.KindLiteral:
 		tok := ast.Narrow[ast.Literal](e).Token()
 		closed := tok == token.ConstantString
 		if !closed && tok != token.EncapsedAndWhitespace || cur.off == span.End && closed {
-			return 0, "", "", "", false
+			return 0, "", "", 0, false
 		}
-		return ArgString, cur.src[span.Start+1 : cur.off], cur.stringText(span, closed), cur.src[span.Start : span.Start+1], true
+		return ArgString, cur.src[span.Start+1 : cur.off], cur.stringText(span, closed), cur.src[span.Start], true
 	case ast.KindInterpolatedString:
 		s := ast.Narrow[ast.InterpolatedString](e)
 		if s.Token() != token.DoubleQuote {
-			return 0, "", "", "", false
+			return 0, "", "", 0, false
 		}
 		for _, part := range s.Parts().All() {
 			if part.Kind() != ast.KindStringPart && part.Span().Start < cur.off {
-				return 0, "", "", "", false
+				return 0, "", "", 0, false
 			}
 		}
 		closed := span.End-span.Start > 1 && cur.src[span.End-1] == token.CharDoubleQuote
-		return ArgString, cur.src[span.Start+1 : cur.off], cur.stringText(span, closed), string(token.CharDoubleQuote), true
+		return ArgString, cur.src[span.Start+1 : cur.off], cur.stringText(span, closed), token.CharDoubleQuote, true
 	case ast.KindConstFetch:
-		return ArgName, cur.src[span.Start:cur.off], span.Text(cur.src), "", true
+		return ArgName, cur.src[span.Start:cur.off], span.Text(cur.src), 0, true
 	}
-	return 0, "", "", "", false
+	return 0, "", "", 0, false
 }
 
 func (cur cursor) stringText(span ast.Span, closed bool) string {
