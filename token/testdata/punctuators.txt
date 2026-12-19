@@ -1,0 +1,7 @@
+# Source, then the punctuator it starts with on the latest PHP and that punctuator's length.
+"**=1" T_POW_EQUAL 3
+"**1" T_POW 2
+"*1" "*" 1
+"?->x" T_NULLSAFE_OBJECT_OPERATOR 3
+"#[" T_ATTRIBUTE 2
+"\x00" T_INVALID 0

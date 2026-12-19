@@ -1,0 +1,5 @@
+# Sources AppendLex is checked on besides the snippets and malformed snippets.
+""
+"<?php __halt_compiler(); raw"
+"$a = f(); // a snippet"
+"<p>html</p>"

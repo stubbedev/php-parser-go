@@ -3,42 +3,32 @@ package lexer
 import (
 	"testing"
 
+	"github.com/stubbedev/php-parser-go/internal/casefile"
 	"github.com/stubbedev/php-parser-go/token"
 )
 
+const (
+	isNameCases = "is_name.txt"
+	errIsName   = "%s: IsName(%s) = %v, want %v"
+	errNoWord   = "%s: no token %s"
+)
+
 func TestIsNameReadsKeywordsWhereANameGoes(t *testing.T) {
-	for _, tc := range []struct {
-		src, word string
-		want      bool
-	}{
-		{"<?php area();", "area", true},
-		{"<?php \\App\\area();", "\\App\\area", true},
-		{"<?php App\\area();", "App\\area", true},
-		{"<?php namespace\\area();", "namespace\\area", true},
-		{"<?php isset($a);", "isset", true},
-		{"<?php Room::list();", "list", true},
-		{"<?php Room::new();", "new", true},
-		{"<?php function new() {}", "new", true},
-		{"<?php $room->class;", "class", true},
-		{"<?php new Room;", "new", false},
-		{"<?php static::area();", "static", false},
-		{"<?php function area() {}", "function", false},
-		{"<?php $area;", "$area", false},
-		{"<?php 'area';", "'area'", false},
-	} {
-		tokens := Significant(Lex(tc.src, token.Latest))
+	for _, tc := range casefile.Fixed(t, isNameCases, 3) {
+		src, word, want := tc[0], tc[1], casefile.Bool(t, tc[2])
+		tokens := Significant(Lex(src, token.Latest))
 		found := false
 		for i, tok := range tokens {
-			if tok.Text(tc.src) != tc.word {
+			if tok.Text(src) != word {
 				continue
 			}
 			found = true
-			if got := IsName(tok.Kind, tokens[i-1].Kind); got != tc.want {
-				t.Errorf("%s: IsName(%s) = %v, want %v", tc.src, tc.word, got, tc.want)
+			if got := IsName(tok.Kind, tokens[i-1].Kind); got != want {
+				t.Errorf(errIsName, src, word, got, want)
 			}
 		}
 		if !found {
-			t.Errorf("%s: no token %s", tc.src, tc.word)
+			t.Errorf(errNoWord, src, word)
 		}
 	}
 }

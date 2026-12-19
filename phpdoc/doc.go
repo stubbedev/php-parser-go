@@ -54,8 +54,8 @@ func (d *Doc) Parse(src string, comment ast.Span) {
 	d.nodes, d.lists = append(d.nodes[:0], node{}), d.lists[:0]
 	d.p.d = d
 	body := ast.Span{Start: comment.Start, End: comment.End}
-	if strings.HasPrefix(comment.Text(src), textCommentStart) {
-		body.Start += uint32(len(textCommentStart))
+	if strings.HasPrefix(comment.Text(src), token.TextDocCommentStart) {
+		body.Start += uint32(len(token.TextDocCommentStart))
 	}
 	if strings.HasSuffix(comment.Text(src), token.TextBlockCommentEnd) && body.End-body.Start >= uint32(len(token.TextBlockCommentEnd)) {
 		body.End -= uint32(len(token.TextBlockCommentEnd))

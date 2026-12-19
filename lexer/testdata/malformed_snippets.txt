@@ -1,0 +1,4 @@
+# Malformed sources the lexer must still rebuild losslessly; PHP is not consulted on them.
+"<?php \"$a[ x\"; \"$a[\"; \"$a[0\"; \"${\"; \"{$\"; `{$"
+"<?php ?"
+"<?php $a->"

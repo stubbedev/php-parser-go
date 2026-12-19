@@ -1,94 +1,137 @@
 package token
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/stubbedev/php-parser-go/internal/casefile"
+)
+
+const (
+	versionCases      = "versions.txt"
+	closestCases      = "closest_versions.txt"
+	badVersionCases   = "bad_versions.txt"
+	notKeywordCases   = "not_keywords.txt"
+	punctuatorCases   = "punctuators.txt"
+	mixedCaseFunction = "FuNcTiOn"
+	versionPrefixLen  = 3
+	errNoPHPName      = "kind %d has no PHP name"
+	errNamesBoth      = "%s names both %d and %d"
+	errVersionGot     = "%s: got %v, %v"
+	errVersionPrints  = "%v prints as %s"
+	errClosestGrammar = "%s lexes with the closest grammar %v, got %v, %v"
+	errMustNotParse   = "%q must not parse"
+	errIntroduced     = "kinds exist from the version that introduced them"
+	errArrivedIn80    = "%s arrived in PHP 8.0"
+	errNullsafeOn74   = "?-> on PHP 7.4: got %v %d, want ? alone"
+	errKeyword        = "%s: %v %v"
+	errNotKeyword     = "%s is not looked up as a keyword"
+	errNotModifierSet = "private alone is not an asymmetric modifier"
+	errPunctuator     = "%q: got %v %d, want %v %d"
+	errNoKindNamed    = "no kind is named %s"
+	errFixedTexts     = "fixed texts"
+	errKindClasses    = "kind classes"
+	errIsSemiReserved = "%s: IsSemiReserved() = %v, want %v"
+	errIsAssignment   = "%s: IsAssignment() = %v, want %v"
+)
+
+func kindNamed(t *testing.T, name string) Kind {
+	t.Helper()
+	for k := range NumKinds {
+		if k.String() == name {
+			return k
+		}
+	}
+	t.Fatalf(errNoKindNamed, name)
+	return Invalid
+}
 
 func TestEveryKindHasAPHPName(t *testing.T) {
 	seen := map[string]Kind{}
 	for k := range NumKinds {
 		name := k.String()
-		if name == "" {
-			t.Errorf("kind %d has no PHP name", k)
+		if name == TextNone {
+			t.Errorf(errNoPHPName, k)
 		}
 		if other, dup := seen[name]; dup {
-			t.Errorf("%s names both %d and %d", name, other, k)
+			t.Errorf(errNamesBoth, name, other, k)
 		}
 		seen[name] = k
 	}
 }
 
 func TestParseVersion(t *testing.T) {
-	for in, want := range map[string]Version{"7.4": PHP74, "7.4.33": PHP74, "8.0": PHP80, "8.3.12": PHP83, "8.5": PHP85, "8.6": PHP86} {
+	for _, c := range casefile.Fixed(t, versionCases, 2) {
+		in, want := c[0], Version(casefile.Int(t, c[1]))
 		if got, err := ParseVersion(in); err != nil || got != want {
-			t.Errorf("%s: got %v, %v", in, got, err)
+			t.Errorf(errVersionGot, in, got, err)
 		}
-		if want.String() != in[:3] {
-			t.Errorf("%v prints as %s", want, want.String())
+		if want.String() != in[:versionPrefixLen] {
+			t.Errorf(errVersionPrints, want, want.String())
 		}
 	}
-	for in, want := range map[string]Version{"7.3": PHP74, "5.6.40": PHP74, "8.7": Latest, "8.10": Latest, "9.0": Latest} {
+	for _, c := range casefile.Fixed(t, closestCases, 2) {
+		in, want := c[0], Version(casefile.Int(t, c[1]))
 		if got, err := ParseVersion(in); err != nil || got != want {
-			t.Errorf("%s lexes with the closest grammar %v, got %v, %v", in, want, got, err)
+			t.Errorf(errClosestGrammar, in, want, got, err)
 		}
 	}
-	for _, bad := range []string{"8", "8.x", "x.1", "-1.0", "8.-1", "8.256", ""} {
+	for _, bad := range casefile.Strings(t, badVersionCases) {
 		if _, err := ParseVersion(bad); err == nil {
-			t.Errorf("%q must not parse", bad)
+			t.Errorf(errMustNotParse, bad)
 		}
 	}
 	if !Enum.In(PHP81) || Enum.In(PHP80) || !Pipe.In(Latest) || Pipe.In(PHP84) || !Variable.In(PHP74) {
-		t.Error("kinds exist from the version that introduced them")
+		t.Error(errIntroduced)
 	}
 	for _, k := range []Kind{NameQualified, NameFullyQualified, NameRelative, Match, Attribute, NullsafeObjectOperator} {
 		if k.In(PHP74) || !k.In(PHP80) {
-			t.Errorf("%s arrived in PHP 8.0", k)
+			t.Errorf(errArrivedIn80, k)
 		}
 	}
-	if k, n := Punctuator("?->", PHP74); k != Question || n != 1 {
-		t.Errorf("?-> on PHP 7.4: got %v %d, want ? alone", k, n)
+	if k, n := Punctuator(TextNullsafeObjectOperator, PHP74); k != Question || n != 1 {
+		t.Errorf(errNullsafeOn74, k, n)
 	}
 }
 
 func TestLookups(t *testing.T) {
-	if k, ok := Keyword("function"); !ok || k != Function {
-		t.Errorf("function: %v %v", k, ok)
+	if k, ok := Keyword(TextFunction); !ok || k != Function {
+		t.Errorf(errKeyword, TextFunction, k, ok)
 	}
-	if k, ok := Keyword("FuNcTiOn"); !ok || k != Function {
-		t.Errorf("FuNcTiOn: %v %v", k, ok)
+	if k, ok := Keyword(mixedCaseFunction); !ok || k != Function {
+		t.Errorf(errKeyword, mixedCaseFunction, k, ok)
 	}
-	if k, ok := Keyword("die"); !ok || k != Exit {
-		t.Errorf("die: %v %v", k, ok)
+	if k, ok := Keyword(TextDie); !ok || k != Exit {
+		t.Errorf(errKeyword, TextDie, k, ok)
 	}
 	for k := Abstract; k <= TraitConst; k++ {
 		if text, ok := keywordText(k); ok {
 			if got, ok := Keyword(text); !ok || got != k {
-				t.Errorf("%s: %v %v", text, got, ok)
+				t.Errorf(errKeyword, text, got, ok)
 			}
 		}
 	}
-	for _, notKeyword := range []string{"private(set)", "enum", "self", "", "fn2", "__halt_compiler_", "échec"} {
+	for _, notKeyword := range casefile.Strings(t, notKeywordCases) {
 		if _, ok := Keyword(notKeyword); ok {
-			t.Errorf("%s is not looked up as a keyword", notKeyword)
+			t.Errorf(errNotKeyword, notKeyword)
 		}
 	}
-	if k, ok := ModifierSet("protected(set)"); !ok || k != ProtectedSet {
-		t.Errorf("protected(set): %v %v", k, ok)
+	if k, ok := ModifierSet(TextProtectedSet); !ok || k != ProtectedSet {
+		t.Errorf(errKeyword, TextProtectedSet, k, ok)
 	}
-	if _, ok := ModifierSet("private"); ok {
-		t.Error("private alone is not an asymmetric modifier")
+	if _, ok := ModifierSet(TextPrivate); ok {
+		t.Error(errNotModifierSet)
 	}
-	for src, want := range map[string]struct {
-		kind Kind
-		n    int
-	}{"**=1": {PowEqual, 3}, "**1": {Pow, 2}, "*1": {Asterisk, 1}, "?->x": {NullsafeObjectOperator, 3}, "#[": {Attribute, 2}, "\x00": {Invalid, 0}} {
-		if k, n := Punctuator(src, Latest); k != want.kind || n != want.n {
-			t.Errorf("%q: got %v %d, want %v %d", src, k, n, want.kind, want.n)
+	for _, c := range casefile.Fixed(t, punctuatorCases, 3) {
+		src, kind, n := c[0], kindNamed(t, c[1]), casefile.Int(t, c[2])
+		if k, got := Punctuator(src, Latest); k != kind || got != n {
+			t.Errorf(errPunctuator, src, k, got, kind, n)
 		}
 	}
-	if PowEqual.Text() != "**=" || Variable.Text() != "" {
-		t.Error("fixed texts")
+	if PowEqual.Text() != TextPowEqual || Variable.Text() != TextNone {
+		t.Error(errFixedTexts)
 	}
 	if !Semicolon.IsCharacter() || Coalesce.IsCharacter() || !Comment.IsTrivia() || Variable.IsTrivia() {
-		t.Error("kind classes")
+		t.Error(errKindClasses)
 	}
 }
 
@@ -98,7 +141,7 @@ func TestIsSemiReserved(t *testing.T) {
 		Variable: false, NameQualified: false, LeftParen: false, IntCast: false, InlineHTML: false,
 	} {
 		if got := k.IsSemiReserved(); got != want {
-			t.Errorf("%s: IsSemiReserved() = %v, want %v", k, got, want)
+			t.Errorf(errIsSemiReserved, k, got, want)
 		}
 	}
 }
@@ -109,7 +152,7 @@ func TestIsAssignment(t *testing.T) {
 		IsEqual: false, DoubleArrow: false, Attribute: false, BooleanOr: false, Increment: false,
 	} {
 		if got := k.IsAssignment(); got != want {
-			t.Errorf("%s: IsAssignment() = %v, want %v", k, got, want)
+			t.Errorf(errIsAssignment, k, got, want)
 		}
 	}
 }

@@ -1,0 +1,31 @@
+# A doc type, then how it prints and the kind of type it is.
+"int" "int" Keyword
+"Foo\\Bar" "Foo\\Bar" Name
+"?Foo" "?Foo" Nullable
+"int|string|null" "int|string|null" Union
+"A & B" "A&B" Intersection
+"(A&B)|null" "(A&B)|null" Union
+"array<int, list<string>>" "array<int, list<string>>" Generic
+"Foo[]" "Foo[]" Array
+"int[][]" "int[][]" Array
+"T[K]" "T[K]" Offset
+"array{a: int, 'b'?: string, 0: bool, Foo}" "array{a: int, 'b'?: string, 0: bool, Foo}" Shape
+"array{a: int, ...}" "array{a: int, ...}" Shape
+"list{int, ...<string>}" "list{int, ...<string>}" Shape
+"object{foo: int}" "object{foo: int}" Shape
+"callable(int, string=): void" "callable(int, string=): void" Callable
+"\\Closure(Foo &$a, int ...$rest): ?Bar" "\\Closure(Foo &$a, int ...$rest): ?Bar" Callable
+"($x is int ? A : B)" "($x is int ? A : B)" Conditional
+"T is not null ? T : U" "(T is not null ? T : U)" Conditional
+"Foo::BAR" "Foo::BAR" ConstFetch
+"self::STATUS_*" "self::STATUS_*" ConstFetch
+"'a'|'b'|1|-2|1.5" "'a'|'b'|1|-2|1.5" Union
+"$this" "$this" Variable
+"Generator<covariant T, *>" "Generator<covariant T, *>" Generic
+"int<0, max>" "int<0, max>" Generic
+"list<\\SIG*>" "list<\\SIG*>" Generic
+"(FILTER_*)|null" "FILTER_*|null" Union
+"callable(...mixed): mixed" "callable(mixed ...): mixed" Callable
+"array{a: int, // the a\n * b: int}" "array{a: int, b: int}" Shape
+"non-empty-string" "non-empty-string" Keyword
+"key-of<T>" "key-of<T>" Generic

@@ -1,39 +1,22 @@
 package lexer
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/stubbedev/php-parser-go/internal/casefile"
+)
+
+const (
+	unquoteCases = "unquote.txt"
+	errUnquote   = "%s: got %q, %v; want %q, %v"
+)
 
 func TestUnquote(t *testing.T) {
-	cases := []struct {
-		lit  string
-		want string
-		ok   bool
-	}{
-		{`'routes/web.php'`, `routes/web.php`, true},
-		{`'a\'b\\c\d'`, `a'b\c\d`, true},
-		{`"a\"b\\c\nd\$e"`, "a\"b\\c\nd$e", true},
-		{`"path/$name.php"`, "", false},
-		{`"\x41"`, "A", true},
-		{`"\u{41}"`, "A", true},
-		{`"\101"`, "A", true},
-		{`"\101\x41\x4\u{1F600}\q\u"`, "AA\x04😀\\q\\u", true},
-		{`"\400\777"`, "\x00\xff", true},
-		{`"\u{D800}\u{0000041}\u{10FFFF}"`, "\xed\xa0\x80A\U0010FFFF", true},
-		{`"\u{110000}"`, "", false},
-		{`"\u{FFFFFFFFF}"`, "", false},
-		{`"\u{}"`, "", false},
-		{`"\u{zz}"`, "", false},
-		{`"\u{41"`, "", false},
-		{`"\u{"`, "", false},
-		{`"App\Repository\UserRepository"`, `App\Repository\UserRepository`, true},
-		{`"trailing\"`, `trailing\`, true},
-		{"<<<EOT\nx\nEOT", "", false},
-		{`'mismatched"`, "", false},
-		{`'`, "", false},
-	}
-	for _, c := range cases {
-		got, ok := Unquote(c.lit)
-		if got != c.want || ok != c.ok {
-			t.Errorf("%s: got %q, %v; want %q, %v", c.lit, got, ok, c.want, c.ok)
+	for _, c := range casefile.Fixed(t, unquoteCases, 3) {
+		lit, want, wantOK := c[0], c[1], casefile.Bool(t, c[2])
+		got, ok := Unquote(lit)
+		if got != want || ok != wantOK {
+			t.Errorf(errUnquote, lit, got, ok, want, wantOK)
 		}
 	}
 }

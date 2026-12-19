@@ -40,7 +40,7 @@ var doubleQuotedEscapes = map[byte]byte{
 
 func Unquote(lit string) (string, bool) {
 	if len(lit) < 2 || (lit[0] != token.CharSingleQuote && lit[0] != token.CharDoubleQuote) || lit[len(lit)-1] != lit[0] {
-		return "", false
+		return token.TextNone, false
 	}
 	body := lit[1 : len(lit)-1]
 	if lit[0] == token.CharSingleQuote {
@@ -51,7 +51,7 @@ func Unquote(lit string) (string, bool) {
 	for i := 0; i < len(body); i++ {
 		c := body[i]
 		if c == token.CharDollar {
-			return "", false
+			return token.TextNone, false
 		}
 		if c != token.CharBackslash || i+1 == len(body) {
 			out.WriteByte(c)
@@ -65,7 +65,7 @@ func Unquote(lit string) (string, bool) {
 		}
 		n, width, valid := escapedNumber(body[i+1:])
 		if !valid {
-			return "", false
+			return token.TextNone, false
 		}
 		if width > 0 {
 			out.WriteString(n)
@@ -112,17 +112,17 @@ func escapedNumber(s string) (string, int, bool) {
 	case s[0] == escapeUnicode && len(s) > 1 && s[1] == token.CharLeftBrace:
 		return codepoint(s)
 	}
-	return "", 0, true
+	return token.TextNone, 0, true
 }
 
 func codepoint(s string) (string, int, bool) {
 	closing := strings.IndexByte(s, token.CharRightBrace)
 	if closing < 0 {
-		return "", 0, false
+		return token.TextNone, 0, false
 	}
 	v, err := strconv.ParseUint(s[2:closing], baseHex, 32)
 	if err != nil || v > unicode.MaxRune {
-		return "", 0, false
+		return token.TextNone, 0, false
 	}
 	if utf16.IsSurrogate(rune(v)) {
 		return string([]byte{

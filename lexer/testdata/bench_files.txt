@@ -1,0 +1,4 @@
+# Benchmark name, then the path of a corpus file under the vendor directory.
+eloquent-builder laravel/framework/src/Illuminate/Database/Eloquent/Builder.php
+unicode-string symfony/string/AbstractUnicodeString.php
+php-parser-tables nikic/php-parser/lib/PhpParser/Parser/Php8.php

@@ -1,0 +1,8 @@
+# Text, then whether it is a PHP label.
+"Foo" true
+"_x1" true
+"Ünï" true
+"" false
+"1x" false
+"my-file" false
+`A\B` false

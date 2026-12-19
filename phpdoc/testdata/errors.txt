@@ -1,0 +1,6 @@
+# A tag as written in a doc comment, then the one error it parses with.
+"@return array<int" `phpdoc: expected ">", found the end of the tag`
+"@return A|B&C" "phpdoc: | and & need parentheses to be combined"
+"@param ) $x" `phpdoc: expected a type, found ")"`
+"@template" "phpdoc: expected a name, found the end of the tag"
+"@return Foo::" "phpdoc: expected a constant name, found the end of the tag"

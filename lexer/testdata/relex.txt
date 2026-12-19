@@ -1,0 +1,10 @@
+# Edit name, source before, then source after.
+"edit a statement" "<?php\n$a = 1;\n$b = 2;\n$c = 3;\n" "<?php\n$a = 1;\n$b = 22;\n$c = 3;\n"
+"open a string" "<?php\n$a = 1;\n$b = 2;\n$c = 3;\n" "<?php\n$a = 1;\n$b = '2;\n$c = 3;\n"
+"close a string" "<?php\n$a = 1;\n$b = '2;\n$c = 3;\n" "<?php\n$a = 1;\n$b = 2;\n$c = 3;\n"
+"open a heredoc" "<?php\n$a = 1;\n$b = 2;\n$c = 3;\nEOT;\n$d = 4;\n" "<?php\n$a = 1;\n$b = <<<EOT\n$c = 3;\nEOT;\n$d = 4;\n"
+"halt" "<?php\n$a = 1;\n$b = 2;\n$c = 3;\n" "<?php\n$a = 1;\n__halt_compiler();\n$c = 3;\n"
+"unhalt" "<?php\n$a = 1;\n__halt_compiler();\n$c = 3;\n" "<?php\n$a = 1;\n$b = 2;\n$c = 3;\n"
+"close the tag" "<?php\n$a = 1;\n$b = 2;\n$c = 3;\n" "<?php\n$a = 1;\n?>\n$c = 3;\n"
+"arrow" "<?php\n$a = 1;\n$b->c;\nclass D {}\n" "<?php\n$a = 1;\n$b->\nclass D {}\n"
+"to empty" "<?php\n$a = 1;\n" ""

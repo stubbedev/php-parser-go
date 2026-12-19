@@ -1,0 +1,8 @@
+# Text that does not parse as a PHP version.
+"8"
+"8.x"
+"x.1"
+"-1.0"
+"8.-1"
+"8.256"
+""

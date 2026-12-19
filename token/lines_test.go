@@ -1,22 +1,21 @@
 package token
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/stubbedev/php-parser-go/internal/casefile"
+)
+
+const (
+	lineBreakCases = "line_breaks.txt"
+	errLineBreak   = "%q: %d %d, want %d %d"
+)
 
 func TestLineBreak(t *testing.T) {
-	for _, c := range []struct {
-		s        string
-		at, next int
-	}{
-		{"", -1, -1},
-		{"abc", -1, -1},
-		{"a\nb", 1, 2},
-		{"a\r\nb", 1, 3},
-		{"a\rb", 1, 2},
-		{"a\r", 1, 2},
-		{"a\n\rb", 1, 2},
-	} {
-		if at, next := LineBreak(c.s); at != c.at || next != c.next {
-			t.Errorf("%q: %d %d, want %d %d", c.s, at, next, c.at, c.next)
+	for _, c := range casefile.Fixed(t, lineBreakCases, 3) {
+		s, wantAt, wantNext := c[0], casefile.Int(t, c[1]), casefile.Int(t, c[2])
+		if at, next := LineBreak(s); at != wantAt || next != wantNext {
+			t.Errorf(errLineBreak, s, at, next, wantAt, wantNext)
 		}
 	}
 }

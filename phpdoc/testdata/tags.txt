@@ -1,0 +1,26 @@
+# A tag as written in a doc comment, then how the test describes what it parses to.
+"@param int $a the a" `param type=int var="$a" desc="the a"`
+"@param $a untyped" `param var="$a" desc="untyped"`
+"@param string &...$rest" `param type=string var="$rest" flags=6`
+"@phpstan-param list<int> $a" `param prefix=2 type=list<int> var="$a"`
+"@psalm-return non-empty-list<T>" `return prefix=1 type=non-empty-list<T>`
+"@var Foo|null" `var type=Foo|null`
+"@var int $count how many" `var type=int var="$count" desc="how many"`
+"@throws \\RuntimeException when broken" `throws type=\RuntimeException desc="when broken"`
+"@property-read string $name" `property-read type=string var="$name"`
+"@method static Foo create(int $a, string $b = 'x')" `method type=(int $a, string $b=): Foo ident="create" flags=1`
+"@method static foo()" `method type=(): static ident="foo"`
+"@method bar(array $a = [1, 2])" `method type=(array $a=) ident="bar"`
+"@method static bool is(...$patterns)" `method type=(...$patterns): bool ident="is" flags=1`
+"@var mixed|null Is null for adds" `var type=mixed|null desc="Is null for adds"`
+"@return T is null for none" `return type=T desc="is null for none"`
+"@template T of object" `template bound=object ident="T"`
+"@template-covariant TValue = mixed" `template default=mixed ident="TValue" variance=1`
+"@extends Base<int, Foo>" `extends type=Base<int, Foo>`
+"@template-implements I<T>" `implements type=I<T>`
+"@phpstan-type Pair = array{int, int}" `type prefix=2 type=array{int, int} ident="Pair"`
+"@psalm-import-type Pair from Other as P" `import-type prefix=1 from=Other ident="Pair" alias="P"`
+"@psalm-assert-if-true !null $this->x" `assert-if-true prefix=1 type=null var="$this->x" flags=8`
+"@phpstan-self-out self<T>" `self-out prefix=2 type=self<T>`
+"@deprecated since 2.0" `deprecated desc="since 2.0"`
+"@ORM\\Column(type=\"string\")" `other desc="(type=\"string\")"`

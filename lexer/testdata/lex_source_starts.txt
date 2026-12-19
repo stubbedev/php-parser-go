@@ -1,0 +1,4 @@
+# A source, then the kind of the first token LexSource reads in it.
+"Room::SIZE;" T_STRING
+"<?php Room::SIZE;" T_OPEN_TAG
+"<p>a</p><?php echo 1;" T_INLINE_HTML

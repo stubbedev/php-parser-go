@@ -3,50 +3,45 @@ package lexer
 import (
 	"testing"
 
+	"github.com/stubbedev/php-parser-go/internal/casefile"
 	"github.com/stubbedev/php-parser-go/token"
 )
 
+const (
+	statementStartCases = "statement_starts.txt"
+	filterAll           = "all tokens"
+	filterSignificant   = "significant tokens"
+	errNoToken          = "%s: no token %q"
+	errStatementStart   = "%s: StatementStart = %q, want %q"
+)
+
 func TestStatementStart(t *testing.T) {
-	for _, tc := range []struct {
-		name, source, from, want string
-	}{
-		{"after the open tag on its line", "<?php $a = 1;", "1", "$a"},
-		{"after the open tag on its own line", "<?php\n/** doc */\n$a = 1;", "1", "$a"},
-		{"after an echo tag", "<?= $a . 1 ?>", "1", "$a"},
-		{"after a semicolon", "<?php $a = 1; $b = 2;", "2", "$b"},
-		{"after a close tag and inline HTML", "<?php $a = 1 ?><p>x</p><?php $b = 2;", "2", "$b"},
-		{"after an opening brace", "<?php function f() { return g(1); }", "1", "return"},
-		{"after a closing brace", "<?php if ($x) {} $b = 2;", "2", "$b"},
-		{"skipping a closure passed earlier in the chain", "<?php $r = f(function () { return 1; })->g(2);", "2", "$r"},
-		{"skipping an attribute", "<?php $r = #[A(1)] fn() => 2;", "2", "$r"},
-		{"inside unclosed parentheses", "<?php $r = f(g(1), 2", "2", "$r"},
-		{"a snippet without an open tag", "$a = [1, (2)];", "2", "$a"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			src := tc.source
+	for _, tc := range casefile.Fixed(t, statementStartCases, 4) {
+		name, src, from, want := tc[0], tc[1], tc[2], tc[3]
+		t.Run(name, func(t *testing.T) {
 			lexed := Lex(src, token.Latest)
-			if src[0] != '<' {
+			if src[0] != token.CharLessThan {
 				lexed = LexCode(src, token.Latest)
 			}
 			for _, filter := range []struct {
 				name   string
 				tokens []Token
 			}{
-				{"all tokens", lexed},
-				{"significant tokens", Significant(lexed)},
+				{filterAll, lexed},
+				{filterSignificant, Significant(lexed)},
 			} {
 				tokens := filter.tokens
-				from := -1
+				at := -1
 				for i, tok := range tokens {
-					if tok.Text(src) == tc.from {
-						from = i
+					if tok.Text(src) == from {
+						at = i
 					}
 				}
-				if from < 0 {
-					t.Fatalf("%s: no token %q", filter.name, tc.from)
+				if at < 0 {
+					t.Fatalf(errNoToken, filter.name, from)
 				}
-				if got := StatementStart(tokens, from); tokens[got].Text(src) != tc.want {
-					t.Errorf("%s: StatementStart = %q, want %q", filter.name, tokens[got].Text(src), tc.want)
+				if got := StatementStart(tokens, at); tokens[got].Text(src) != want {
+					t.Errorf(errStatementStart, filter.name, tokens[got].Text(src), want)
 				}
 			}
 		})

@@ -6,7 +6,62 @@ import (
 	"testing"
 
 	"github.com/stubbedev/php-parser-go/ast"
+	"github.com/stubbedev/php-parser-go/internal/casefile"
 	"github.com/stubbedev/php-parser-go/phpdoc"
+	"github.com/stubbedev/php-parser-go/token"
+)
+
+const (
+	typeCases  = "types.txt"
+	tagCases   = "tags.txt"
+	errorCases = "errors.txt"
+	tagStart   = "/** "
+	returnTag  = tagStart + "@return "
+	commentEnd = " */"
+
+	fieldType        = "type"
+	fieldBound       = "bound"
+	fieldDefault     = "default"
+	fieldFrom        = "from"
+	fieldVar         = "var"
+	fieldIdent       = "ident"
+	fieldAlias       = "alias"
+	fieldDesc        = "desc"
+	describeKind     = "%s"
+	describePrefix   = " prefix=%d"
+	describeType     = " %s=%s"
+	describeSpan     = " %s=%q"
+	describeFlags    = " flags=%d"
+	describeVariance = " variance=%d"
+
+	proseSummary     = "Sums the values.\nOver two lines."
+	proseDescription = "The description, with **bold**\nand more.\n\nAnother paragraph."
+	proseParam       = `param type=array{a: int, b: int} var="$values" desc="all of them"`
+	proseReturn      = `return type=int`
+
+	accessorsDoc     = "/** @return ($x is not int ? array{a?: A} : callable(B $b=): C) */"
+	accessorsSubject = "$x"
+	accessorsKey     = "a"
+	accessorsValue   = "A"
+	accessorsReturn  = "C"
+	accessorsParam   = "B"
+	accessorsName    = "$b"
+
+	errReturnType  = "%s: %v"
+	errType        = "%s: %s %s, want %s %s"
+	errTagCount    = "%s: %d tags, errors %v"
+	errTag         = "%s:\n got %s\nwant %s"
+	errSummary     = "summary %q, want %q"
+	errDescription = "description %q, want %q"
+	errTags        = "%d tags, errors %v"
+	errDescribed   = "got %s, want %s"
+	errErrors      = "%s: errors %v, want %s"
+	errAbsentBound = "absent bound: %s %q"
+	errCondition   = "condition %q is %q"
+	errShapeItems  = "shape items %v"
+	errCallable    = "callable %s"
+	errParam       = "param %s"
+	errConditional = "a conditional has no inner type or elements"
 )
 
 func parse(src string) *phpdoc.Doc {
@@ -17,123 +72,65 @@ func parse(src string) *phpdoc.Doc {
 
 func returnType(t *testing.T, typ string) phpdoc.Type {
 	t.Helper()
-	d := parse("/** @return " + typ + " */")
+	d := parse(returnTag + typ + commentEnd)
 	if len(d.Errors) > 0 {
-		t.Fatalf("%s: %v", typ, d.Errors)
+		t.Fatalf(errReturnType, typ, d.Errors)
 	}
 	return d.Tags[0].Type
 }
 
 func TestTypes(t *testing.T) {
-	for _, c := range []struct {
-		src, want string
-		kind      phpdoc.TypeKind
-	}{
-		{"int", "int", phpdoc.KindKeyword},
-		{"Foo\\Bar", "Foo\\Bar", phpdoc.KindName},
-		{"?Foo", "?Foo", phpdoc.KindNullable},
-		{"int|string|null", "int|string|null", phpdoc.KindUnion},
-		{"A & B", "A&B", phpdoc.KindIntersection},
-		{"(A&B)|null", "(A&B)|null", phpdoc.KindUnion},
-		{"array<int, list<string>>", "array<int, list<string>>", phpdoc.KindGeneric},
-		{"Foo[]", "Foo[]", phpdoc.KindArray},
-		{"int[][]", "int[][]", phpdoc.KindArray},
-		{"T[K]", "T[K]", phpdoc.KindOffset},
-		{"array{a: int, 'b'?: string, 0: bool, Foo}", "array{a: int, 'b'?: string, 0: bool, Foo}", phpdoc.KindShape},
-		{"array{a: int, ...}", "array{a: int, ...}", phpdoc.KindShape},
-		{"list{int, ...<string>}", "list{int, ...<string>}", phpdoc.KindShape},
-		{"object{foo: int}", "object{foo: int}", phpdoc.KindShape},
-		{"callable(int, string=): void", "callable(int, string=): void", phpdoc.KindCallable},
-		{"\\Closure(Foo &$a, int ...$rest): ?Bar", "\\Closure(Foo &$a, int ...$rest): ?Bar", phpdoc.KindCallable},
-		{"($x is int ? A : B)", "($x is int ? A : B)", phpdoc.KindConditional},
-		{"T is not null ? T : U", "(T is not null ? T : U)", phpdoc.KindConditional},
-		{"Foo::BAR", "Foo::BAR", phpdoc.KindConstFetch},
-		{"self::STATUS_*", "self::STATUS_*", phpdoc.KindConstFetch},
-		{"'a'|'b'|1|-2|1.5", "'a'|'b'|1|-2|1.5", phpdoc.KindUnion},
-		{"$this", "$this", phpdoc.KindVariable},
-		{"Generator<covariant T, *>", "Generator<covariant T, *>", phpdoc.KindGeneric},
-		{"int<0, max>", "int<0, max>", phpdoc.KindGeneric},
-		{"list<\\SIG*>", "list<\\SIG*>", phpdoc.KindGeneric},
-		{"(FILTER_*)|null", "FILTER_*|null", phpdoc.KindUnion},
-		{"callable(...mixed): mixed", "callable(mixed ...): mixed", phpdoc.KindCallable},
-		{"array{a: int, // the a\n * b: int}", "array{a: int, b: int}", phpdoc.KindShape},
-		{"non-empty-string", "non-empty-string", phpdoc.KindKeyword},
-		{"key-of<T>", "key-of<T>", phpdoc.KindGeneric},
-	} {
-		typ := returnType(t, c.src)
-		if got := typ.String(); got != c.want || typ.Kind() != c.kind {
-			t.Errorf("%s: %s %s, want %s %s", c.src, typ.Kind(), got, c.kind, c.want)
+	for _, c := range casefile.Fixed(t, typeCases, 3) {
+		src, want, kind := c[0], c[1], c[2]
+		typ := returnType(t, src)
+		if got := typ.String(); got != want || typ.Kind().String() != kind {
+			t.Errorf(errType, src, typ.Kind(), got, kind, want)
 		}
 	}
 }
 
 func describe(d *phpdoc.Doc, src string, tag *phpdoc.Tag) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s", tag.Kind)
+	fmt.Fprintf(&b, describeKind, tag.Kind)
 	if tag.Prefix != phpdoc.NoPrefix {
-		fmt.Fprintf(&b, " prefix=%d", tag.Prefix)
+		fmt.Fprintf(&b, describePrefix, tag.Prefix)
 	}
 	for _, f := range []struct {
 		name string
 		typ  phpdoc.Type
-	}{{"type", tag.Type}, {"bound", tag.Bound}, {"default", tag.Default}, {"from", tag.From}} {
+	}{{fieldType, tag.Type}, {fieldBound, tag.Bound}, {fieldDefault, tag.Default}, {fieldFrom, tag.From}} {
 		if !f.typ.IsNil() {
-			fmt.Fprintf(&b, " %s=%s", f.name, f.typ)
+			fmt.Fprintf(&b, describeType, f.name, f.typ)
 		}
 	}
 	for _, f := range []struct {
 		name string
 		span ast.Span
-	}{{"var", tag.Variable}, {"ident", tag.Ident}, {"alias", tag.Alias}, {"desc", tag.Description}} {
+	}{{fieldVar, tag.Variable}, {fieldIdent, tag.Ident}, {fieldAlias, tag.Alias}, {fieldDesc, tag.Description}} {
 		if f.span.End > 0 {
-			fmt.Fprintf(&b, " %s=%q", f.name, f.span.Text(src))
+			fmt.Fprintf(&b, describeSpan, f.name, f.span.Text(src))
 		}
 	}
 	if tag.Flags != 0 {
-		fmt.Fprintf(&b, " flags=%d", tag.Flags)
+		fmt.Fprintf(&b, describeFlags, tag.Flags)
 	}
 	if tag.Variance != phpdoc.Invariant {
-		fmt.Fprintf(&b, " variance=%d", tag.Variance)
+		fmt.Fprintf(&b, describeVariance, tag.Variance)
 	}
 	return b.String()
 }
 
 func TestTags(t *testing.T) {
-	for _, c := range []struct{ src, want string }{
-		{"@param int $a the a", `param type=int var="$a" desc="the a"`},
-		{"@param $a untyped", `param var="$a" desc="untyped"`},
-		{"@param string &...$rest", `param type=string var="$rest" flags=6`},
-		{"@phpstan-param list<int> $a", `param prefix=2 type=list<int> var="$a"`},
-		{"@psalm-return non-empty-list<T>", `return prefix=1 type=non-empty-list<T>`},
-		{"@var Foo|null", `var type=Foo|null`},
-		{"@var int $count how many", `var type=int var="$count" desc="how many"`},
-		{"@throws \\RuntimeException when broken", `throws type=\RuntimeException desc="when broken"`},
-		{"@property-read string $name", `property-read type=string var="$name"`},
-		{"@method static Foo create(int $a, string $b = 'x')", `method type=(int $a, string $b=): Foo ident="create" flags=1`},
-		{"@method static foo()", `method type=(): static ident="foo"`},
-		{"@method bar(array $a = [1, 2])", `method type=(array $a=) ident="bar"`},
-		{"@method static bool is(...$patterns)", `method type=(...$patterns): bool ident="is" flags=1`},
-		{"@var mixed|null Is null for adds", `var type=mixed|null desc="Is null for adds"`},
-		{"@return T is null for none", `return type=T desc="is null for none"`},
-		{"@template T of object", `template bound=object ident="T"`},
-		{"@template-covariant TValue = mixed", `template default=mixed ident="TValue" variance=1`},
-		{"@extends Base<int, Foo>", `extends type=Base<int, Foo>`},
-		{"@template-implements I<T>", `implements type=I<T>`},
-		{"@phpstan-type Pair = array{int, int}", `type prefix=2 type=array{int, int} ident="Pair"`},
-		{"@psalm-import-type Pair from Other as P", `import-type prefix=1 from=Other ident="Pair" alias="P"`},
-		{"@psalm-assert-if-true !null $this->x", `assert-if-true prefix=1 type=null var="$this->x" flags=8`},
-		{"@phpstan-self-out self<T>", `self-out prefix=2 type=self<T>`},
-		{"@deprecated since 2.0", `deprecated desc="since 2.0"`},
-		{"@ORM\\Column(type=\"string\")", `other desc="(type=\"string\")"`},
-	} {
-		src := "/** " + c.src + " */"
+	for _, c := range casefile.Fixed(t, tagCases, 2) {
+		tag, want := c[0], c[1]
+		src := tagStart + tag + commentEnd
 		d := parse(src)
 		if len(d.Tags) != 1 || len(d.Errors) > 0 {
-			t.Errorf("%s: %d tags, errors %v", c.src, len(d.Tags), d.Errors)
+			t.Errorf(errTagCount, tag, len(d.Tags), d.Errors)
 			continue
 		}
-		if got := describe(d, src, &d.Tags[0]); got != c.want {
-			t.Errorf("%s:\n got %s\nwant %s", c.src, got, c.want)
+		if got := describe(d, src, &d.Tags[0]); got != want {
+			t.Errorf(errTag, tag, got, want)
 		}
 	}
 }
@@ -153,65 +150,60 @@ func TestProse(t *testing.T) {
 	 * @return int
 	 */`
 	d := parse(src)
-	if got, want := d.Prose(d.Summary), "Sums the values.\nOver two lines."; got != want {
-		t.Errorf("summary %q, want %q", got, want)
+	if got := d.Prose(d.Summary); got != proseSummary {
+		t.Errorf(errSummary, got, proseSummary)
 	}
-	if got, want := d.Prose(d.Description), "The description, with **bold**\nand more.\n\nAnother paragraph."; got != want {
-		t.Errorf("description %q, want %q", got, want)
+	if got := d.Prose(d.Description); got != proseDescription {
+		t.Errorf(errDescription, got, proseDescription)
 	}
 	if len(d.Tags) != 2 || len(d.Errors) > 0 {
-		t.Fatalf("%d tags, errors %v", len(d.Tags), d.Errors)
+		t.Fatalf(errTags, len(d.Tags), d.Errors)
 	}
-	if got, want := describe(d, src, &d.Tags[0]), `param type=array{a: int, b: int} var="$values" desc="all of them"`; got != want {
-		t.Errorf("got %s, want %s", got, want)
+	if got := describe(d, src, &d.Tags[0]); got != proseParam {
+		t.Errorf(errDescribed, got, proseParam)
 	}
-	if got, want := describe(d, src, &d.Tags[1]), `return type=int`; got != want {
-		t.Errorf("got %s, want %s", got, want)
+	if got := describe(d, src, &d.Tags[1]); got != proseReturn {
+		t.Errorf(errDescribed, got, proseReturn)
 	}
 }
 
 func TestErrors(t *testing.T) {
-	for _, c := range []struct{ src, want string }{
-		{"@return array<int", `phpdoc: expected ">", found the end of the tag`},
-		{"@return A|B&C", "phpdoc: | and & need parentheses to be combined"},
-		{"@param ) $x", `phpdoc: expected a type, found ")"`},
-		{"@template", "phpdoc: expected a name, found the end of the tag"},
-		{"@return Foo::", "phpdoc: expected a constant name, found the end of the tag"},
-	} {
-		d := parse("/** " + c.src + " */")
-		if len(d.Errors) != 1 || d.Errors[0].Message != c.want {
-			t.Errorf("%s: errors %v, want %s", c.src, d.Errors, c.want)
+	for _, c := range casefile.Fixed(t, errorCases, 2) {
+		tag, want := c[0], c[1]
+		d := parse(tagStart + tag + commentEnd)
+		if len(d.Errors) != 1 || d.Errors[0].Message != want {
+			t.Errorf(errErrors, tag, d.Errors, want)
 		}
 	}
 }
 
 func TestAccessors(t *testing.T) {
-	d := parse("/** @return ($x is not int ? array{a?: A} : callable(B $b=): C) */")
+	d := parse(accessorsDoc)
 	tag := d.Tags[0]
-	if !tag.Bound.IsNil() || tag.Bound.Kind() != phpdoc.KindNone || tag.Bound.String() != "" || tag.Bound.Inner().Kind() != phpdoc.KindNone {
-		t.Errorf("absent bound: %s %q", tag.Bound.Kind(), tag.Bound)
+	if !tag.Bound.IsNil() || tag.Bound.Kind() != phpdoc.KindNone || tag.Bound.String() != token.TextNone || tag.Bound.Inner().Kind() != phpdoc.KindNone {
+		t.Errorf(errAbsentBound, tag.Bound.Kind(), tag.Bound)
 	}
 	cond := tag.Type
-	if cond.Subject().Text() != "$x" || cond.Target().Text() != "int" || !cond.Negated() {
-		t.Errorf("condition %q is %q", cond.Subject().Text(), cond.Target().Text())
+	if cond.Subject().Text() != accessorsSubject || cond.Target().Text() != token.TextInt || !cond.Negated() {
+		t.Errorf(errCondition, cond.Subject().Text(), cond.Target().Text())
 	}
 	var items []phpdoc.Type
 	for item := range cond.Then().Elems() {
 		items = append(items, item)
 	}
-	if len(items) != 1 || items[0].Key().Text() != "a" || !items[0].Optional() || items[0].Value().Text() != "A" {
-		t.Errorf("shape items %v", items)
+	if len(items) != 1 || items[0].Key().Text() != accessorsKey || !items[0].Optional() || items[0].Value().Text() != accessorsValue {
+		t.Errorf(errShapeItems, items)
 	}
 	callable := cond.Else()
-	if callable.Base().Text() != "callable" || callable.Return().Text() != "C" || callable.Len() != 1 {
-		t.Errorf("callable %s", callable)
+	if callable.Base().Text() != token.TextCallable || callable.Return().Text() != accessorsReturn || callable.Len() != 1 {
+		t.Errorf(errCallable, callable)
 	}
 	for param := range callable.Elems() {
-		if param.Inner().Text() != "B" || param.Name().Text() != "$b" || !param.Optional() {
-			t.Errorf("param %s", param)
+		if param.Inner().Text() != accessorsParam || param.Name().Text() != accessorsName || !param.Optional() {
+			t.Errorf(errParam, param)
 		}
 	}
 	if cond.Inner().Kind() != phpdoc.KindNone || cond.Len() != 0 {
-		t.Errorf("a conditional has no inner type or elements")
+		t.Error(errConditional)
 	}
 }

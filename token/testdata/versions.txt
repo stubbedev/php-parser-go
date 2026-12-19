@@ -1,0 +1,7 @@
+# A PHP version, then the Version it parses to (0 is 7.4, 1 is 8.0, 2 is 8.1, ...) and prints as by its major.minor.
+7.4 0
+7.4.33 0
+8.0 1
+8.3.12 4
+8.5 6
+8.6 7

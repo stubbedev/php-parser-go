@@ -236,7 +236,7 @@ func (l *lexer) scripting(insideBraces bool) {
 			continue
 		case token.CharBacktick:
 			l.emit(token.Backtick, start+1)
-			l.interpolated(token.CharBacktick, 0, "")
+			l.interpolated(token.CharBacktick, 0, token.TextNone)
 			if l.pos < len(l.src) {
 				l.emit(token.Backtick, l.pos+1)
 			}
@@ -374,7 +374,7 @@ func keyword(label string) token.Kind {
 	if kind, ok := token.Keyword(label); ok {
 		return kind
 	}
-	if len(label) == len(keywordEnum) && strings.EqualFold(label, keywordEnum) {
+	if len(label) == len(token.TextEnum) && strings.EqualFold(label, token.TextEnum) {
 		return token.Enum
 	}
 	return token.Identifier
@@ -403,10 +403,10 @@ func (l *lexer) enumKind(end int) token.Kind {
 
 func (l *lexer) yieldFrom(end int) (int, bool) {
 	next := l.wordGap(end)
-	if next == end || !hasPrefixFold(l.src[next:], keywordFrom) {
+	if next == end || !hasPrefixFold(l.src[next:], token.TextFrom) {
 		return 0, false
 	}
-	end = next + len(keywordFrom)
+	end = next + len(token.TextFrom)
 	if end < len(l.src) && isLabelChar(l.src[end]) {
 		return 0, false
 	}
@@ -484,7 +484,7 @@ func (l *lexer) radixPrefix(i int) (func(byte) bool, int) {
 
 func integerKind(digits string, base int) token.Kind {
 	if strings.IndexByte(digits, token.CharUnderscore) >= 0 {
-		digits = strings.ReplaceAll(digits, string(token.CharUnderscore), "")
+		digits = strings.ReplaceAll(digits, string(token.CharUnderscore), token.TextNone)
 	}
 	if _, err := strconv.ParseInt(digits, base, 64); errors.Is(err, strconv.ErrRange) {
 		return token.FloatLiteral
@@ -553,7 +553,7 @@ func (l *lexer) doubleQuoted(i int) {
 
 func (l *lexer) interpolatedString(bodyStart int) {
 	l.emit(token.DoubleQuote, bodyStart)
-	l.interpolated(token.CharDoubleQuote, 0, "")
+	l.interpolated(token.CharDoubleQuote, 0, token.TextNone)
 	if l.pos < len(l.src) {
 		l.emit(token.DoubleQuote, l.pos+1)
 	}
@@ -563,7 +563,7 @@ func (l *lexer) interpolated(terminator byte, bodyStart int, label string) {
 	src := l.src
 	i := l.pos
 	for i < len(src) {
-		if label != "" && (i == bodyStart || src[i-1] == token.CharNewline || src[i-1] == token.CharCarriageReturn) {
+		if label != token.TextNone && (i == bodyStart || src[i-1] == token.CharNewline || src[i-1] == token.CharCarriageReturn) {
 			if end, ok := closingLabel(src, i, label); ok {
 				l.text(i)
 				l.emit(token.EndHeredoc, end)
@@ -750,12 +750,12 @@ var longestCastName = func() int {
 }()
 
 var castKinds = map[string]token.Kind{
-	"int": token.IntCast, "integer": token.IntCast,
-	"bool": token.BoolCast, "boolean": token.BoolCast,
-	"float": token.FloatCast, "double": token.FloatCast, token.TextRealCast: token.FloatCast,
-	"string": token.StringCast, "binary": token.StringCast,
-	"array": token.ArrayCast, "object": token.ObjectCast,
-	"unset": token.UnsetCast, "void": token.VoidCast,
+	token.TextInt: token.IntCast, token.TextInteger: token.IntCast,
+	token.TextBool: token.BoolCast, token.TextBoolean: token.BoolCast,
+	token.TextFloat: token.FloatCast, token.TextDouble: token.FloatCast, token.TextRealCast: token.FloatCast,
+	token.TextString: token.StringCast, token.TextBinary: token.StringCast,
+	token.TextArray: token.ArrayCast, token.TextObject: token.ObjectCast,
+	token.TextUnset: token.UnsetCast, token.TextVoid: token.VoidCast,
 }
 
 func (l *lexer) cast() bool {
@@ -955,8 +955,6 @@ const (
 	prefixHex          = 'x'
 	prefixBinary       = 'b'
 	prefixOctal        = 'o'
-	keywordEnum        = "enum"
-	keywordFrom        = "from"
 	baseBinary         = 2
 	baseOctal          = 8
 	baseDecimal        = 10

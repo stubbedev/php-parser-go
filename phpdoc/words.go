@@ -5,9 +5,39 @@ import "github.com/stubbedev/php-parser-go/token"
 const (
 	utf8Start = 0x80
 
-	textCommentStart          = "/**"
 	nameTemplateCovariant     = "template-covariant"
 	nameTemplateContravariant = "template-contravariant"
+	tagLabelOther             = "other"
+	nameParam                 = "param"
+	nameReturn                = "return"
+	nameVar                   = "var"
+	nameThrows                = "throws"
+	nameProperty              = "property"
+	namePropertyRead          = "property-read"
+	namePropertyWrite         = "property-write"
+	nameMethod                = "method"
+	nameTemplate              = "template"
+	nameExtends               = "extends"
+	nameTemplateExtends       = "template-extends"
+	nameInherits              = "inherits"
+	nameImplements            = "implements"
+	nameTemplateImplements    = "template-implements"
+	nameUse                   = "use"
+	nameTemplateUse           = "template-use"
+	nameMixin                 = "mixin"
+	nameType                  = "type"
+	nameImportType            = "import-type"
+	nameAssert                = "assert"
+	nameAssertIfTrue          = "assert-if-true"
+	nameAssertIfFalse         = "assert-if-false"
+	nameParamOut              = "param-out"
+	nameSelfOut               = "self-out"
+	nameThisOut               = "this-out"
+	nameDeprecated            = "deprecated"
+
+	prefixPsalm   = "psalm-"
+	prefixPHPStan = "phpstan-"
+	prefixPhan    = "phan-"
 
 	TextUnion         = string(rune(token.CharVerticalBar))
 	TextIntersection  = string(rune(token.CharAmpersand))
@@ -22,16 +52,14 @@ const (
 	wordIs            = "is"
 	wordNot           = "not"
 	wordOf            = "of"
-	wordAs            = "as"
-	wordFrom          = "from"
 	wordCovariant     = "covariant"
 	wordContravariant = "contravariant"
 )
 
 const (
-	KeywordInteger                 = "integer"
-	KeywordDouble                  = "double"
-	KeywordBoolean                 = "boolean"
+	KeywordInteger                 = token.TextInteger
+	KeywordDouble                  = token.TextDouble
+	KeywordBoolean                 = token.TextBoolean
 	KeywordNeverReturn             = "never-return"
 	KeywordNeverReturns            = "never-returns"
 	KeywordNoReturn                = "no-return"
@@ -45,7 +73,7 @@ const (
 	KeywordNumeric                 = "numeric"
 	KeywordNumber                  = "number"
 	KeywordArrayKey                = "array-key"
-	KeywordList                    = "list"
+	KeywordList                    = token.TextList
 	KeywordNonEmptyList            = "non-empty-list"
 	KeywordNonEmptyArray           = "non-empty-array"
 	KeywordAssociativeArray        = "associative-array"
@@ -76,8 +104,8 @@ const (
 	KeywordValueOf                 = "value-of"
 	KeywordPropertiesOf            = "properties-of"
 	KeywordTemplateType            = "template-type"
-	KeywordNew                     = "new"
-	KeywordEmpty                   = "empty"
+	KeywordNew                     = token.TextNew
+	KeywordEmpty                   = token.TextEmpty
 	KeywordMax                     = "max"
 	KeywordMin                     = "min"
 	KeywordCallableObject          = "callable-object"

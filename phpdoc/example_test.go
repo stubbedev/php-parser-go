@@ -10,8 +10,10 @@ import (
 	"github.com/stubbedev/php-parser-go/token"
 )
 
+const resolvesTo = "is"
+
 func Example() {
-	src := `<?php
+	const src = `<?php
 namespace App;
 use Illuminate\Support\Collection;
 /**
@@ -38,17 +40,17 @@ function load(string $model) {}
 			templates[tag.Ident.Text(src)] = true
 		}
 		for _, tag := range doc.Tags {
-			line := []string{"@" + tag.Kind.String()}
+			line := []string{string(rune(token.CharAt)) + tag.Kind.String()}
 			for _, field := range []string{tag.Ident.Text(src), tag.Type.String(), tag.Variable.Text(src)} {
-				if field != "" {
+				if field != token.TextNone {
 					line = append(line, field)
 				}
 			}
-			fmt.Println(strings.Join(line, " "))
+			fmt.Println(strings.Join(line, string(rune(token.CharSpace))))
 		}
 		for name := range doc.Names() {
 			if !templates[name.Text()] {
-				fmt.Println(name.Text(), "is", table.Class(name.Text(), name.Span().Start))
+				fmt.Println(name.Text(), resolvesTo, table.Class(name.Text(), name.Span().Start))
 			}
 		}
 	}

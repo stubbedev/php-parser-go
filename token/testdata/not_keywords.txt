@@ -1,0 +1,8 @@
+# Text Keyword does not look up as a keyword.
+"private(set)"
+"enum"
+"self"
+""
+"fn2"
+"__halt_compiler_"
+"échec"

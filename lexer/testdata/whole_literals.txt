@@ -1,0 +1,8 @@
+# The texts WholeLiterals gives for the significant tokens of the source in TestWholeLiterals.
+"<?php "
+"$a"
+"="
+"\"x {$b} y\""
+"."
+"<<<EOT\n$c\nEOT"
+";"

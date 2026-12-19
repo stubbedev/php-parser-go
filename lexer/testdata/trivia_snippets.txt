@@ -1,0 +1,6 @@
+# Sources whose comments and whitespace sit where PHP lexes contextual tokens.
+"<?php // comment at the end"
+"<?php function f(& // c\n $a, & # c\n ...$b) {} enum # c\n E {} yield // c\nfrom x();"
+"<?php $a & /* never closed"
+"<?php $a &"
+"<?php readonly(); function readonly() {} enum\n\tFoo {}"

@@ -1,0 +1,22 @@
+# A PHP string literal, then its value and whether it has one without evaluating code.
+`'routes/web.php'` `routes/web.php` true
+`'a\'b\\c\d'` `a'b\c\d` true
+`"a\"b\\c\nd\$e"` "a\"b\\c\nd$e" true
+`"path/$name.php"` "" false
+`"\x41"` "A" true
+`"\u{41}"` "A" true
+`"\101"` "A" true
+`"\101\x41\x4\u{1F600}\q\u"` "AA\x04😀\\q\\u" true
+`"\400\777"` "\x00\xff" true
+`"\u{D800}\u{0000041}\u{10FFFF}"` "\xed\xa0\x80A\U0010FFFF" true
+`"\u{110000}"` "" false
+`"\u{FFFFFFFFF}"` "" false
+`"\u{}"` "" false
+`"\u{zz}"` "" false
+`"\u{41"` "" false
+`"\u{"` "" false
+`"App\Repository\UserRepository"` `App\Repository\UserRepository` true
+`"trailing\"` `trailing\` true
+"<<<EOT\nx\nEOT" "" false
+`'mismatched"` "" false
+`'` "" false

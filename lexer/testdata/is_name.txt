@@ -1,0 +1,15 @@
+# Source, the text of a token in it, then whether IsName reads that token as a name.
+"<?php area();" "area" true
+"<?php \\App\\area();" "\\App\\area" true
+"<?php App\\area();" "App\\area" true
+"<?php namespace\\area();" "namespace\\area" true
+"<?php isset($a);" "isset" true
+"<?php Room::list();" "list" true
+"<?php Room::new();" "new" true
+"<?php function new() {}" "new" true
+"<?php $room->class;" "class" true
+"<?php new Room;" "new" false
+"<?php static::area();" "static" false
+"<?php function area() {}" "function" false
+"<?php $area;" "$area" false
+"<?php 'area';" "'area'" false

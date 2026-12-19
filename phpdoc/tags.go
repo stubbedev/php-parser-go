@@ -47,7 +47,7 @@ func (p *parser) templateTag(t *Tag) {
 	if !p.ident(t) {
 		return
 	}
-	if p.word(wordOf) || p.word(wordAs) {
+	if p.word(wordOf) || p.word(token.TextAs) {
 		p.advance()
 		if t.Bound = p.required(); p.failed {
 			return
@@ -70,12 +70,12 @@ func (p *parser) importTypeTag(t *Tag) {
 	if !p.ident(t) {
 		return
 	}
-	if !p.word(wordFrom) {
-		p.fail(wordFrom)
+	if !p.word(token.TextFrom) {
+		p.fail(token.TextFrom)
 		return
 	}
 	p.advance()
-	if t.From = p.required(); p.failed || !p.word(wordAs) {
+	if t.From = p.required(); p.failed || !p.word(token.TextAs) {
 		return
 	}
 	p.advance()

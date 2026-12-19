@@ -52,7 +52,7 @@ func (t Type) Span() ast.Span { return t.node().span }
 
 func (t Type) Text() string {
 	if t.IsNil() {
-		return ""
+		return token.TextNone
 	}
 	return t.Span().Text(t.d.src)
 }

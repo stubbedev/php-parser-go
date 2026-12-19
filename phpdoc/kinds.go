@@ -30,13 +30,58 @@ const (
 	numTypeKinds
 )
 
+const (
+	kindLabelNone         = "None"
+	kindLabelName         = "Name"
+	kindLabelKeyword      = "Keyword"
+	kindLabelVariable     = "Variable"
+	kindLabelInt          = "Int"
+	kindLabelFloat        = "Float"
+	kindLabelString       = "String"
+	kindLabelNullable     = "Nullable"
+	kindLabelUnion        = "Union"
+	kindLabelIntersection = "Intersection"
+	kindLabelGeneric      = "Generic"
+	kindLabelArray        = "Array"
+	kindLabelOffset       = "Offset"
+	kindLabelShape        = "Shape"
+	kindLabelShapeItem    = "ShapeItem"
+	kindLabelShapeRest    = "ShapeRest"
+	kindLabelKey          = "Key"
+	kindLabelCallable     = "Callable"
+	kindLabelParam        = "Param"
+	kindLabelConditional  = "Conditional"
+	kindLabelConstFetch   = "ConstFetch"
+	kindLabelConstName    = "ConstName"
+	kindLabelWildcard     = "Wildcard"
+	kindLabelVariance     = "Variance"
+)
+
 var typeKindNames = [numTypeKinds]string{
-	KindNone: "None", KindName: "Name", KindKeyword: "Keyword", KindVariable: "Variable",
-	KindInt: "Int", KindFloat: "Float", KindString: "String", KindNullable: "Nullable",
-	KindUnion: "Union", KindIntersection: "Intersection", KindGeneric: "Generic", KindArray: "Array",
-	KindOffset: "Offset", KindShape: "Shape", KindShapeItem: "ShapeItem", KindShapeRest: "ShapeRest",
-	KindKey: "Key", KindCallable: "Callable", KindParam: "Param", KindConditional: "Conditional",
-	KindConstFetch: "ConstFetch", KindConstName: "ConstName", KindWildcard: "Wildcard", KindVariance: "Variance",
+	KindNone:         kindLabelNone,
+	KindName:         kindLabelName,
+	KindKeyword:      kindLabelKeyword,
+	KindVariable:     kindLabelVariable,
+	KindInt:          kindLabelInt,
+	KindFloat:        kindLabelFloat,
+	KindString:       kindLabelString,
+	KindNullable:     kindLabelNullable,
+	KindUnion:        kindLabelUnion,
+	KindIntersection: kindLabelIntersection,
+	KindGeneric:      kindLabelGeneric,
+	KindArray:        kindLabelArray,
+	KindOffset:       kindLabelOffset,
+	KindShape:        kindLabelShape,
+	KindShapeItem:    kindLabelShapeItem,
+	KindShapeRest:    kindLabelShapeRest,
+	KindKey:          kindLabelKey,
+	KindCallable:     kindLabelCallable,
+	KindParam:        kindLabelParam,
+	KindConditional:  kindLabelConditional,
+	KindConstFetch:   kindLabelConstFetch,
+	KindConstName:    kindLabelConstName,
+	KindWildcard:     kindLabelWildcard,
+	KindVariance:     kindLabelVariance,
 }
 
 func (k TypeKind) String() string { return typeKindNames[k] }
@@ -71,7 +116,7 @@ const (
 	numPrefixes
 )
 
-var prefixTexts = [numPrefixes]string{Psalm: "psalm-", PHPStan: "phpstan-", Phan: "phan-"}
+var prefixTexts = [numPrefixes]string{Psalm: prefixPsalm, PHPStan: prefixPHPStan, Phan: prefixPhan}
 
 type TagKind uint8
 
@@ -113,28 +158,28 @@ type tagSpec struct {
 }
 
 var tagSpecs = [numTagKinds]tagSpec{
-	TagOther:         {"other", nil, (*parser).noGrammar},
-	TagParam:         {"param", []string{"param"}, (*parser).paramTag},
-	TagReturn:        {"return", []string{"return"}, (*parser).typeTag},
-	TagVar:           {"var", []string{"var"}, (*parser).varTag},
-	TagThrows:        {"throws", []string{"throws"}, (*parser).typeTag},
-	TagProperty:      {"property", []string{"property"}, (*parser).varTag},
-	TagPropertyRead:  {"property-read", []string{"property-read"}, (*parser).varTag},
-	TagPropertyWrite: {"property-write", []string{"property-write"}, (*parser).varTag},
-	TagMethod:        {"method", []string{"method"}, (*parser).methodTag},
-	TagTemplate:      {"template", []string{"template"}, (*parser).templateTag},
-	TagExtends:       {"extends", []string{"extends", "template-extends", "inherits"}, (*parser).typeTag},
-	TagImplements:    {"implements", []string{"implements", "template-implements"}, (*parser).typeTag},
-	TagUse:           {"use", []string{"use", "template-use"}, (*parser).typeTag},
-	TagMixin:         {"mixin", []string{"mixin"}, (*parser).typeTag},
-	TagTypeAlias:     {"type", []string{"type"}, (*parser).typeAliasTag},
-	TagImportType:    {"import-type", []string{"import-type"}, (*parser).importTypeTag},
-	TagAssert:        {"assert", []string{"assert"}, (*parser).assertTag},
-	TagAssertIfTrue:  {"assert-if-true", []string{"assert-if-true"}, (*parser).assertTag},
-	TagAssertIfFalse: {"assert-if-false", []string{"assert-if-false"}, (*parser).assertTag},
-	TagParamOut:      {"param-out", []string{"param-out"}, (*parser).varTag},
-	TagSelfOut:       {"self-out", []string{"self-out", "this-out"}, (*parser).typeTag},
-	TagDeprecated:    {"deprecated", []string{"deprecated"}, (*parser).noGrammar},
+	TagOther:         {tagLabelOther, nil, (*parser).noGrammar},
+	TagParam:         {nameParam, []string{nameParam}, (*parser).paramTag},
+	TagReturn:        {nameReturn, []string{nameReturn}, (*parser).typeTag},
+	TagVar:           {nameVar, []string{nameVar}, (*parser).varTag},
+	TagThrows:        {nameThrows, []string{nameThrows}, (*parser).typeTag},
+	TagProperty:      {nameProperty, []string{nameProperty}, (*parser).varTag},
+	TagPropertyRead:  {namePropertyRead, []string{namePropertyRead}, (*parser).varTag},
+	TagPropertyWrite: {namePropertyWrite, []string{namePropertyWrite}, (*parser).varTag},
+	TagMethod:        {nameMethod, []string{nameMethod}, (*parser).methodTag},
+	TagTemplate:      {nameTemplate, []string{nameTemplate}, (*parser).templateTag},
+	TagExtends:       {nameExtends, []string{nameExtends, nameTemplateExtends, nameInherits}, (*parser).typeTag},
+	TagImplements:    {nameImplements, []string{nameImplements, nameTemplateImplements}, (*parser).typeTag},
+	TagUse:           {nameUse, []string{nameUse, nameTemplateUse}, (*parser).typeTag},
+	TagMixin:         {nameMixin, []string{nameMixin}, (*parser).typeTag},
+	TagTypeAlias:     {nameType, []string{nameType}, (*parser).typeAliasTag},
+	TagImportType:    {nameImportType, []string{nameImportType}, (*parser).importTypeTag},
+	TagAssert:        {nameAssert, []string{nameAssert}, (*parser).assertTag},
+	TagAssertIfTrue:  {nameAssertIfTrue, []string{nameAssertIfTrue}, (*parser).assertTag},
+	TagAssertIfFalse: {nameAssertIfFalse, []string{nameAssertIfFalse}, (*parser).assertTag},
+	TagParamOut:      {nameParamOut, []string{nameParamOut}, (*parser).varTag},
+	TagSelfOut:       {nameSelfOut, []string{nameSelfOut, nameThisOut}, (*parser).typeTag},
+	TagDeprecated:    {nameDeprecated, []string{nameDeprecated}, (*parser).noGrammar},
 }
 
 var tagNames = func() map[string]tagName {

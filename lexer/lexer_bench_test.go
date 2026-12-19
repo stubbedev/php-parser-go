@@ -1,13 +1,20 @@
-package lexer_test
+package lexer
 
 import (
 	"path/filepath"
-	"strings"
 	"testing"
 
+	"github.com/stubbedev/php-parser-go/internal/casefile"
 	"github.com/stubbedev/php-parser-go/internal/phpref"
-	"github.com/stubbedev/php-parser-go/lexer"
 	"github.com/stubbedev/php-parser-go/token"
+)
+
+const (
+	benchFileCases     = "bench_files.txt"
+	benchLexer         = "lexer"
+	benchSyntax        = "syntax"
+	benchEcho          = "echo"
+	benchDenseThenHTML = "dense-then-html"
 )
 
 func benchCorpus(b *testing.B) []string {
@@ -26,41 +33,37 @@ func BenchmarkLex(b *testing.B) {
 	for _, src := range sources {
 		size += len(src)
 	}
-	b.Run("lexer", func(b *testing.B) {
+	b.Run(benchLexer, func(b *testing.B) {
 		b.SetBytes(int64(size))
 		b.ReportAllocs()
 		for b.Loop() {
 			for _, src := range sources {
-				lexer.Lex(src, token.Latest)
+				Lex(src, token.Latest)
 			}
 		}
 	})
-	b.Run("syntax", func(b *testing.B) {
+	b.Run(benchSyntax, func(b *testing.B) {
 		b.SetBytes(int64(size))
 		b.ReportAllocs()
-		var buf []lexer.Token
+		var buf []Token
 		for b.Loop() {
 			for _, src := range sources {
-				buf = lexer.AppendSyntax(buf[:0], src, token.Latest)
+				buf = AppendSyntax(buf[:0], src, token.Latest)
 			}
 		}
 	})
 }
 
 func BenchmarkLexFile(b *testing.B) {
-	for _, bc := range []struct{ name, path string }{
-		{"eloquent-builder", "laravel/framework/src/Illuminate/Database/Eloquent/Builder.php"},
-		{"unicode-string", "symfony/string/AbstractUnicodeString.php"},
-		{"php-parser-tables", "nikic/php-parser/lib/PhpParser/Parser/Php8.php"},
-	} {
-		b.Run(bc.name, func(b *testing.B) {
+	for _, bc := range casefile.Fixed(b, benchFileCases, 2) {
+		b.Run(bc[0], func(b *testing.B) {
 			phpref.SkipWithoutCorpus(b)
-			path := filepath.Join(phpref.VendorDir(), bc.path)
+			path := filepath.Join(phpref.VendorDir(), bc[1])
 			src := phpref.ReadAll(b, []string{path})[path]
 			b.SetBytes(int64(len(src)))
 			b.ReportAllocs()
 			for b.Loop() {
-				lexer.Lex(src, token.Latest)
+				Lex(src, token.Latest)
 			}
 		})
 	}
@@ -68,14 +71,14 @@ func BenchmarkLexFile(b *testing.B) {
 
 func BenchmarkLexSynthetic(b *testing.B) {
 	for _, bc := range []struct{ name, src string }{
-		{"echo", "<?php echo 1;"},
-		{"dense-then-html", "<?php " + strings.Repeat(";", 400000) + "?>" + strings.Repeat("<p>html</p>\n", 133000)},
+		{benchEcho, tinySource},
+		{benchDenseThenHTML, denseThenHTML()},
 	} {
 		b.Run(bc.name, func(b *testing.B) {
 			b.SetBytes(int64(len(bc.src)))
 			b.ReportAllocs()
 			for b.Loop() {
-				lexer.Lex(bc.src, token.Latest)
+				Lex(bc.src, token.Latest)
 			}
 		})
 	}

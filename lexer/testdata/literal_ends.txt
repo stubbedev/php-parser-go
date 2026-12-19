@@ -1,0 +1,6 @@
+# Source, then the whole literal its first string literal opens.
+`<?php "a {$b["k"]} $c" . 1;` `"a {$b["k"]} $c"`
+`<?php "a {$f("x$y")} ${z}" . 1;` `"a {$f("x$y")} ${z}"`
+"<?php <<<EOT\n{$f(`ls $d`)}\nEOT;\n" "<<<EOT\n{$f(`ls $d`)}\nEOT"
+"<?php `ls $dir` . 1;" "`ls $dir`"
+`<?php "open {$k more` `"open {$k more`

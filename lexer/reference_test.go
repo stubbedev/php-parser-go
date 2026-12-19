@@ -12,12 +12,32 @@ import (
 	"github.com/stubbedev/php-parser-go/token"
 )
 
-const tokensScript = `    $out = '';
+const (
+	detailArg    = "detail"
+	tokensScript = `    $out = '';
     foreach (token_get_all($source) as $t) {
         [$name, $text, $line] = is_array($t) ? [token_name($t[0]), $t[1], $t[2]] : [$t, $t, ''];
         $out .= $name . "\0" . $text . "\0" . $line . "\1";
     }
-    echo $path, "\t", ($argv[1] ?? '') === 'detail' ? base64_encode($out) : sha1($out), "\n";`
+    echo $path, "\t", ($argv[1] ?? '') === '` + detailArg + `' ? base64_encode($out) : sha1($out), "\n";`
+	fieldEnd     = 0
+	tokenEnd     = 1
+	tokenEndText = string(rune(tokenEnd))
+	fieldEndText = string(rune(fieldEnd))
+	crlfSuffix   = "#crlf"
+	crSuffix     = "#cr"
+	shownText    = 60
+	ellipsis     = "…"
+	tokenWord    = "token "
+	gotWord      = ": got "
+	phpHasWord   = ", PHP has "
+	countsDiffer = "token counts differ: "
+	versusWord   = " vs "
+
+	errMismatched = "files lex differently from PHP %s"
+	errPath       = "%s: %s"
+	errDecoding   = "decoding PHP's tokens: %v"
+)
 
 func serialize(src string, version token.Version) string {
 	var b strings.Builder
@@ -36,26 +56,26 @@ func serialize(src string, version token.Version) string {
 		} else {
 			b.WriteString(tok.Kind.String())
 		}
-		b.WriteByte(0)
+		b.WriteByte(fieldEnd)
 		b.WriteString(tok.Text(src))
-		b.WriteByte(0)
+		b.WriteByte(fieldEnd)
 		if !tok.Kind.IsCharacter() {
 			b.WriteString(strconv.Itoa(line))
 		}
-		b.WriteByte(1)
+		b.WriteByte(tokenEnd)
 	}
 	return b.String()
 }
 
-var lineBreakVariants = map[string]string{"#crlf": "\r\n", "#cr": "\r"}
+var lineBreakVariants = map[string]string{crlfSuffix: token.TextCRLF, crSuffix: carriageReturn}
 
 func withLineBreakVariants(sources map[string]string) map[string]string {
 	all := make(map[string]string, len(sources)*(len(lineBreakVariants)+1))
 	for path, src := range sources {
 		all[path] = src
-		lf := strings.ReplaceAll(src, "\r\n", "\n")
+		lf := strings.ReplaceAll(src, token.TextCRLF, newline)
 		for suffix, brk := range lineBreakVariants {
-			all[path+suffix] = strings.ReplaceAll(lf, "\n", brk)
+			all[path+suffix] = strings.ReplaceAll(lf, newline, brk)
 		}
 	}
 	return all
@@ -77,9 +97,9 @@ func TestLexerMatchesPHPTokenizer(t *testing.T) {
 			if len(mismatched) == 0 {
 				return
 			}
-			t.Errorf("files lex differently from PHP %s", php.Version)
-			for path, encoded := range php.Run(t, tokensScript, mismatched, "detail") {
-				t.Errorf("%s: %s", path, firstDifference(serialize(mismatched[path], php.Version), decode(t, encoded)))
+			t.Errorf(errMismatched, php.Version)
+			for path, encoded := range php.Run(t, tokensScript, mismatched, detailArg) {
+				t.Errorf(errPath, path, firstDifference(serialize(mismatched[path], php.Version), decode(t, encoded)))
 			}
 		})
 	}
@@ -89,26 +109,26 @@ func decode(t *testing.T, encoded string) string {
 	t.Helper()
 	data, err := base64.StdEncoding.DecodeString(encoded)
 	if err != nil {
-		t.Fatalf("decoding PHP's tokens: %v", err)
+		t.Fatalf(errDecoding, err)
 	}
 	return string(data)
 }
 
 func firstDifference(got, want string) string {
-	gotTokens := strings.Split(got, "\x01")
-	wantTokens := strings.Split(want, "\x01")
+	gotTokens := strings.Split(got, tokenEndText)
+	wantTokens := strings.Split(want, tokenEndText)
 	for i := range min(len(gotTokens), len(wantTokens)) {
 		if gotTokens[i] != wantTokens[i] {
-			return "token " + strconv.Itoa(i) + ": got " + quote(gotTokens[i]) + ", PHP has " + quote(wantTokens[i])
+			return tokenWord + strconv.Itoa(i) + gotWord + quote(gotTokens[i]) + phpHasWord + quote(wantTokens[i])
 		}
 	}
-	return "token counts differ: " + strconv.Itoa(len(gotTokens)) + " vs " + strconv.Itoa(len(wantTokens))
+	return countsDiffer + strconv.Itoa(len(gotTokens)) + versusWord + strconv.Itoa(len(wantTokens))
 }
 
 func quote(tok string) string {
-	name, text, _ := strings.Cut(tok, "\x00")
-	if len(text) > 60 {
-		text = text[:60] + "…"
+	name, text, _ := strings.Cut(tok, fieldEndText)
+	if len(text) > shownText {
+		text = text[:shownText] + ellipsis
 	}
-	return name + " " + strconv.Quote(text)
+	return name + space + strconv.Quote(text)
 }

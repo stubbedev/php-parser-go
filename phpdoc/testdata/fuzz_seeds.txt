@@ -1,0 +1,5 @@
+# Doc comments FuzzParse starts from.
+"/** @param array{a: int, ...<string>} $x */"
+"/** @return ($x is int ? A : B) */"
+"/** @method static Foo bar(int $a = [1, 2]) */"
+"/**\n * Summary.\n *\n * @template T of object = Foo\n */"

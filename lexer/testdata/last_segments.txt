@@ -1,0 +1,6 @@
+# A name as written, then what follows its last backslash.
+"View" "View"
+`Facades\View` "View"
+`\Illuminate\Support\Facades\View` "View"
+`\view` "view"
+"" ""

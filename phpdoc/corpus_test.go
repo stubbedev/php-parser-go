@@ -13,6 +13,24 @@ import (
 	"github.com/stubbedev/php-parser-go/token"
 )
 
+const (
+	errorContext         = 20
+	newline              = string(rune(token.CharNewline))
+	carriageReturn       = string(rune(token.CharCarriageReturn))
+	quotedCRLF           = `\r\n`
+	quotedNewline        = `\n`
+	quotedCarriageReturn = `\r`
+	readingProse         = "%q %q\n"
+	readingTag           = "%s %q\n"
+	readingError         = "%s\n"
+	logDocError          = "%s: %s in %q"
+	logDocTotals         = "%d docs, %d tags, %d errors"
+	logDocs              = "%d docs"
+	errTagOutside        = "%s: tag %v outside %v"
+	errReprinted         = "%s: %q prints as %q, which prints as %q"
+	errLineBreaks        = "%s: with %q line breaks\n%s\nreads as\n%s"
+)
+
 func TestCorpusDocsReparseAsPrinted(t *testing.T) {
 	var d phpdoc.Doc
 	docs, tags, failed := 0, 0, 0
@@ -26,12 +44,12 @@ func TestCorpusDocsReparseAsPrinted(t *testing.T) {
 			failed += len(d.Errors)
 			for _, e := range d.Errors {
 				if testing.Verbose() {
-					t.Logf("%s: %s in %q", path, e.Message, src[e.Start:min(e.End+20, doc.Doc.End)])
+					t.Logf(logDocError, path, e.Message, src[e.Start:min(e.End+errorContext, doc.Doc.End)])
 				}
 			}
 			for _, tag := range d.Tags {
 				if tag.Span.Start < doc.Doc.Start || tag.Span.End > doc.Doc.End {
-					t.Errorf("%s: tag %v outside %v", path, tag.Span, doc.Doc)
+					t.Errorf(errTagOutside, path, tag.Span, doc.Doc)
 				}
 				for _, typ := range []phpdoc.Type{tag.Type, tag.Bound, tag.Default, tag.From} {
 					if typ.IsNil() || tag.Kind == phpdoc.TagMethod {
@@ -39,13 +57,13 @@ func TestCorpusDocsReparseAsPrinted(t *testing.T) {
 					}
 					printed := typ.String()
 					if again := returnType(t, printed).String(); again != printed {
-						t.Errorf("%s: %q prints as %q, which prints as %q", path, typ.Text(), printed, again)
+						t.Errorf(errReprinted, path, typ.Text(), printed, again)
 					}
 				}
 			}
 		}
 	}
-	t.Logf("%d docs, %d tags, %d errors", docs, tags, failed)
+	t.Logf(logDocTotals, docs, tags, failed)
 }
 
 func BenchmarkParse(b *testing.B) {
@@ -73,16 +91,16 @@ func BenchmarkParse(b *testing.B) {
 	}
 }
 
-var quotedLineBreaks = strings.NewReplacer(`\r\n`, `\n`, `\r`, `\n`)
+var quotedLineBreaks = strings.NewReplacer(quotedCRLF, quotedNewline, quotedCarriageReturn, quotedNewline)
 
 func reading(d *phpdoc.Doc, src string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%q %q\n", d.Prose(d.Summary), d.Prose(d.Description))
+	fmt.Fprintf(&b, readingProse, d.Prose(d.Summary), d.Prose(d.Description))
 	for i := range d.Tags {
-		fmt.Fprintf(&b, "%s %q\n", quotedLineBreaks.Replace(describe(d, src, &d.Tags[i])), d.Prose(d.Tags[i].Description))
+		fmt.Fprintf(&b, readingTag, quotedLineBreaks.Replace(describe(d, src, &d.Tags[i])), d.Prose(d.Tags[i].Description))
 	}
 	for _, e := range d.Errors {
-		fmt.Fprintf(&b, "%s\n", e.Message)
+		fmt.Fprintf(&b, readingError, e.Message)
 	}
 	return b.String()
 }
@@ -94,18 +112,18 @@ func TestCorpusDocsReadTheSameWithEveryLineBreak(t *testing.T) {
 		tree, err := parser.Parse(src, token.Latest)
 		tree = treetest.Keep(t, tree, err)
 		for doc := range tree.Docs() {
-			lf := strings.ReplaceAll(doc.Doc.Text(src), "\r\n", "\n")
+			lf := strings.ReplaceAll(doc.Doc.Text(src), token.TextCRLF, newline)
 			d.Parse(lf, ast.Span{End: uint32(len(lf))})
 			want := reading(&d, lf)
-			for _, brk := range []string{"\r\n", "\r"} {
-				variant := strings.ReplaceAll(lf, "\n", brk)
+			for _, brk := range []string{token.TextCRLF, carriageReturn} {
+				variant := strings.ReplaceAll(lf, newline, brk)
 				d.Parse(variant, ast.Span{End: uint32(len(variant))})
 				if got := reading(&d, variant); got != want {
-					t.Errorf("%s: with %q line breaks\n%s\nreads as\n%s", path, brk, got, want)
+					t.Errorf(errLineBreaks, path, brk, got, want)
 				}
 			}
 			docs++
 		}
 	}
-	t.Logf("%d docs", docs)
+	t.Logf(logDocs, docs)
 }
