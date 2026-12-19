@@ -1,0 +1,11 @@
+E\Shapes::keys key-of<E\Shapes::NAMES> => 'a'|'b'
+E\Shapes::limit E\Shapes::LIMIT => 1
+E\Shapes::listKeys key-of<list<string>> => int<0, max>
+E\Shapes::missing E\Missing::X => E\Missing::X
+E\Shapes::point Point => array{x: int, y: int}
+E\Shapes::points Points => list<array{x: int, y: int}>
+E\Shapes::status E\Shapes::STATUS_* => 0|1
+E\Shapes::suit E\Suit::*|E\Suit::Hearts => E\Suit::Hearts|E\Suit::Spades
+E\Shapes::suitValue value-of<E\Suit> => 'H'|'S'
+E\Shapes::values value-of<E\Shapes::NAMES> => 1|2
+E\User::at Point|null => array{x: int, y: int}|null

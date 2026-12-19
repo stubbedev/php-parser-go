@@ -480,6 +480,9 @@ func (l Lookup) Type(dst *types.Arena) types.Type {
 	if doc := l.r.docs.DocType(); !doc.IsNil() {
 		return l.inClass(dst, doc, l.r.docsOwner)
 	}
+	if value := l.r.member.Value(); l.r.member.Kind() == symbols.Constant && !value.IsNil() {
+		return l.inClass(dst, value, l.r.owner)
+	}
 	return l.inClass(dst, l.r.member.Native(), l.r.owner)
 }
 
