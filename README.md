@@ -30,6 +30,7 @@ go get github.com/stubbedev/php-parser-go
 | `consteval` | Evaluates constant expressions: literals, `.`, `dirname()`, `__DIR__`, `Foo::class`, arrays |
 | `composer` | `composer.Load` reads a project's effective Composer autoload configuration and finds the file for a class as Composer does |
 | `project` | `project.Index` maps every class, function and constant of a project to the files that declare it |
+| `builtins` | Stubs for the functions, classes and constants PHP itself provides, generated from Reflection |
 
 Positions are byte offsets into the source (`ast.Span{Start, End}`), so
 `n.Span().Text(src)` returns the text of any node. `ast.NewLines(src)` maps offsets to
@@ -98,6 +99,10 @@ expression: relative to the including file (`__DIR__ . '/x.php'`,
 `dirname(__FILE__) . '/x.php'`, or `$root . '/x.php'` after
 `$root = dirname(__DIR__)`), relative to the working directory
 (`'./x.php'`), searched on the include path (`'x.php'`), or absolute.
+A path built from constants another file defines, such as
+`ABSPATH . WPINC . '/load.php'`, is kept as parts (text, the file's dir,
+constant references) for the project index to finish; constant values
+keep their parts the same way.
 Types are text with class names fully qualified
 (`?\App\Model|int`), so they parse as PHPDoc types. Spans point back into
 the source for the declaration, its name, its doc comment and default
@@ -111,16 +116,28 @@ PHP finds a class by loading a file that declares it, so a project's
 names are tied together by its declarations, not by its framework.
 `project.Index` holds the symbol table of every file and maps each fully
 qualified name to the files that declare it. `Class`, `Function` and
-`Constant` pick the declaration PHP would load: the file Composer's
-autoloader reaches for a class, else the earliest file in Composer's
-`files` list (a polyfill over its stub), else the only declaring file.
-A name made by `class_alias()` leads to the original class. `Includes`
-and `IncludedBy` follow `require` and `include` between files. `Set`
-and `Remove` keep the index current as files change.
+`Constant` pick the declaration PHP would load: PHP's own (see
+`builtins`), else the file Composer's autoloader reaches for a class,
+else the earliest file in Composer's `files` list, else the only
+declaring file. A name made by `class_alias()` leads to the original
+class. `ConstantValue` gives the string a constant holds once the files
+it depends on are known. `Includes` and `IncludedBy` follow `require` and
+`include` between files the way PHP resolves them: constants from other
+files are filled in, `./` and `../` start from the working directory,
+which is the dir of the entry scripts that reach the file, and other
+relative paths try Composer's include paths, the working directory and
+then the including file's dir. `Set` and `Remove` keep the index current
+as files change.
 
-`composer.Load(fsys, os.LookupEnv)` finds the manifest and vendor dir as
-Composer does (`COMPOSER`, `COMPOSER_VENDOR_DIR`, `config.vendor-dir`)
-and reads the autoload maps Composer generated in `vendor/composer`.
+Paths are absolute and files are read through a file system rooted at
+`/`, such as `os.DirFS("/")`; on Windows pass a file system that maps
+drive letters. `composer.Load(host, dir)` finds the manifest and vendor
+dir as Composer does: `COMPOSER` and `COMPOSER_VENDOR_DIR`, then the
+project's `config`, then the global `config.json` in Composer's home
+(`COMPOSER_HOME`, the XDG config dir or `~/.composer`), with `~`,
+`$VAR` and `{$home}` expanded; the vendor dir may sit outside the
+project. It reads the autoload maps Composer generated in
+`vendor/composer`.
 Those already merge the rules of every package and plugin, so nothing
 framework-specific is needed. Before `composer install` it reads the
 root `composer.json` rules instead, and `Source()` says which it read.
@@ -129,14 +146,15 @@ its order, without touching the disk; for every class of the corpus the
 first one that exists is the file `ClassLoader::findFile` returns.
 `ClassesAt(file)` gives the class names the rules expect in a file, to
 check a namespace against its path or suggest one for a new file.
+`IncludePaths()` lists the dirs Composer adds to the include path.
 
 ```go
-fsys := os.DirFS(root)
-autoload, err := composer.Load(fsys, os.LookupEnv)
+fsys := os.DirFS("/")
+autoload, err := composer.Load(composer.Host{FS: fsys, LookupEnv: os.LookupEnv}, root)
 if err != nil {
 	return err
 }
-files, err := project.Sources(fsys, autoload, []string{"storage"})
+files, err := project.Workspace{FS: fsys, Dir: root, Autoload: autoload, Excludes: []string{"storage"}}.Sources()
 if err != nil {
 	return err
 }
@@ -149,12 +167,19 @@ if decl, ok := index.Class(`Illuminate\Support\Str`); ok {
 }
 ```
 
-`project.Sources` lists the workspace without the vendor dir, plus the
-vendor dirs and files the autoload maps name; a project without Composer
-passes `nil` and gets every `.php` file. The 6202 files of the corpus
-index in about 110 ms on 8 cores. Names that only exist once code has
-run, such as `class_alias()` called in a loop over a config array, are
-not in any declaration; index a stub file that declares them.
+`Workspace.Sources` lists the workspace without the vendor dir, plus the
+vendor dirs and files the autoload maps name, wherever they are; a
+project without Composer leaves `Autoload` nil and gets every `.php`
+file. The 6202 files of the corpus index in about 110 ms on 8 cores.
+Names that only exist once code has run, such as Laravel's facade
+aliases that `class_alias()` makes in a loop over a config array, are
+not in any declaration; index a stub file that declares them, such as
+the `_ide_helper.php` that barryvdh/laravel-ide-helper writes.
+
+`builtins.Table()` holds PHP's own functions, classes, interfaces, enums
+and constants, from stubs that `go generate ./builtins` writes with
+Reflection on a local PHP; `PHPVersion` and `Extensions()` say which.
+Every index declares them, so a polyfill never shadows the real class.
 
 ## Doc comments
 
