@@ -86,3 +86,4 @@ object|Foo object
 Foo|Foo Foo
 float|1.5 float
 "self<int>" `App\Model<int>`
+"string|class-string<T>|null" "string|class-string<T>|null"

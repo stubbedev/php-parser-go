@@ -51,19 +51,27 @@ func (a *Arena) Union(ts ...Type) Type {
 
 func (a *Arena) insert(mark int, x Type) {
 	norm := a.normalizer()
+	generic := HasTemplate(x)
 	for _, id := range a.scratch[mark:] {
-		if norm.Contains(a.Type(id), x) {
+		if y := a.Type(id); Equal(y, x) || !generic && !HasTemplate(y) && norm.Contains(y, x) {
 			return
 		}
 	}
 	kept := a.scratch[:mark]
 	for _, id := range a.scratch[mark:] {
-		if !norm.Contains(x, a.Type(id)) {
+		if y := a.Type(id); generic || HasTemplate(y) || !norm.Contains(x, y) {
 			kept = append(kept, id)
 		}
 	}
 	a.scratch = kept
+	if generic {
+		a.scratch = append(a.scratch, x.id)
+		return
+	}
 	for i := mark; i < len(a.scratch); i++ {
+		if HasTemplate(a.Type(a.scratch[i])) {
+			continue
+		}
 		merged, ok := a.merge(a.Type(a.scratch[i]), x)
 		if !ok {
 			continue
@@ -73,6 +81,31 @@ func (a *Arena) insert(mark int, x Type) {
 		return
 	}
 	a.scratch = append(a.scratch, x.id)
+}
+
+func HasTemplate(t Type) bool {
+	if t.IsNil() {
+		return false
+	}
+	n := t.n()
+	if n.kind == KindTemplate {
+		return true
+	}
+	f := layouts[n.kind]
+	for _, field := range [...]struct {
+		has fields
+		id  uint32
+	}{{typeA, n.a}, {typeB, n.b}} {
+		if f.has(field.has) && HasTemplate(t.child(field.id)) {
+			return true
+		}
+	}
+	for i := range t.Len() {
+		if HasTemplate(t.At(i)) {
+			return true
+		}
+	}
+	return false
 }
 
 func (a *Arena) merge(y, x Type) (Type, bool) {
