@@ -22,9 +22,7 @@ func (a *Analyzer) stmt(st ast.Stmt, s *scope) {
 		if t := a.expr(e, s); t.Kind() == types.KindNever {
 			s.exited = true
 		}
-		if c, ok := ast.As[ast.Call](e); ok {
-			a.applyAssertions(c, s, codex.Asserts)
-		}
+		a.applyAssertions(e, s, codex.Asserts)
 	case ast.KindEcho:
 		for _, e := range ast.Narrow[ast.Echo](st).Exprs().All() {
 			a.expr(e, s)
@@ -189,10 +187,20 @@ func (a *Analyzer) try(t ast.Try, s *scope) {
 		a.block(c.Body().Stmts(), &branch)
 		branches = append(branches, branch)
 	}
-	*s = merge(a.arena, branches...)
-	if !t.Finally().IsNil() {
-		a.block(t.Finally().Stmts(), s)
+	after := merge(a.arena, branches...)
+	if t.Finally().IsNil() {
+		*s = after
+		return
 	}
+	incoming := make([]scope, 0, len(branches)+1)
+	for _, b := range append(branches, s.clone()) {
+		b.exited = false
+		incoming = append(incoming, b)
+	}
+	final := merge(a.arena, incoming...)
+	a.block(t.Finally().Stmts(), &final)
+	final.exited = final.exited || after.exited
+	*s = final
 }
 
 func (a *Analyzer) returnStmt(r ast.Return, s *scope) {

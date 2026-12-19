@@ -76,6 +76,12 @@ type Issue struct {
 }
 
 const (
+	enumName      = "name"
+	enumValue     = "value"
+	classStdClass = "stdClass"
+	argv          = "argv"
+	argc          = "argc"
+
 	msgUndefinedVariable         = "variable $%s is not defined"
 	msgPossiblyUndefinedVariable = "variable $%s might not be defined"
 	msgNonExistentClass          = "class %s does not exist"

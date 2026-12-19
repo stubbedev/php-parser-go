@@ -24,8 +24,8 @@ func (a *Analyzer) narrow(cond ast.Expr, s *scope, truthy bool) {
 		for _, v := range ast.Narrow[ast.Isset](cond).Vars().All() {
 			a.refine(v, s, func(t types.Type) types.Type { return a.without(t, types.KindNull) })
 		}
-	case ast.KindCall:
-		a.narrowCall(ast.Narrow[ast.Call](cond), s, truthy)
+	case ast.KindCall, ast.KindMethodCall, ast.KindStaticCall:
+		a.narrowCall(cond, s, truthy)
 	case ast.KindAssign:
 		if as := ast.Narrow[ast.Assign](cond); as.Op() == token.Equals {
 			a.narrow(as.Target(), s, truthy)
@@ -46,8 +46,8 @@ func (a *Analyzer) refine(target ast.Expr, s *scope, change func(types.Type) typ
 		a.quiet++
 		current := a.expr(target, s)
 		a.quiet--
-		if !isUnknown(current) {
-			s.setPath(key, change(current))
+		if changed := change(current); !changed.IsNil() {
+			s.setPath(key, changed)
 		}
 		return
 	}
@@ -57,10 +57,19 @@ func (a *Analyzer) refine(target ast.Expr, s *scope, change func(types.Type) typ
 	}
 	name := variableName(v, a.src.Text)
 	current, defined := s.get(name)
-	if !defined || isUnknown(current.typ) {
+	if !defined {
 		return
 	}
-	s.put(variable{name: name, typ: change(current.typ), maybe: current.maybe})
+	if changed := change(current.typ); !changed.IsNil() {
+		s.put(variable{name: name, typ: changed, maybe: current.maybe})
+	}
+}
+
+func assigned(e ast.Expr) ast.Expr {
+	if as, ok := ast.As[ast.Assign](e); ok && as.Op() == token.Equals {
+		return as.Target()
+	}
+	return e
 }
 
 func (a *Analyzer) narrowable(e ast.Expr) bool {
@@ -96,14 +105,16 @@ func (a *Analyzer) narrowBinary(b ast.Binary, s *scope, truthy bool) {
 	switch b.Op() {
 	case token.BooleanAnd, token.And:
 		if truthy {
-			a.narrow(b.Left(), s, true)
-			a.narrow(b.Right(), s, true)
+			a.bothRan(b, s, true)
+		} else {
+			a.eitherFailed(b, s, false)
 		}
 		return
 	case token.BooleanOr, token.Or:
-		if !truthy {
-			a.narrow(b.Left(), s, false)
-			a.narrow(b.Right(), s, false)
+		if truthy {
+			a.eitherFailed(b, s, true)
+		} else {
+			a.bothRan(b, s, false)
 		}
 		return
 	case token.IsIdentical, token.IsNotIdentical:
@@ -111,7 +122,7 @@ func (a *Analyzer) narrowBinary(b ast.Binary, s *scope, truthy bool) {
 		return
 	}
 	positive := (b.Op() == token.IsIdentical) == truthy
-	for _, pair := range [...][2]ast.Expr{{b.Left(), b.Right()}, {b.Right(), b.Left()}} {
+	for _, pair := range [...][2]ast.Expr{{assigned(b.Left()), b.Right()}, {assigned(b.Right()), b.Left()}} {
 		if !a.narrowable(pair[0]) {
 			continue
 		}
@@ -129,6 +140,24 @@ func (a *Analyzer) narrowBinary(b ast.Binary, s *scope, truthy bool) {
 		})
 		return
 	}
+}
+
+func (a *Analyzer) bothRan(b ast.Binary, s *scope, truthy bool) {
+	a.narrow(b.Left(), s, truthy)
+	a.quiet++
+	a.expr(b.Right(), s)
+	a.quiet--
+	a.narrow(b.Right(), s, truthy)
+}
+
+func (a *Analyzer) eitherFailed(b ast.Binary, s *scope, truthy bool) {
+	short := s.clone()
+	a.narrow(b.Left(), &short, truthy)
+	both := s.clone()
+	a.bothRan(b, &both, truthy)
+	a.narrow(b.Left(), &both, !truthy)
+	a.narrow(b.Right(), &both, truthy)
+	*s = merge(a.arena, short, both)
 }
 
 func literal(t types.Type) bool {
@@ -153,7 +182,7 @@ func (a *Analyzer) narrowInstanceOf(i ast.InstanceOf, s *scope, truthy bool) {
 	})
 }
 
-func (a *Analyzer) narrowCall(c ast.Call, s *scope, truthy bool) {
+func (a *Analyzer) narrowCall(c ast.Expr, s *scope, truthy bool) {
 	want := codex.AssertsIfFalse
 	if truthy {
 		want = codex.AssertsIfTrue
@@ -161,33 +190,99 @@ func (a *Analyzer) narrowCall(c ast.Call, s *scope, truthy bool) {
 	a.applyAssertions(c, s, want)
 }
 
-func (a *Analyzer) applyAssertions(c ast.Call, s *scope, want codex.AssertKind) {
-	fetch, ok := ast.As[ast.ConstFetch](c.Callee())
+type asserting struct {
+	member codex.Member
+	params []parameter
+	args   ast.ArgList
+}
+
+func (a *Analyzer) asserting(e ast.Expr, s *scope) (asserting, bool) {
+	a.quiet++
+	defer func() { a.quiet-- }()
+	switch e.Kind() {
+	case ast.KindCall:
+		c := ast.Narrow[ast.Call](e)
+		fetch, ok := ast.As[ast.ConstFetch](c.Callee())
+		if !ok {
+			return asserting{}, false
+		}
+		fn, _, found := a.function(fetch.Name())
+		if !found {
+			return asserting{}, false
+		}
+		var params []parameter
+		for p := range fn.Params() {
+			params = append(params, parameter{name: p.Name(), typ: p.Type(), flags: p.Flags()})
+		}
+		return asserting{fn, params, c.Args()}, true
+	case ast.KindMethodCall:
+		m := ast.Narrow[ast.MethodCall](e)
+		name, ok := memberName(m.Name(), a.src.Text)
+		if !ok {
+			return asserting{}, false
+		}
+		probe := s.clone()
+		return a.methodAsserting(a.receivers(a.expr(m.Object(), &probe)), name, m.Args())
+	case ast.KindStaticCall:
+		c := ast.Narrow[ast.StaticCall](e)
+		ref, ok := codex.ClassOf(c.Class(), a.src)
+		name, named := memberName(c.Name(), a.src.Text)
+		if !ok || !named {
+			return asserting{}, false
+		}
+		return a.methodAsserting([]types.Type{a.arena.Named(ref.Name, types.Exact)}, name, c.Args())
+	}
+	return asserting{}, false
+}
+
+func (a *Analyzer) methodAsserting(receivers []types.Type, name string, args ast.ArgList) (asserting, bool) {
+	for _, r := range receivers {
+		if r.Kind() != types.KindNamed {
+			continue
+		}
+		if k, ok := a.cb.Class(r.Class()); ok {
+			if look, ok := k.Method(name); ok {
+				return asserting{look.Member(), a.lookupParams(look), args}, true
+			}
+		}
+	}
+	return asserting{}, false
+}
+
+func (a *Analyzer) applyAssertions(e ast.Expr, s *scope, want codex.AssertKind) {
+	call, ok := a.asserting(e, s)
 	if !ok {
 		return
 	}
+	var binds []bound
+	probe := s.clone()
 	a.quiet++
-	fn, _, found := a.function(fetch.Name())
-	a.quiet--
-	if !found {
-		return
+	for i, arg := range call.args.Args().All() {
+		name := token.TextNone
+		if !arg.Name().IsNil() {
+			name = arg.Name().Span().Text(a.src.Text)
+		}
+		if p, ok := (callee{params: call.params}).paramFor(i, name); ok {
+			a.infer(p.typ, a.expr(arg.Value(), &probe), &binds)
+		}
 	}
-	for assertion := range fn.Assertions() {
+	a.quiet--
+	for assertion := range call.member.Assertions() {
 		if assertion.Kind() != want {
 			continue
 		}
-		i := 0
-		for p := range fn.Params() {
-			if p.Name() == assertion.Target() && i < c.Args().Args().Len() {
-				asserted := assertion.Type()
-				a.refine(c.Args().Args().At(i).Value(), s, func(t types.Type) types.Type {
-					if assertion.Negated() {
-						return a.filter(t, func(atom types.Type) bool { return !a.check.Contains(asserted, atom) })
-					}
-					return a.narrowTo(t, asserted)
-				})
+		for i, p := range call.params {
+			if p.name != assertion.Target() || i >= call.args.Args().Len() {
+				continue
 			}
-			i++
+			asserted := a.cb.Expand(a.arena, a.bind(assertion.Type(), binds, callee{}))
+			negated := assertion.Negated()
+			a.refine(call.args.Args().At(i).Value(), s, func(t types.Type) types.Type {
+				if negated {
+					return a.filter(t, func(atom types.Type) bool { return !a.check.Contains(asserted, atom) })
+				}
+				return a.narrowTo(t, asserted)
+			})
 		}
 	}
 }

@@ -1,6 +1,8 @@
 package analyzer
 
 import (
+	"strings"
+
 	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/symbols"
 	"github.com/stubbedev/php-parser-go/types"
@@ -64,6 +66,9 @@ func (a *Analyzer) filter(t types.Type, keep func(types.Type) bool) types.Type {
 	if t.IsNil() {
 		return t
 	}
+	if isUnknown(t) {
+		return t
+	}
 	parts := make([]types.Type, 0, t.NumAtoms())
 	for i := range t.NumAtoms() {
 		if atom := t.Atom(i); keep(atom) {
@@ -105,6 +110,9 @@ func (a *Analyzer) keyValue(t types.Type) (types.Type, types.Type) {
 			keys, values = append(keys, ar.Mixed(types.MixedAny)), append(values, ar.Mixed(types.MixedAny))
 		}
 	}
+	if len(keys) == 0 {
+		return ar.Never(), ar.Never()
+	}
 	return ar.Union(keys...), ar.Union(values...)
 }
 
@@ -127,12 +135,12 @@ func (a *Analyzer) accepts(declared, given types.Type) acceptance {
 	if isUnknown(declared) || isUnknown(given) {
 		return acceptsAll
 	}
-	declared, given = a.cb.Expand(a.arena, declared), a.cb.Expand(a.arena, given)
-	floats := a.check.Contains(declared, a.arena.Float())
+	declared, given = a.looseCallables(a.widenFloats(a.cb.Expand(a.arena, declared))), a.lenient(a.cb.Expand(a.arena, given))
+	callables := a.anyOf(declared, func(t types.Type) bool { return t.Kind() == types.KindCallable })
 	fits, misses := 0, 0
 	for i := range given.NumAtoms() {
 		atom := given.Atom(i)
-		if isUnknown(atom) || a.check.Contains(declared, atom) || floats && isInt(atom) {
+		if a.check.Contains(declared, atom) || callables && a.callableName(atom) {
 			fits++
 		} else {
 			misses++
@@ -145,4 +153,67 @@ func (a *Analyzer) accepts(declared, given types.Type) acceptance {
 		return acceptsNone
 	}
 	return acceptsSome
+}
+
+func (a *Analyzer) lenient(t types.Type) types.Type {
+	return a.arena.Map(t, func(atom types.Type) (types.Type, bool) {
+		switch {
+		case isUnknown(atom), plainArray(atom), atom.Kind() == types.KindCallable && !atom.HasSignature():
+			return a.arena.Never(), true
+		case atom.Kind() == types.KindCallable:
+			return atom, true
+		}
+		return types.Type{}, false
+	})
+}
+
+func (a *Analyzer) looseCallables(t types.Type) types.Type {
+	return a.arena.Map(t, func(atom types.Type) (types.Type, bool) {
+		if atom.Kind() != types.KindCallable || !atom.HasSignature() {
+			return types.Type{}, false
+		}
+		params := make([]types.Type, atom.Len())
+		for i := range atom.Len() {
+			p := atom.At(i)
+			typ := p.ParamType()
+			if isUnknown(typ) {
+				typ = a.arena.Never()
+			}
+			params[i] = a.arena.Param(types.ParamSpec{Type: typ, Name: p.Name(), ByRef: p.ByRef(), Variadic: p.Variadic(), Optional: p.Optional()})
+		}
+		return a.arena.Callable(types.CallableSpec{Form: atom.Form(), Pure: atom.Pure(), Signature: true, Params: params, Return: atom.Return()}), true
+	})
+}
+
+func plainArray(t types.Type) bool {
+	switch t.Kind() {
+	case types.KindArray:
+		return (t.Key().Kind() == types.KindArrayKey || isUnknown(t.Key())) && isUnknown(t.Value())
+	case types.KindList, types.KindIterable:
+		return isUnknown(t.Value())
+	}
+	return false
+}
+
+func (a *Analyzer) widenFloats(t types.Type) types.Type {
+	return a.arena.Map(t, func(atom types.Type) (types.Type, bool) {
+		if atom.Kind() == types.KindFloat {
+			return a.arena.Union(a.arena.Int(), atom), true
+		}
+		return types.Type{}, false
+	})
+}
+
+func (a *Analyzer) callableName(t types.Type) bool {
+	switch t.Kind() {
+	case types.KindStringLit:
+		if strings.Contains(t.Literal(), memberSeparator) {
+			return true
+		}
+		_, ok := a.cb.Function(t.Literal())
+		return ok
+	case types.KindString:
+		return true
+	}
+	return false
 }

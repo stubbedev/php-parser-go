@@ -108,13 +108,13 @@ func (a *Analyzer) expr(e ast.Expr, s *scope) types.Type {
 	case ast.KindYieldFrom:
 		a.expr(ast.Narrow[ast.YieldFrom](e).Operand(), s)
 	case ast.KindCall:
-		return a.call(ast.Narrow[ast.Call](e), s)
+		return a.written(a.call(ast.Narrow[ast.Call](e), s), s)
 	case ast.KindNew:
-		return a.newExpr(ast.Narrow[ast.New](e), s)
+		return a.written(a.newExpr(ast.Narrow[ast.New](e), s), s)
 	case ast.KindMethodCall:
-		return a.methodCall(ast.Narrow[ast.MethodCall](e), s)
+		return a.written(a.methodCall(ast.Narrow[ast.MethodCall](e), s), s)
 	case ast.KindStaticCall:
-		return a.staticCall(ast.Narrow[ast.StaticCall](e), s)
+		return a.written(a.staticCall(ast.Narrow[ast.StaticCall](e), s), s)
 	case ast.KindPropertyFetch:
 		return a.propertyFetch(ast.Narrow[ast.PropertyFetch](e), s)
 	case ast.KindStaticPropertyFetch:
@@ -133,6 +133,14 @@ func (a *Analyzer) expr(e ast.Expr, s *scope) types.Type {
 		return a.match(ast.Narrow[ast.Match](e), s)
 	}
 	return types.Type{}
+}
+
+func (a *Analyzer) written(result types.Type, s *scope) types.Type {
+	for _, w := range a.outs {
+		s.set(w.variable, w.typ)
+	}
+	a.outs = a.outs[:0]
+	return result
 }
 
 func (a *Analyzer) variable(v ast.Variable, s *scope) types.Type {
@@ -190,11 +198,11 @@ func (a *Analyzer) assign(target ast.Expr, value types.Type, s *scope) {
 		}
 		name := variableName(v, a.src.Text)
 		current, _ := s.get(name)
-		key := a.arena.IntRange(types.Range{HasMin: true})
-		if !d.Dim().IsNil() {
-			key = a.arena.CastKey(a.expr(d.Dim(), s))
+		if d.Dim().IsNil() {
+			s.set(name, a.appended(current.typ, value))
+			return
 		}
-		s.set(name, a.withElement(current.typ, key, value))
+		s.set(name, a.withElement(current.typ, a.arena.CastKey(a.expr(d.Dim(), s)), value))
 	default:
 		a.expr(target, s)
 	}
@@ -203,16 +211,59 @@ func (a *Analyzer) assign(target ast.Expr, value types.Type, s *scope) {
 func (a *Analyzer) withElement(array, key, value types.Type) types.Type {
 	ar := a.arena
 	if key.IsNil() {
-		key = ar.ArrayKey()
+		key = ar.Mixed(types.MixedAny)
 	}
 	if value.IsNil() {
 		value = ar.Mixed(types.MixedAny)
 	}
+	if literalKey(key) && (array.IsNil() || array.Kind() == types.KindNull) {
+		return a.withItem(ar.Shape(types.ShapeSpec{}), key, value)
+	}
 	if array.IsNil() || array.Kind() == types.KindNull {
 		return ar.Array(key, value, types.NonEmptySize)
 	}
+	if array.Kind() == types.KindShape && !array.Unsealed() && literalKey(key) {
+		return a.withItem(array, key, value)
+	}
 	k, v := a.keyValue(array)
 	return ar.Array(ar.Union(k, key), ar.Union(v, value), types.NonEmptySize)
+}
+
+func literalKey(t types.Type) bool {
+	return t.Kind() == types.KindIntLit || t.Kind() == types.KindStringLit
+}
+
+func (a *Analyzer) withItem(shape, key, value types.Type) types.Type {
+	items := make([]types.Type, 0, shape.Len()+1)
+	replaced := false
+	for i := range shape.Len() {
+		item := shape.At(i)
+		if types.Equal(item.Key(), key) {
+			item, replaced = a.arena.ShapeItem(key, value, false), true
+		}
+		items = append(items, item)
+	}
+	if !replaced {
+		items = append(items, a.arena.ShapeItem(key, value, false))
+	}
+	return a.arena.Shape(types.ShapeSpec{Items: items, List: isList(items)})
+}
+
+func (a *Analyzer) appended(array, value types.Type) types.Type {
+	if plainArray(array) {
+		return a.arena.Array(a.arena.ArrayKey(), a.arena.Mixed(types.MixedAny), types.NonEmptySize)
+	}
+	if array.IsNil() || array.Kind() == types.KindNull || a.allOf(array, func(t types.Type) bool { return t.IsList() }) {
+		var values []types.Type
+		for i := range array.NumAtoms() {
+			if atom := array.Atom(i); atom.IsList() {
+				_, v := a.keyValue(atom)
+				values = append(values, v)
+			}
+		}
+		return a.arena.List(a.arena.Union(append(values, a.orMixed(value))...), types.NonEmptySize)
+	}
+	return a.withElement(array, a.arena.IntRange(types.Range{HasMin: true}), value)
 }
 
 func (a *Analyzer) destructure(target ast.Expr, value types.Type, s *scope) {
@@ -245,21 +296,21 @@ func (a *Analyzer) array(arr ast.Array, s *scope) types.Type {
 	ar := a.arena
 	items := make([]types.Type, 0, arr.Items().Len())
 	var keys, values []types.Type
-	next, shaped := int64(0), true
+	next, shaped, implicit := int64(0), true, true
 	for _, item := range arr.Items().All() {
 		if item.IsNil() {
 			continue
 		}
 		value := a.orMixed(a.expr(item.Value(), s))
 		if item.Unpack() {
-			shaped = false
+			shaped, implicit = false, implicit && a.allOf(value, func(t types.Type) bool { return t.IsList() })
 			k, v := a.keyValue(value)
 			keys, values = append(keys, k), append(values, v)
 			continue
 		}
 		key := ar.IntLit(next)
 		if !item.Key().IsNil() {
-			key = ar.CastKey(a.expr(item.Key(), s))
+			key, implicit = ar.CastKey(a.expr(item.Key(), s)), false
 		}
 		if key.Kind() == types.KindIntLit {
 			next = max(next, key.IntValue()+1)
@@ -276,7 +327,10 @@ func (a *Analyzer) array(arr ast.Array, s *scope) types.Type {
 	if len(items) > 0 {
 		size = types.NonEmptySize
 	}
-	return ar.Array(ar.Union(keys...), ar.Union(values...), size)
+	if implicit {
+		return ar.List(a.orMixed(ar.Union(values...)), size)
+	}
+	return ar.Array(a.orArrayKey(ar.Union(keys...)), a.orMixed(ar.Union(values...)), size)
 }
 
 func isList(items []types.Type) bool {
@@ -311,16 +365,10 @@ func (a *Analyzer) binary(op token.Kind, left, right ast.Expr, s *scope) types.T
 		a.quiet--
 		return ar.Union(a.without(l, types.KindNull), a.expr(right, s))
 	case token.BooleanAnd, token.And:
-		a.expr(left, s)
-		rest := s.clone()
-		a.narrow(left, &rest, true)
-		a.expr(right, &rest)
+		a.shortCircuit(left, right, true, s)
 		return ar.Bool()
 	case token.BooleanOr, token.Or:
-		a.expr(left, s)
-		rest := s.clone()
-		a.narrow(left, &rest, false)
-		a.expr(right, &rest)
+		a.shortCircuit(left, right, false, s)
 		return ar.Bool()
 	}
 	l, r := a.expr(left, s), a.expr(right, s)
@@ -343,6 +391,14 @@ func (a *Analyzer) binary(op token.Kind, left, right ast.Expr, s *scope) types.T
 		return ar.Bool()
 	}
 	return types.Type{}
+}
+
+func (a *Analyzer) shortCircuit(left, right ast.Expr, continueWhen bool, s *scope) {
+	a.expr(left, s)
+	rest := s.clone()
+	a.narrow(left, &rest, continueWhen)
+	a.expr(right, &rest)
+	*s = merge(a.arena, *s, rest)
 }
 
 func (a *Analyzer) arithmetic(op token.Kind, l, r types.Type) types.Type {
@@ -405,11 +461,16 @@ func (a *Analyzer) ternary(t ast.Ternary, s *scope) types.Type {
 }
 
 func (a *Analyzer) match(m ast.Match, s *scope) types.Type {
-	a.expr(m.Subject(), s)
+	conditions := a.expr(m.Subject(), s).Kind() == types.KindTrue
+	rest := s.clone()
 	var arms []types.Type
 	for _, arm := range m.Arms().All() {
-		a.exprs(arm.Conds(), s)
-		branch := s.clone()
+		a.exprs(arm.Conds(), &rest)
+		branch := rest.clone()
+		if conditions && arm.Conds().Len() == 1 {
+			a.narrow(arm.Conds().At(0), &branch, true)
+			a.narrow(arm.Conds().At(0), &rest, false)
+		}
 		arms = append(arms, a.expr(arm.Body(), &branch))
 	}
 	return a.arena.Union(arms...)
@@ -464,10 +525,19 @@ func (a *Analyzer) closure(c ast.Closure, s *scope) types.Type {
 	}
 	for _, use := range c.Uses().All() {
 		name := variableName(use.Var(), a.src.Text)
-		if v, ok := s.get(name); ok {
+		v, ok := s.get(name)
+		switch {
+		case ok:
 			inner.set(name, v.typ)
-		} else if !use.ByRef() {
+		case use.ByRef():
+			inner.set(name, a.arena.Null())
+		default:
 			a.report(UndefinedVariable, use.Var().Span(), msgUndefinedVariable, name)
+		}
+	}
+	for _, use := range c.Uses().All() {
+		if use.ByRef() {
+			s.set(variableName(use.Var(), a.src.Text), types.Type{})
 		}
 	}
 	params := a.params(c.Params(), &inner)

@@ -27,6 +27,7 @@ type Analyzer struct {
 	issues []Issue
 	fn     function
 	quiet  int
+	outs   []written
 }
 
 type function struct {
@@ -49,6 +50,8 @@ func (a *Analyzer) File(tree *ast.File, src string, table *names.Table, file *co
 		a.issues = append(a.issues, Issue{Code: InvalidDocblock, Span: i.Span(), Message: i.Message()})
 	}
 	var top scope
+	top.set(argv, a.arena.List(a.arena.String(0), types.NonEmptySize))
+	top.set(argc, a.arena.IntRange(types.Range{Min: 1, HasMin: true}))
 	a.block(tree.Program().Stmts(), &top)
 	return a.issues
 }
@@ -135,7 +138,11 @@ func (a *Analyzer) method(k codex.Class, m ast.Method) {
 	_, _, flags := symbols.Modifiers(m.Modifiers())
 	f := function{name: k.Name() + memberSeparator + name, class: k, inClass: true, static: flags&symbols.Static != 0, returns: look.Type(a.arena)}
 	var s scope
-	if !f.static {
+	switch {
+	case f.static:
+	case k.Decl().Kind() == symbols.Trait:
+		s.set(thisVariable, types.Type{})
+	default:
 		s.set(thisVariable, a.arena.Named(k.Name(), types.This))
 	}
 	i := 0
