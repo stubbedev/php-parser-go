@@ -32,21 +32,21 @@ const (
 )
 
 type lexer struct {
-	version        token.Version
 	src            string
-	pos            int
 	tokens         []Token
+	marks          []Checkpoint
+	resume         *resumption
+	pos            int
 	grownAt        int
 	grownLen       int
 	fastUntil      int
-	afterArrow     bool
 	haltLeft       int
+	nesting        int
+	version        token.Version
+	afterArrow     bool
 	halted         bool
 	dropWhitespace bool
-	nesting        int
 	marking        bool
-	marks          []Checkpoint
-	resume         *resumption
 }
 
 func Lex(src string, version token.Version) []Token {
