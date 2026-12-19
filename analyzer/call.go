@@ -35,6 +35,7 @@ type parameter struct {
 	name  string
 	typ   types.Type
 	out   types.Type
+	def   types.Type
 	flags symbols.Flags
 }
 
@@ -110,24 +111,19 @@ func (a *Analyzer) invoke(c callee, args []argument, at ast.Span) (types.Type, [
 	if c.returns.IsNil() {
 		return types.Type{}, binds
 	}
-	return a.cb.Expand(a.arena, a.conditionals(a.bind(c.returns, binds, c), matched)), binds
+	return a.cb.Expand(a.arena, a.conditionals(a.bind(c.returns, binds, c), c, matched)), binds
 }
 
-func (a *Analyzer) conditionals(t types.Type, matched []pairing) types.Type {
+func (a *Analyzer) conditionals(t types.Type, c callee, matched []pairing) types.Type {
 	return a.arena.Map(t, func(atom types.Type) (types.Type, bool) {
 		if atom.Kind() != types.KindConditional {
 			return types.Type{}, false
 		}
 		subject := atom.Subject()
 		if subject.Kind() == types.KindParamRef {
-			subject = types.Type{}
-			for _, m := range matched {
-				if m.param.name == atom.Subject().Name() {
-					subject = m.arg.typ
-				}
-			}
+			subject = a.argumentOf(subject.Name(), c, matched)
 		}
-		then, otherwise := a.conditionals(atom.Then(), matched), a.conditionals(atom.Else(), matched)
+		then, otherwise := a.conditionals(atom.Then(), c, matched), a.conditionals(atom.Else(), c, matched)
 		if atom.Negated() {
 			then, otherwise = otherwise, then
 		}
@@ -203,6 +199,7 @@ func (a *Analyzer) bindTo(binds *[]bound, template, value types.Type) {
 	if isUnknown(value) {
 		return
 	}
+	value = a.generalize(value)
 	for i, b := range *binds {
 		if sameTemplate(b.template, template) {
 			(*binds)[i].value = a.arena.Union(b.value, value)
@@ -210,6 +207,33 @@ func (a *Analyzer) bindTo(binds *[]bound, template, value types.Type) {
 		}
 	}
 	*binds = append(*binds, bound{template, value})
+}
+
+func (a *Analyzer) generalize(t types.Type) types.Type {
+	ar := a.arena
+	return ar.Map(t, func(atom types.Type) (types.Type, bool) {
+		switch atom.Kind() {
+		case types.KindIntLit:
+			return ar.Int(), true
+		case types.KindFloatLit:
+			return ar.Float(), true
+		case types.KindStringLit:
+			return ar.String(0), true
+		case types.KindTrue, types.KindFalse:
+			return ar.Bool(), true
+		case types.KindShape:
+			key, value := a.keyValue(atom)
+			size := types.MaybeEmpty
+			if atom.NonEmpty() {
+				size = types.NonEmptySize
+			}
+			if atom.IsList() {
+				return ar.List(a.generalize(value), size), true
+			}
+			return ar.Array(a.generalize(key), a.generalize(value), size), true
+		}
+		return types.Type{}, false
+	})
 }
 
 func (a *Analyzer) infer(param, arg types.Type, binds *[]bound) {
@@ -254,6 +278,20 @@ func (a *Analyzer) infer(param, arg types.Type, binds *[]bound) {
 	case types.KindCallable:
 		a.inferCallable(param, arg, binds)
 	}
+}
+
+func (a *Analyzer) argumentOf(name string, c callee, matched []pairing) types.Type {
+	for _, m := range matched {
+		if m.param.name == name {
+			return m.arg.typ
+		}
+	}
+	for _, p := range c.params {
+		if p.name == name {
+			return p.def
+		}
+	}
+	return types.Type{}
 }
 
 func (a *Analyzer) inferUnion(param, arg types.Type, binds *[]bound) {
@@ -323,7 +361,7 @@ func (a *Analyzer) lookupParams(look codex.Lookup) []parameter {
 	var out []parameter
 	i := 0
 	for p := range look.Params() {
-		out = append(out, parameter{name: p.Name(), typ: look.ParamType(a.arena, i), out: p.Out(), flags: p.Flags()})
+		out = append(out, parameter{name: p.Name(), typ: look.ParamType(a.arena, i), out: p.Out(), def: p.Default(), flags: p.Flags()})
 		i++
 	}
 	return out
@@ -343,7 +381,7 @@ func (a *Analyzer) call(c ast.Call, s *scope) types.Type {
 	}
 	var params []parameter
 	for p := range fn.Params() {
-		params = append(params, parameter{name: p.Name(), typ: p.Type(), out: p.Out(), flags: p.Flags()})
+		params = append(params, parameter{name: p.Name(), typ: p.Type(), out: p.Out(), def: p.Default(), flags: p.Flags()})
 	}
 	args := a.arguments(c.Args(), s, params)
 	if c.Args().RestPlaceholder() {
@@ -480,11 +518,7 @@ func (a *Analyzer) receivers(object types.Type) []types.Type {
 				out = append(out, a.receivers(bound)...)
 				continue
 			}
-		case types.KindIntersection:
-			for j := range atom.Len() {
-				out = append(out, a.receivers(atom.At(j))...)
-			}
-			continue
+
 		case types.KindConditional:
 			out = append(out, a.receivers(atom.Then())...)
 			out = append(out, a.receivers(atom.Else())...)
@@ -513,6 +547,10 @@ func (a *Analyzer) methodCall(m ast.MethodCall, s *scope) types.Type {
 		member: func(k codex.Class, receiver types.Type) (types.Type, bool) {
 			return a.callMethod(k, receiver, name, args, m.Span())
 		},
+		has: func(k codex.Class) bool {
+			_, ok := k.Method(name)
+			return ok
+		},
 	})
 }
 
@@ -521,6 +559,7 @@ type access struct {
 	null, possiblyNull, invalid          Code
 	nullMsg, possiblyNullMsg, invalidMsg string
 	member                               func(codex.Class, types.Type) (types.Type, bool)
+	has                                  func(codex.Class) bool
 }
 
 func (a *Analyzer) onObjects(object types.Type, nullsafe bool, at ast.Span, x access) types.Type {
@@ -535,7 +574,7 @@ func (a *Analyzer) onObjects(object types.Type, nullsafe bool, at ast.Span, x ac
 		case types.KindNull:
 			nulls++
 			continue
-		case types.KindNamed, types.KindEnumCase:
+		case types.KindNamed, types.KindEnumCase, types.KindIntersection:
 		case types.KindCallable:
 			if atom.Form() != types.Closure {
 				invalid = atom
@@ -552,15 +591,7 @@ func (a *Analyzer) onObjects(object types.Type, nullsafe bool, at ast.Span, x ac
 			continue
 		}
 		others++
-		k, ok := a.cb.Class(atom.Class())
-		if !ok {
-			return types.Type{}
-		}
-		receiver := atom
-		if atom.Kind() == types.KindEnumCase {
-			receiver = a.arena.Named(atom.Class(), types.Exact)
-		}
-		t, ok := x.member(k, receiver)
+		t, ok := a.onObject(atom, x)
 		if !ok {
 			return types.Type{}
 		}
@@ -579,6 +610,33 @@ func (a *Analyzer) onObjects(object types.Type, nullsafe bool, at ast.Span, x ac
 		a.report(x.possiblyNull, at, x.possiblyNullMsg, x.name, object)
 	}
 	return a.arena.Union(results...)
+}
+
+func (a *Analyzer) onObject(atom types.Type, x access) (types.Type, bool) {
+	if atom.Kind() == types.KindIntersection {
+		for i := range atom.Len() {
+			part := atom.At(i)
+			if part.Kind() != types.KindNamed || !a.hasMember(part.Class(), x) {
+				continue
+			}
+			return a.onObject(part, x)
+		}
+		return types.Type{}, false
+	}
+	k, ok := a.cb.Class(atom.Class())
+	if !ok {
+		return types.Type{}, false
+	}
+	receiver := atom
+	if atom.Kind() == types.KindEnumCase {
+		receiver = a.arena.Named(atom.Class(), types.Exact)
+	}
+	return x.member(k, receiver)
+}
+
+func (a *Analyzer) hasMember(class string, x access) bool {
+	k, ok := a.cb.Class(class)
+	return ok && x.has(k)
 }
 
 func (a *Analyzer) callMethod(k codex.Class, receiver types.Type, name string, args []argument, at ast.Span) (types.Type, bool) {
@@ -663,6 +721,10 @@ func (a *Analyzer) propertyFetch(p ast.PropertyFetch, s *scope) types.Type {
 		nullMsg: msgNullPropertyAccess, possiblyNullMsg: msgPossiblyNullPropertyRead, invalidMsg: msgInvalidPropertyAccess,
 		member: func(k codex.Class, receiver types.Type) (types.Type, bool) {
 			return a.property(k, receiver, name, p.Span())
+		},
+		has: func(k codex.Class) bool {
+			_, ok := k.Property(name)
+			return ok
 		},
 	})
 }

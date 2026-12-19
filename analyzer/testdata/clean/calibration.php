@@ -178,3 +178,70 @@ function dynamic(): mixed
     $object->id = 1;
     return $object->id;
 }
+
+interface Mock
+{
+    public function shouldReceive(string $method): static;
+}
+
+final class Mocks
+{
+    /**
+     * @template T of object
+     * @param class-string<T> $class
+     * @return T&Mock
+     */
+    public static function mock(string $class): object
+    {
+        throw new \LogicException();
+    }
+
+    /**
+     * @template T of object
+     * @param string|class-string<T>|null $class
+     * @return ($class is class-string<T> ? T : ($class is null ? Mocks : mixed))
+     */
+    public static function make(?string $class = null): mixed
+    {
+        return null;
+    }
+}
+
+function intersections(): string
+{
+    Mocks::mock(Person::class)->shouldReceive('name');
+    return Mocks::mock(Person::class)->name();
+}
+
+function resolved(): string
+{
+    return Mocks::make(Person::class)->name() . Mocks::make()::class;
+}
+
+/** @return list<int> */
+function generalized(): array
+{
+    $box = Mocks::make(Person::class);
+    return [strlen($box->name())];
+}
+
+/**
+ * @template T
+ * @param T $value
+ * @return T
+ */
+function same(mixed $value): mixed
+{
+    return $value;
+}
+
+/** @param list<int> $values */
+function takesList(array $values): int
+{
+    return count($values);
+}
+
+function generalizedShapes(): int
+{
+    return takesList(same([1, 2]));
+}

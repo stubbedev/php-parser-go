@@ -212,7 +212,7 @@ func (a *Analyzer) returnStmt(r ast.Return, s *scope) {
 	if a.fn.generator || a.fn.returns.IsNil() {
 		return
 	}
-	declared := a.cb.Expand(a.arena, a.fn.returns)
+	declared := a.cb.Expand(a.arena, a.branches(a.fn.returns))
 	if declared.Kind() == types.KindVoid && r.Value().IsNil() {
 		return
 	}
@@ -222,4 +222,13 @@ func (a *Analyzer) returnStmt(r ast.Return, s *scope) {
 	case acceptsSome:
 		a.report(PossiblyInvalidReturnStatement, r.Span(), msgInvalidReturn, a.fn.name, t, declared)
 	}
+}
+
+func (a *Analyzer) branches(t types.Type) types.Type {
+	return a.arena.Map(t, func(atom types.Type) (types.Type, bool) {
+		if atom.Kind() != types.KindConditional {
+			return types.Type{}, false
+		}
+		return a.arena.Union(a.branches(atom.Then()), a.branches(atom.Else())), true
+	})
 }

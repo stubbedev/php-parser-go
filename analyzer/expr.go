@@ -317,7 +317,7 @@ func (a *Analyzer) array(arr ast.Array, s *scope) types.Type {
 		} else if key.Kind() != types.KindStringLit {
 			shaped = false
 		}
-		keys, values = append(keys, a.orArrayKey(key)), append(values, value)
+		keys, values = append(keys, a.orMixed(key)), append(values, value)
 		items = append(items, ar.ShapeItem(key, value, false))
 	}
 	if shaped {
@@ -330,7 +330,7 @@ func (a *Analyzer) array(arr ast.Array, s *scope) types.Type {
 	if implicit {
 		return ar.List(a.orMixed(ar.Union(values...)), size)
 	}
-	return ar.Array(a.orArrayKey(ar.Union(keys...)), a.orMixed(ar.Union(values...)), size)
+	return ar.Array(a.orMixed(ar.Union(keys...)), a.orMixed(ar.Union(values...)), size)
 }
 
 func isList(items []types.Type) bool {

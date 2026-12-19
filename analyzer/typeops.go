@@ -161,10 +161,20 @@ func (a *Analyzer) lenient(t types.Type) types.Type {
 		case isUnknown(atom), plainArray(atom), atom.Kind() == types.KindCallable && !atom.HasSignature():
 			return a.arena.Never(), true
 		case atom.Kind() == types.KindCallable:
-			return atom, true
+			return a.arena.Callable(types.CallableSpec{
+				Form: atom.Form(), Pure: atom.Pure(), Signature: true, Params: elems(atom), Return: a.lenient(atom.Return()),
+			}), true
 		}
 		return types.Type{}, false
 	})
+}
+
+func elems(t types.Type) []types.Type {
+	out := make([]types.Type, t.Len())
+	for i := range out {
+		out[i] = t.At(i)
+	}
+	return out
 }
 
 func (a *Analyzer) looseCallables(t types.Type) types.Type {
