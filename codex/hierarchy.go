@@ -62,11 +62,7 @@ func (c *Codebase) Lift(dst *types.Arena, named types.Type, ancestor string) (ty
 	if !ok {
 		return types.Type{}, false
 	}
-	given := make([]types.Type, 0, named.Len())
-	for arg := range named.Elems() {
-		given = append(given, arg)
-	}
-	bind := binding(k.Decl(), fill(dst, k.Decl(), given))
+	bind := k.Binding(dst, named)
 	lifted := make([]types.Type, len(args))
 	for i, arg := range args {
 		lifted[i] = dst.Map(arg, bind)

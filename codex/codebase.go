@@ -425,6 +425,14 @@ func (k Class) ArgsOf(ancestorName string) ([]types.Type, bool) {
 	return k.c.ancestors[i].args, true
 }
 
+func (k Class) Binding(dst *types.Arena, named types.Type) types.Mapping {
+	given := make([]types.Type, 0, named.Len())
+	for i := range named.Len() {
+		given = append(given, named.At(i))
+	}
+	return binding(k.c.decl, fill(dst, k.c.decl, given))
+}
+
 func (k Class) member(kind symbols.MemberKind, name string) (Lookup, bool) {
 	r, ok := k.c.lookup(keyOf(kind, name))
 	return Lookup{k.c, r}, ok

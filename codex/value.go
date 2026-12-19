@@ -6,6 +6,7 @@ import (
 
 	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/lexer"
+	"github.com/stubbedev/php-parser-go/names"
 	"github.com/stubbedev/php-parser-go/token"
 	"github.com/stubbedev/php-parser-go/types"
 )
@@ -48,8 +49,8 @@ func (s *scanner) valueType(e ast.Expr) types.Type {
 	case ast.KindBinary:
 		return s.binary(ast.Narrow[ast.Binary](e))
 	case ast.KindNew:
-		if class, ok := s.classOf(ast.Narrow[ast.New](e).Class()); ok {
-			return a.Named(class, types.Exact)
+		if ref, ok := ClassOf(ast.Narrow[ast.New](e).Class(), s.src, s.names, s.enclosing()); ok {
+			return a.Named(ref.Name, types.Exact)
 		}
 	}
 	return types.Type{}
@@ -94,31 +95,46 @@ func (s *scanner) constFetch(fetch ast.ConstFetch) types.Type {
 	return a.ClassConst(token.TextNone, text)
 }
 
-func (s *scanner) classOf(e ast.Expr) (string, bool) {
-	if fetch, ok := ast.As[ast.ConstFetch](e); ok {
-		return s.className(fetch.Name())
-	}
-	if name, ok := ast.As[ast.Name](e); ok {
-		return s.className(name)
-	}
-	return token.TextNone, false
+func (s *scanner) enclosing() Enclosing { return Enclosing{Self: s.scope.self, Parent: s.scope.parent} }
+
+type Enclosing struct {
+	Self   string
+	Parent string
 }
 
-func (s *scanner) className(name ast.Name) (string, bool) {
-	if r, ok := s.names.Lookup(name.ID()); ok {
-		return r.Name, true
+type ClassRef struct {
+	Name string
+	Late types.Late
+}
+
+func ClassOf(e ast.Expr, src string, table *names.Table, in Enclosing) (ClassRef, bool) {
+	if fetch, ok := ast.As[ast.ConstFetch](e); ok {
+		return classNamed(fetch.Name(), src, table, in)
 	}
-	switch strings.ToLower(name.Span().Text(s.src)) {
-	case token.TextSelf, token.TextStatic:
-		return s.scope.self, s.scope.self != token.TextNone
+	if name, ok := ast.As[ast.Name](e); ok {
+		return classNamed(name, src, table, in)
+	}
+	return ClassRef{}, false
+}
+
+func classNamed(name ast.Name, src string, table *names.Table, in Enclosing) (ClassRef, bool) {
+	if r, ok := table.Lookup(name.ID()); ok {
+		return ClassRef{Name: r.Name}, true
+	}
+	switch strings.ToLower(name.Span().Text(src)) {
+	case token.TextSelf:
+		return ClassRef{Name: in.Self}, in.Self != token.TextNone
+	case token.TextStatic:
+		return ClassRef{Name: in.Self, Late: types.Static}, in.Self != token.TextNone
 	case token.TextParent:
-		return s.scope.parent, s.scope.parent != token.TextNone
+		return ClassRef{Name: in.Parent}, in.Parent != token.TextNone
 	}
-	return token.TextNone, false
+	return ClassRef{}, false
 }
 
 func (s *scanner) classConstFetch(fetch ast.ClassConstFetch) types.Type {
-	class, ok := s.classOf(fetch.Class())
+	ref, ok := ClassOf(fetch.Class(), s.src, s.names, s.enclosing())
+	class := ref.Name
 	if !ok {
 		return types.Type{}
 	}
