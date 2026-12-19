@@ -85,3 +85,4 @@ Foo<int>|Foo<string> Foo<int|string>
 object|Foo object
 Foo|Foo Foo
 float|1.5 float
+"self<int>" `App\Model<int>`

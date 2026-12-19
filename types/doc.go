@@ -224,8 +224,11 @@ func (r *docReader) generic(t phpdoc.Type) (Type, error) {
 		return r.a.Named(named.Class(), Exact, args...), nil
 	}
 	word := r.word(base.Text())
-	if word == token.TextInt {
+	switch word {
+	case token.TextInt:
 		return r.intRange(t)
+	case token.TextSelf, token.TextStatic, token.TextParent:
+		return r.genericClass(t, base)
 	}
 	spec, ok := generics[word]
 	if !ok {
@@ -239,6 +242,18 @@ func (r *docReader) generic(t phpdoc.Type) (Type, error) {
 		return Type{}, fmt.Errorf(errArguments, word, spec.min, spec.max, len(args))
 	}
 	return spec.build(r.a, args), nil
+}
+
+func (r *docReader) genericClass(t, base phpdoc.Type) (Type, error) {
+	class, err := r.keyword(base)
+	if err != nil {
+		return Type{}, err
+	}
+	args, err := r.all(t.Elems())
+	if err != nil {
+		return Type{}, err
+	}
+	return r.a.Named(class.Class(), class.Late(), args...), nil
 }
 
 func (r *docReader) intRange(t phpdoc.Type) (Type, error) {
