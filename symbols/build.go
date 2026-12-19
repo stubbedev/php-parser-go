@@ -27,35 +27,43 @@ var calls = map[string]func(*builder, ast.Call){
 
 var functionScopes = [ast.NumKinds]bool{ast.KindFunctionDecl: true, ast.KindMethod: true, ast.KindClosure: true, ast.KindArrowFunction: true}
 
-type classParts struct {
-	kind       ClassKind
-	name       ast.Identifier
-	span       ast.Span
-	doc        ast.Span
-	modifiers  ast.Nodes[ast.Modifier]
-	parent     ast.Name
-	extends    ast.Nodes[ast.Name]
-	implements ast.Nodes[ast.Name]
-	members    ast.Nodes[ast.Member]
-	backing    ast.Type
+type ClassDecl struct {
+	Kind       ClassKind
+	Name       ast.Identifier
+	Span       ast.Span
+	Doc        ast.Span
+	Modifiers  ast.Nodes[ast.Modifier]
+	Parent     ast.Name
+	Extends    ast.Nodes[ast.Name]
+	Implements ast.Nodes[ast.Name]
+	Members    ast.Nodes[ast.Member]
+	Backing    ast.Type
 }
 
-var classDecls = [ast.NumKinds]func(ast.Node) classParts{
-	ast.KindClassDecl: func(n ast.Node) classParts {
+func ClassDeclOf(n ast.Node) (ClassDecl, bool) {
+	read := classDecls[n.Kind()]
+	if read == nil {
+		return ClassDecl{}, false
+	}
+	return read(n), true
+}
+
+var classDecls = [ast.NumKinds]func(ast.Node) ClassDecl{
+	ast.KindClassDecl: func(n ast.Node) ClassDecl {
 		c := ast.Narrow[ast.ClassDecl](n)
-		return classParts{kind: Class, name: c.Name(), span: c.Span(), doc: c.Doc(), modifiers: c.Modifiers(), parent: c.Extends(), implements: c.Implements(), members: c.Members()}
+		return ClassDecl{Kind: Class, Name: c.Name(), Span: c.Span(), Doc: c.Doc(), Modifiers: c.Modifiers(), Parent: c.Extends(), Implements: c.Implements(), Members: c.Members()}
 	},
-	ast.KindInterfaceDecl: func(n ast.Node) classParts {
+	ast.KindInterfaceDecl: func(n ast.Node) ClassDecl {
 		i := ast.Narrow[ast.InterfaceDecl](n)
-		return classParts{kind: Interface, name: i.Name(), span: i.Span(), doc: i.Doc(), extends: i.Extends(), members: i.Members()}
+		return ClassDecl{Kind: Interface, Name: i.Name(), Span: i.Span(), Doc: i.Doc(), Extends: i.Extends(), Members: i.Members()}
 	},
-	ast.KindTraitDecl: func(n ast.Node) classParts {
+	ast.KindTraitDecl: func(n ast.Node) ClassDecl {
 		t := ast.Narrow[ast.TraitDecl](n)
-		return classParts{kind: Trait, name: t.Name(), span: t.Span(), doc: t.Doc(), members: t.Members()}
+		return ClassDecl{Kind: Trait, Name: t.Name(), Span: t.Span(), Doc: t.Doc(), Members: t.Members()}
 	},
-	ast.KindEnumDecl: func(n ast.Node) classParts {
+	ast.KindEnumDecl: func(n ast.Node) ClassDecl {
 		e := ast.Narrow[ast.EnumDecl](n)
-		return classParts{kind: Enum, name: e.Name(), span: e.Span(), doc: e.Doc(), implements: e.Implements(), members: e.Members(), backing: e.BackingType()}
+		return ClassDecl{Kind: Enum, Name: e.Name(), Span: e.Span(), Doc: e.Doc(), Implements: e.Implements(), Members: e.Members(), Backing: e.BackingType()}
 	},
 }
 
@@ -132,8 +140,8 @@ func (b *builder) visitTop(n ast.Node) bool {
 
 func (b *builder) visit(n ast.Node) bool {
 	kind := n.Kind()
-	if parts := classDecls[kind]; parts != nil {
-		b.class(parts(n))
+	if decl, ok := ClassDeclOf(n); ok {
+		b.class(decl)
 		return true
 	}
 	switch kind {
@@ -230,22 +238,22 @@ func (b *builder) since(first, end int) list {
 	return list{first: uint32(first), count: uint32(end - first)}
 }
 
-func (b *builder) class(p classParts) {
-	if p.name.IsNil() {
+func (b *builder) class(p ClassDecl) {
+	if p.Name.IsNil() {
 		return
 	}
-	r := classRecord{kind: p.kind, name: b.declared(p.name), span: p.span, nameSpan: p.name.Span(), doc: p.doc, backing: b.typeText(p.backing)}
-	_, _, r.flags = modifiers(p.modifiers)
+	r := classRecord{kind: p.Kind, name: b.declared(p.Name), span: p.Span, nameSpan: p.Name.Span(), doc: p.Doc, backing: b.typeText(p.Backing)}
+	_, _, r.flags = Modifiers(p.Modifiers)
 	first := len(b.t.names)
-	b.addName(p.parent)
-	b.nameList(p.extends)
+	b.addName(p.Parent)
+	b.nameList(p.Extends)
 	r.extends = b.since(first, len(b.t.names))
-	r.implements = b.nameList(p.implements)
-	r.members, r.traits = b.members(p.members)
+	r.implements = b.nameList(p.Implements)
+	r.members, r.traits = b.members(p.Members)
 	b.t.classes = append(b.t.classes, r)
 }
 
-func modifiers(ms ast.Nodes[ast.Modifier]) (Visibility, Visibility, Flags) {
+func Modifiers(ms ast.Nodes[ast.Modifier]) (Visibility, Visibility, Flags) {
 	vis, set, explicitSet := Public, Public, false
 	var flags Flags
 	for _, m := range ms.All() {
@@ -318,7 +326,7 @@ func (b *builder) variable(v ast.Variable) text {
 }
 
 func (b *builder) method(m ast.Method) {
-	vis, set, flags := modifiers(m.Modifiers())
+	vis, set, flags := Modifiers(m.Modifiers())
 	if m.ByRef() {
 		flags |= ByRef
 	}
@@ -334,7 +342,7 @@ func (b *builder) method(m ast.Method) {
 		if p.Modifiers().Len() == 0 {
 			continue
 		}
-		vis, set, flags := modifiers(p.Modifiers())
+		vis, set, flags := Modifiers(p.Modifiers())
 		b.t.members = append(b.t.members, memberRecord{
 			kind: Property, name: b.variable(p.Var()), typ: b.typeText(p.Type()), span: p.Span(), nameSpan: spanOf(p.Var().Expr()),
 			doc: p.Doc(), value: spanOf(p.Default()), visibility: vis, setVisibility: set, flags: flags | Promoted,
@@ -345,7 +353,7 @@ func (b *builder) method(m ast.Method) {
 func (b *builder) params(ps ast.Nodes[ast.Param]) list {
 	first := len(b.t.params)
 	for _, p := range ps.All() {
-		vis, _, flags := modifiers(p.Modifiers())
+		vis, _, flags := Modifiers(p.Modifiers())
 		if p.Modifiers().Len() > 0 {
 			flags |= Promoted
 		}
@@ -364,7 +372,7 @@ func (b *builder) params(ps ast.Nodes[ast.Param]) list {
 }
 
 func (b *builder) property(p ast.Property) {
-	vis, set, flags := modifiers(p.Modifiers())
+	vis, set, flags := Modifiers(p.Modifiers())
 	typ := b.typeText(p.Type())
 	for _, item := range p.Items().All() {
 		b.t.members = append(b.t.members, memberRecord{
@@ -375,7 +383,7 @@ func (b *builder) property(p ast.Property) {
 }
 
 func (b *builder) classConst(c ast.ClassConst) {
-	vis, set, flags := modifiers(c.Modifiers())
+	vis, set, flags := Modifiers(c.Modifiers())
 	typ := b.typeText(c.Type())
 	for _, item := range c.Items().All() {
 		b.t.members = append(b.t.members, memberRecord{
