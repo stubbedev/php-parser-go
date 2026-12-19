@@ -16,10 +16,21 @@ func (a *Analyzer) stmt(st ast.Stmt, s *scope) {
 	if st.IsNil() || a.declaration(st.Node()) {
 		return
 	}
+	declared := a.inlineVars(st)
+	for _, v := range declared {
+		s.set(v.variable, v.typ)
+	}
+	defer func() {
+		for _, v := range declared {
+			if current, ok := s.get(v.variable); ok && !isUnknown(current.typ) {
+				s.set(v.variable, v.typ)
+			}
+		}
+	}()
 	switch st.Kind() {
 	case ast.KindExprStmt:
 		e := ast.Narrow[ast.ExprStmt](st).Expr()
-		if t := a.expr(e, s); t.Kind() == types.KindNever {
+		if t := a.expr(e, s); t.Kind() == types.KindNever && ends(e) {
 			s.exited = true
 		}
 		a.applyAssertions(e, s, codex.Asserts)
@@ -231,4 +242,12 @@ func (a *Analyzer) branches(t types.Type) types.Type {
 		}
 		return a.arena.Union(a.branches(atom.Then()), a.branches(atom.Else())), true
 	})
+}
+
+func ends(e ast.Expr) bool {
+	switch e.Kind() {
+	case ast.KindThrow, ast.KindExit, ast.KindCall, ast.KindMethodCall, ast.KindStaticCall:
+		return true
+	}
+	return false
 }

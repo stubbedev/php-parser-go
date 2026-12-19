@@ -160,6 +160,14 @@ func (a *Analyzer) lenient(t types.Type) types.Type {
 		switch {
 		case isUnknown(atom), plainArray(atom), atom.Kind() == types.KindCallable && !atom.HasSignature():
 			return a.arena.Never(), true
+		case atom.Kind() == types.KindNamed && atom.Len() > 0:
+			args := elems(atom)
+			for i, arg := range args {
+				if !isUnknown(arg) {
+					args[i] = a.lenient(arg)
+				}
+			}
+			return a.arena.Named(atom.Class(), atom.Late(), args...), true
 		case atom.Kind() == types.KindCallable:
 			return a.arena.Callable(types.CallableSpec{
 				Form: atom.Form(), Pure: atom.Pure(), Signature: true, Params: elems(atom), Return: a.lenient(atom.Return()),

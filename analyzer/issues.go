@@ -69,6 +69,23 @@ var codeNames = [numCodes]string{
 
 func (c Code) String() string { return codeNames[c] }
 
+const (
+	superGlobals = "GLOBALS"
+	superServer  = "_SERVER"
+	superGet     = "_GET"
+	superPost    = "_POST"
+	superFiles   = "_FILES"
+	superCookie  = "_COOKIE"
+	superSession = "_SESSION"
+	superRequest = "_REQUEST"
+	superEnv     = "_ENV"
+)
+
+var superglobals = map[string]bool{
+	superGlobals: true, superServer: true, superGet: true, superPost: true, superFiles: true,
+	superCookie: true, superSession: true, superRequest: true, superEnv: true,
+}
+
 type Issue struct {
 	Code    Code
 	Span    ast.Span

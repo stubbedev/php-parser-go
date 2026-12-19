@@ -90,7 +90,7 @@ func (a *Analyzer) invoke(c callee, args []argument, at ast.Span) (types.Type, [
 		a.infer(m.param.typ, m.arg.typ, &binds)
 	}
 	for _, m := range matched {
-		want := a.bindParam(m.param.typ, binds, c)
+		want := a.bind(m.param.typ, binds, c)
 		switch a.accepts(want, m.arg.typ) {
 		case acceptsNone:
 			a.report(InvalidArgument, m.arg.span, msgInvalidArgument, m.param.name, c.name, want, m.arg.typ)
@@ -196,7 +196,7 @@ func (c callee) paramFor(i int, name string) (parameter, bool) {
 func sameTemplate(x, y types.Type) bool { return x.Name() == y.Name() && x.Owner() == y.Owner() }
 
 func (a *Analyzer) bindTo(binds *[]bound, template, value types.Type) {
-	if isUnknown(value) {
+	if isUnknown(value) || value.Kind() == types.KindNever {
 		return
 	}
 	value = a.generalize(value)
@@ -325,15 +325,7 @@ func (a *Analyzer) inferCallable(param, arg types.Type, binds *[]bound) {
 	}
 }
 
-func (a *Analyzer) bindParam(t types.Type, binds []bound, c callee) types.Type {
-	return a.bindWith(t, binds, c, func(types.Type) types.Type { return a.arena.Mixed(types.MixedAny) })
-}
-
 func (a *Analyzer) bind(t types.Type, binds []bound, c callee) types.Type {
-	return a.bindWith(t, binds, c, func(template types.Type) types.Type { return a.orMixed(template.Bound()) })
-}
-
-func (a *Analyzer) bindWith(t types.Type, binds []bound, c callee, unresolved func(types.Type) types.Type) types.Type {
 	return a.arena.Map(t, func(atom types.Type) (types.Type, bool) {
 		switch atom.Kind() {
 		case types.KindTemplate:
@@ -347,7 +339,7 @@ func (a *Analyzer) bindWith(t types.Type, binds []bound, c callee, unresolved fu
 					return v, true
 				}
 			}
-			return unresolved(atom), true
+			return a.arena.Mixed(types.MixedAny), true
 		case types.KindNamed:
 			if atom.Late() != types.Exact && !c.receiver.IsNil() {
 				return c.receiver, true

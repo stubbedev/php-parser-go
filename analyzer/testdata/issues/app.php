@@ -101,3 +101,8 @@ function onScalar(int $n): void
 {
     $n->name();
 }
+
+function coalesced(array $values): mixed
+{
+    return $undefinedButIsset ?? $values['key'] ?? unknownThing() ?? null;
+}

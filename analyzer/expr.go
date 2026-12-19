@@ -75,14 +75,14 @@ func (a *Analyzer) expr(e ast.Expr, s *scope) types.Type {
 		a.classExpr(i.Class(), s)
 		return ar.Bool()
 	case ast.KindIsset:
-		a.quiet++
+		a.isset++
 		a.exprs(ast.Narrow[ast.Isset](e).Vars(), s)
-		a.quiet--
+		a.isset--
 		return ar.Bool()
 	case ast.KindEmpty:
-		a.quiet++
+		a.isset++
 		a.expr(ast.Narrow[ast.Empty](e).Operand(), s)
-		a.quiet--
+		a.isset--
 		return ar.Bool()
 	case ast.KindInclude:
 		a.expr(ast.Narrow[ast.Include](e).Operand(), s)
@@ -149,6 +149,8 @@ func (a *Analyzer) variable(v ast.Variable, s *scope) types.Type {
 	switch {
 	case !ok && name == thisVariable:
 		return types.Type{}
+	case !ok && superglobals[name]:
+		return a.arena.Array(a.arena.ArrayKey(), a.arena.Mixed(types.MixedAny), types.MaybeEmpty)
 	case !ok:
 		a.report(UndefinedVariable, v.Span(), msgUndefinedVariable, name)
 		return types.Type{}
@@ -166,9 +168,9 @@ func (a *Analyzer) assignExpr(as ast.Assign, s *scope) types.Type {
 		return value
 	}
 	if op == token.CoalesceEqual {
-		a.quiet++
+		a.isset++
 		current := a.expr(as.Target(), s)
-		a.quiet--
+		a.isset--
 		value := a.arena.Union(a.without(current, types.KindNull), a.expr(as.Value(), s))
 		a.assign(as.Target(), value, s)
 		return value
@@ -360,10 +362,14 @@ func (a *Analyzer) binary(op token.Kind, left, right ast.Expr, s *scope) types.T
 	ar := a.arena
 	switch op {
 	case token.Coalesce:
-		a.quiet++
+		a.isset++
 		l := a.expr(left, s)
-		a.quiet--
-		return ar.Union(a.without(l, types.KindNull), a.expr(right, s))
+		a.isset--
+		r := a.expr(right, s)
+		if isUnknown(l) {
+			return types.Type{}
+		}
+		return ar.Union(a.without(l, types.KindNull), r)
 	case token.BooleanAnd, token.And:
 		a.shortCircuit(left, right, true, s)
 		return ar.Bool()

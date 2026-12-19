@@ -7,6 +7,7 @@ import (
 	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/codex"
 	"github.com/stubbedev/php-parser-go/names"
+	"github.com/stubbedev/php-parser-go/phpdoc"
 	"github.com/stubbedev/php-parser-go/symbols"
 	"github.com/stubbedev/php-parser-go/token"
 	"github.com/stubbedev/php-parser-go/types"
@@ -19,6 +20,8 @@ const (
 )
 
 type Analyzer struct {
+	tree   *ast.File
+	doc    phpdoc.Doc
 	cb     *codex.Codebase
 	check  *types.Checker
 	arena  *types.Arena
@@ -27,6 +30,7 @@ type Analyzer struct {
 	issues []Issue
 	fn     function
 	quiet  int
+	isset  int
 	outs   []written
 }
 
@@ -45,7 +49,7 @@ func New(cb *codex.Codebase) *Analyzer {
 
 func (a *Analyzer) File(tree *ast.File, src string, table *names.Table, file *codex.File) []Issue {
 	a.arena.Reset()
-	a.issues, a.src, a.file, a.fn = nil, codex.Source{Text: src, Names: table}, file, function{}
+	a.tree, a.issues, a.src, a.file, a.fn = tree, nil, codex.Source{Text: src, Names: table}, file, function{}
 	for i := range file.Issues() {
 		a.issues = append(a.issues, Issue{Code: InvalidDocblock, Span: i.Span(), Message: i.Message()})
 	}
@@ -56,8 +60,12 @@ func (a *Analyzer) File(tree *ast.File, src string, table *names.Table, file *co
 	return a.issues
 }
 
+var silencedByIsset = map[Code]bool{
+	UndefinedVariable: true, PossiblyUndefinedVariable: true, NullPropertyAccess: true, PossiblyNullPropertyAccess: true,
+}
+
 func (a *Analyzer) report(code Code, at ast.Span, format string, args ...any) {
-	if a.quiet > 0 {
+	if a.quiet > 0 || a.isset > 0 && silencedByIsset[code] {
 		return
 	}
 	a.issues = append(a.issues, Issue{Code: code, Span: at, Message: fmt.Sprintf(format, args...)})
@@ -178,4 +186,35 @@ func generates(n ast.Node) bool {
 func isDeclaration(n ast.Node) bool {
 	_, ok := symbols.ClassDeclOf(n)
 	return ok
+}
+
+type docScope struct {
+	names *names.Table
+	in    codex.Enclosing
+}
+
+func (d docScope) Class(name string, at uint32) string { return d.names.Class(name, at) }
+func (d docScope) Template(string) (types.Type, bool)  { return types.Type{}, false }
+func (d docScope) Alias(string) (types.Type, bool)     { return types.Type{}, false }
+func (d docScope) Self() string                        { return d.in.Self }
+func (d docScope) Parent() string                      { return d.in.Parent }
+
+func (a *Analyzer) inlineVars(st ast.Stmt) []written {
+	at, ok := a.tree.DocBefore(st.Span().Start)
+	if !ok {
+		return nil
+	}
+	a.doc.Parse(a.src.Text, at)
+	var out []written
+	for t := range a.doc.TagsOf(phpdoc.TagVar) {
+		if t.Variable.End == t.Variable.Start || t.Type.IsNil() {
+			continue
+		}
+		typ, err := a.arena.FromDoc(t.Type, docScope{a.src.Names, a.src.In})
+		if err != nil {
+			continue
+		}
+		out = append(out, written{strings.TrimPrefix(t.Variable.Text(a.src.Text), variablePrefix), typ})
+	}
+	return out
 }

@@ -42,7 +42,7 @@ func TestAnalyzer(t *testing.T) {
 				positions := ast.NewLines(f.Src)
 				for _, issue := range a.File(f.Tree, f.Src, f.Names, f.Scan) {
 					line, col := positions.Position(issue.Span.Start)
-					lines = append(lines, fmt.Sprintf(lineIssue, filepath.Base(f.Path), line, col, issue.Code, issue.Message))
+					lines = append(lines, fmt.Sprintf(lineIssue, filepath.Base(f.Path), line+1, col+1, issue.Code, issue.Message))
 				}
 			}
 			got := strings.Join(lines, newline)

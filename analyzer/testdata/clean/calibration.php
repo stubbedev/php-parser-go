@@ -245,3 +245,68 @@ function generalizedShapes(): int
 {
     return takesList(same([1, 2]));
 }
+
+/**
+ * @template TKey of array-key
+ * @template TValue
+ */
+final class Bag
+{
+    /** @param array<TKey, TValue> $items */
+    public function __construct(private array $items = []) {}
+
+    /** @return list<TValue> */
+    public function values(): array
+    {
+        return array_values($this->items);
+    }
+}
+
+/** @return Bag<int, string> */
+function emptyBag(): Bag
+{
+    return new Bag();
+}
+
+/** @return Bag<int, Person> */
+function emptyFromArray(): Bag
+{
+    return new Bag([]);
+}
+
+/**
+ * @template T
+ * @return Bag<int, T>
+ */
+function unresolvedBag(): Bag
+{
+    return new Bag();
+}
+
+/** @return Bag<int, Person> */
+function fromUnresolved(): Bag
+{
+    return unresolvedBag();
+}
+
+/** @var Person $viewPerson */
+echo $viewPerson->name();
+
+function coalesceThrow(?Person $person): string
+{
+    $name = $person?->name() ?? throw new \LogicException();
+    $other = Mocks::make() ?? throw new \LogicException();
+    return $name . $other::class;
+}
+
+function superglobal(): mixed
+{
+    return $_SERVER['argv'] ?? $GLOBALS['x'] ?? null;
+}
+
+function inlineAssign(): string
+{
+    /** @var Person $found */
+    $found = Mocks::make(Person::class);
+    return $found->name();
+}
