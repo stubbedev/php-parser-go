@@ -1,7 +1,6 @@
 package project
 
 import (
-	"io/fs"
 	"iter"
 	"path"
 	"slices"
@@ -12,8 +11,9 @@ import (
 func target(file string, inc symbols.IncludeSymbol) (string, bool) {
 	switch inc.Base() {
 	case symbols.FromFile, symbols.FromIncludePath:
-		t := path.Join(path.Dir(file), inc.Path())
-		return t, fs.ValidPath(t)
+		return path.Join(path.Dir(file), inc.Path()), true
+	case symbols.Absolute:
+		return inc.Path(), true
 	}
 	return "", false
 }

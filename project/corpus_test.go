@@ -12,12 +12,12 @@ import (
 
 func indexCorpus(tb testing.TB) *project.Index {
 	tb.Helper()
-	fsys := os.DirFS(phpref.CorpusDir())
-	a, err := composer.Load(fsys, noEnv)
+	fsys := os.DirFS("/")
+	a, err := composer.Load(composer.Host{FS: fsys, LookupEnv: noEnv}, phpref.CorpusDir())
 	if err != nil {
 		tb.Fatal(err)
 	}
-	files, err := project.Sources(fsys, a, nil)
+	files, err := project.Workspace{FS: fsys, Dir: phpref.CorpusDir(), Autoload: a}.Sources()
 	if err != nil {
 		tb.Fatal(err)
 	}
@@ -33,8 +33,7 @@ func TestCorpusClassesResolveToTheAutoloadedFile(t *testing.T) {
 	x := indexCorpus(t)
 	autoloaded, checked := 0, 0
 	for _, path := range phpref.Corpus(t) {
-		rel := path[len(phpref.CorpusDir())+1:]
-		table, ok := x.Table(rel)
+		table, ok := x.Table(path)
 		if !ok {
 			continue
 		}

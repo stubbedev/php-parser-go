@@ -7,14 +7,17 @@ import (
 	"maps"
 	"path"
 	"slices"
+
+	"github.com/stubbedev/php-parser-go/internal/hostfs"
 )
 
 type manifest struct {
 	Config struct {
 		VendorDir string `json:"vendor-dir"`
 	} `json:"config"`
-	Autoload    rules `json:"autoload"`
-	AutoloadDev rules `json:"autoload-dev"`
+	Autoload    rules    `json:"autoload"`
+	AutoloadDev rules    `json:"autoload-dev"`
+	IncludePath []string `json:"include-path"`
 }
 
 type rules struct {
@@ -42,7 +45,7 @@ func (p *paths) UnmarshalJSON(data []byte) error {
 
 func readManifest(fsys fs.FS, name string) (manifest, error) {
 	var m manifest
-	data, err := fs.ReadFile(fsys, name)
+	data, err := hostfs.ReadFile(fsys, name)
 	if err != nil {
 		return m, fmt.Errorf(errReading, name, err)
 	}
@@ -57,6 +60,10 @@ func (a *Autoload) addManifest(root string, m manifest) {
 	join := func(dirs []string) []string {
 		out := make([]string, len(dirs))
 		for i, d := range dirs {
+			if path.IsAbs(d) {
+				out[i] = path.Clean(d)
+				continue
+			}
 			out[i] = path.Join(root, d)
 		}
 		return out
@@ -82,4 +89,5 @@ func (a *Autoload) addManifest(root string, m manifest) {
 		a.classPaths = append(a.classPaths, join(r.Classmap)...)
 		a.files = append(a.files, join(r.Files)...)
 	}
+	a.includePaths = join(m.IncludePath)
 }

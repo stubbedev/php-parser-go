@@ -2,6 +2,7 @@ package project_test
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -13,6 +14,24 @@ import (
 func file(s string) *fstest.MapFile { return &fstest.MapFile{Data: []byte(s)} }
 
 func noEnv(string) (string, bool) { return "", false }
+
+const projectDir = "/proj"
+
+func rooted(fsys fstest.MapFS) fstest.MapFS {
+	out := fstest.MapFS{}
+	for name, f := range fsys {
+		out[projectDir[1:]+"/"+name] = f
+	}
+	return out
+}
+
+func abs(paths ...string) []string {
+	out := make([]string, len(paths))
+	for i, p := range paths {
+		out[i] = projectDir + "/" + p
+	}
+	return out
+}
 
 var app = fstest.MapFS{
 	"composer.json":            file(`{"autoload": {"psr-4": {"App\\": "src/"}, "files": ["polyfill.php", "helpers.php"]}}`),
@@ -34,16 +53,17 @@ var app = fstest.MapFS{
 
 func index(t *testing.T, fsys fstest.MapFS, excludes []string) (*project.Index, []string) {
 	t.Helper()
-	a, err := composer.Load(fsys, noEnv)
+	root := rooted(fsys)
+	a, err := composer.Load(composer.Host{FS: root, LookupEnv: noEnv}, projectDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	files, err := project.Sources(fsys, a, excludes)
+	files, err := project.Workspace{FS: root, Dir: projectDir, Autoload: a, Excludes: excludes}.Sources()
 	if err != nil {
 		t.Fatal(err)
 	}
 	x := project.New(a)
-	if err := x.Parse(fsys, files, token.Latest); err != nil {
+	if err := x.Parse(root, files, token.Latest); err != nil {
 		t.Fatal(err)
 	}
 	return x, files
@@ -53,7 +73,7 @@ func pathOf[S any](d project.Decl[S], ok bool) string {
 	if !ok {
 		return "none"
 	}
-	return d.Path
+	return strings.TrimPrefix(d.Path, projectDir+"/")
 }
 
 func TestIndex(t *testing.T) {
@@ -62,7 +82,7 @@ func TestIndex(t *testing.T) {
 		"aliases.php", "helpers.php", "lib/conditional.php", "lib/inc.php", "lib/one.php", "lib/sibling.php",
 		"lib/two.php", "polyfill.php", "src/Misplaced.php", "src/User.php", "stubs.php",
 	}
-	if !slices.Equal(files, wantFiles) || x.Len() != len(wantFiles) {
+	if !slices.Equal(files, abs(wantFiles...)) || x.Len() != len(wantFiles) {
 		t.Errorf("sources %q, indexed %d", files, x.Len())
 	}
 	for _, c := range []struct {
@@ -91,7 +111,7 @@ func TestIndex(t *testing.T) {
 			t.Errorf("%s: %s, want %s", c.what, c.got, c.want)
 		}
 	}
-	if got, ok := x.AutoloadFile(`App\User`); !ok || got != "src/User.php" {
+	if got, ok := x.AutoloadFile(`App\User`); !ok || got != abs("src/User.php")[0] {
 		t.Errorf("autoload file of App\\User: %q %t", got, ok)
 	}
 	if got, ok := x.AutoloadFile(`App\Other`); ok {
@@ -109,23 +129,23 @@ func TestIndex(t *testing.T) {
 			t.Errorf("%s: %q, want %q", what, got, want)
 		}
 	}
-	check("includes of helpers", x.Includes("helpers.php"), []string{"lib/inc.php"})
-	check("includes of inc", x.Includes("lib/inc.php"), []string{"lib/sibling.php"})
-	check("included by", x.IncludedBy("lib/inc.php"), []string{"helpers.php"})
+	check("includes of helpers", x.Includes(abs("helpers.php")[0]), abs("lib/inc.php"))
+	check("includes of inc", x.Includes(abs("lib/inc.php")[0]), abs("lib/sibling.php"))
+	check("included by", x.IncludedBy(abs("lib/inc.php")[0]), abs("helpers.php"))
 
-	x.Remove("lib/two.php")
+	x.Remove(abs("lib/two.php")[0])
 	check("after remove", []string{pathOf(x.Class("Dup"))}, []string{"lib/one.php"})
-	changed := fstest.MapFS{"helpers.php": file(`<?php function helper2() {}`)}
-	if err := x.Parse(changed, []string{"helpers.php"}, token.Latest); err != nil {
+	changed := rooted(fstest.MapFS{"helpers.php": file(`<?php function helper2() {}`)})
+	if err := x.Parse(changed, abs("helpers.php"), token.Latest); err != nil {
 		t.Fatal(err)
 	}
 	check("after update", []string{pathOf(x.Function("helper")), pathOf(x.Function("helper2"))}, []string{"none", "helpers.php"})
-	check("included by after update", x.IncludedBy("lib/inc.php"), nil)
+	check("included by after update", x.IncludedBy(abs("lib/inc.php")[0]), nil)
 }
 
 func TestWithoutComposer(t *testing.T) {
-	fsys := fstest.MapFS{"a.php": file(`<?php class A {}`), "vendor/b.php": file(`<?php class B {}`)}
-	files, err := project.Sources(fsys, nil, nil)
+	fsys := rooted(fstest.MapFS{"a.php": file(`<?php class A {}`), "vendor/b.php": file(`<?php class B {}`)})
+	files, err := project.Workspace{FS: fsys, Dir: projectDir}.Sources()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,8 +163,42 @@ func TestWithoutComposer(t *testing.T) {
 
 func TestParseReportsUnreadableFiles(t *testing.T) {
 	x := project.New(nil)
-	err := x.Parse(fstest.MapFS{"a.php": file(`<?php class A {}`)}, []string{"a.php", "gone.php"}, token.Latest)
+	err := x.Parse(rooted(fstest.MapFS{"a.php": file(`<?php class A {}`)}), abs("a.php", "gone.php"), token.Latest)
 	if err == nil || pathOf(x.Class("A")) != "a.php" {
 		t.Errorf("error %v, A in %s", err, pathOf(x.Class("A")))
+	}
+}
+
+func TestVendorOutsideTheProject(t *testing.T) {
+	const prologue = "<?php $vendorDir = dirname(__DIR__); return array("
+	fsys := fstest.MapFS{
+		"proj/composer.json": file(`{"config": {"vendor-dir": "../shared/vendor"}}`),
+		"proj/app.php":       file(`<?php new Acme\Thing;`),
+		"shared/vendor/composer/autoload_psr4.php":       file(prologue + `'Acme\\' => array($vendorDir . '/acme/src'));`),
+		"shared/vendor/composer/autoload_namespaces.php": file(prologue + ");"),
+		"shared/vendor/composer/autoload_classmap.php":   file(prologue + ");"),
+		"shared/vendor/composer/autoload_files.php":      file(prologue + ");"),
+		"shared/vendor/composer/autoload_real.php":       file("<?php"),
+		"shared/vendor/acme/src/Thing.php":               file(`<?php namespace Acme; class Thing {}`),
+		"shared/vendor/acme/tests/ThingTest.php":         file(`<?php class ThingTest {}`),
+	}
+	a, err := composer.Load(composer.Host{FS: fsys, LookupEnv: noEnv}, projectDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := project.Workspace{FS: fsys, Dir: projectDir, Autoload: a}.Sources()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"/proj/app.php", "/shared/vendor/acme/src/Thing.php"}
+	if !slices.Equal(files, want) {
+		t.Errorf("sources %q, want %q", files, want)
+	}
+	x := project.New(a)
+	if err := x.Parse(fsys, files, token.Latest); err != nil {
+		t.Fatal(err)
+	}
+	if d, ok := x.Class(`Acme\Thing`); !ok || d.Path != want[1] {
+		t.Errorf("Acme\\Thing in %q", d.Path)
 	}
 }

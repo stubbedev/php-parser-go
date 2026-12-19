@@ -15,7 +15,6 @@ const (
 	pathSeparator  = token.TextPathSeparator
 	classSeparator = string(rune(token.CharBackslash))
 	pearSeparator  = string(rune(token.CharUnderscore))
-	currentDir     = token.TextCurrentDir
 )
 
 func (a *Autoload) Candidates(class string) iter.Seq[string] {
@@ -108,10 +107,7 @@ func (a *Autoload) ClassesAt(file string) []string {
 }
 
 func within(dir, file string) (string, bool) {
-	if dir == currentDir {
-		return file, true
-	}
-	return strings.CutPrefix(file, dir+pathSeparator)
+	return strings.CutPrefix(file, strings.TrimSuffix(dir, pathSeparator)+pathSeparator)
 }
 
 func psr4Class(prefix, dir, stem string) (string, bool) {
@@ -182,7 +178,7 @@ func coveredBy(kept map[string]bool, p string) bool {
 		if kept[dir] {
 			return true
 		}
-		if dir == currentDir || dir == pathSeparator {
+		if dir == pathSeparator {
 			return false
 		}
 	}

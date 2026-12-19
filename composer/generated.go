@@ -9,6 +9,7 @@ import (
 
 	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/consteval"
+	"github.com/stubbedev/php-parser-go/internal/hostfs"
 	"github.com/stubbedev/php-parser-go/names"
 	"github.com/stubbedev/php-parser-go/parser"
 	"github.com/stubbedev/php-parser-go/token"
@@ -19,6 +20,7 @@ const (
 	psr0File            = "autoload_namespaces.php"
 	classMapFile        = "autoload_classmap.php"
 	filesFile           = "autoload_files.php"
+	includePathsFile    = "include_paths.php"
 	realFile            = "autoload_real.php"
 	authoritativeMethod = "setClassMapAuthoritative"
 )
@@ -53,13 +55,16 @@ func (a *Autoload) readGenerated(fsys fs.FS, dir string) error {
 	if err := g.files(a); err != nil {
 		return err
 	}
+	if err := g.includePaths(a); err != nil {
+		return err
+	}
 	a.authoritative, err = g.authoritative()
 	return err
 }
 
 func (g generated) evaluate(file string, read func(tree *ast.File, src string, table *names.Table) error) error {
 	name := path.Join(g.dir, file)
-	data, err := fs.ReadFile(g.fsys, name)
+	data, err := hostfs.ReadFile(g.fsys, name)
 	if err != nil {
 		return fmt.Errorf(errReading, name, err)
 	}
@@ -145,6 +150,24 @@ func (g generated) files(a *Autoload) error {
 			return g.badEntry(filesFile, item.Key)
 		}
 		a.files = append(a.files, file)
+	}
+	return nil
+}
+
+func (g generated) includePaths(a *Autoload) error {
+	m, err := g.array(includePathsFile)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, item := range m.Items() {
+		dir, ok := g.path(item.Value)
+		if !ok {
+			return g.badEntry(includePathsFile, item.Key)
+		}
+		a.includePaths = append(a.includePaths, dir)
 	}
 	return nil
 }

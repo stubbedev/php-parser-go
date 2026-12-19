@@ -26,7 +26,10 @@ func TestCandidatesMatchComposer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := load(t, os.DirFS(root), noEnv)
+	a, err := composer.Load(composer.Host{FS: os.DirFS("/"), LookupEnv: func(string) (string, bool) { return "", false }}, root)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if a.Source() != composer.Generated {
 		t.Fatalf("read the %s, want the generated maps", a.Source())
 	}
@@ -46,8 +49,8 @@ func TestCandidatesMatchComposer(t *testing.T) {
 		}
 		got := ""
 		for c := range a.Candidates(class) {
-			if _, err := os.Stat(filepath.Join(root, c)); err == nil {
-				got = filepath.Join(root, c)
+			if _, err := os.Stat(c); err == nil {
+				got = c
 				break
 			}
 		}

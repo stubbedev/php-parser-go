@@ -5,9 +5,16 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
+	"strings"
+
+	"github.com/stubbedev/php-parser-go/internal/hostfs"
+	"github.com/stubbedev/php-parser-go/token"
 )
 
-type Env func(name string) (string, bool)
+type Host struct {
+	FS        fs.FS
+	LookupEnv func(name string) (string, bool)
+}
 
 type Source uint8
 
@@ -24,9 +31,19 @@ func (s Source) String() string { return sourceNames[s] }
 const (
 	manifestEnv      = "COMPOSER"
 	vendorDirEnv     = "COMPOSER_VENDOR_DIR"
+	homeEnv          = "COMPOSER_HOME"
+	userHomeEnv      = "HOME"
+	xdgConfigEnv     = "XDG_CONFIG_HOME"
+	xdgConfigDir     = ".config"
+	xdgComposerDir   = "composer"
+	legacyHomeDir    = ".composer"
+	globalConfig     = "config.json"
 	defaultManifest  = "composer.json"
 	defaultVendorDir = "vendor"
 	generatedDir     = "composer"
+	homePlaceholder  = "{$home}"
+	userHomePrefix   = "~" + token.TextPathSeparator
+	envPrefix        = "$"
 )
 
 type rule struct {
@@ -36,6 +53,7 @@ type rule struct {
 
 type Autoload struct {
 	source        Source
+	dir           string
 	vendorDir     string
 	authoritative bool
 	psr4          []rule
@@ -47,34 +65,89 @@ type Autoload struct {
 	classesByFile map[string][]string
 	classPaths    []string
 	files         []string
+	includePaths  []string
 }
 
-func Load(fsys fs.FS, env Env) (*Autoload, error) {
-	name := defaultManifest
-	if v, ok := env(manifestEnv); ok && v != "" {
-		name = path.Clean(v)
+type loader struct {
+	host Host
+	dir  string
+}
+
+func (l loader) env(name string) (string, bool) {
+	v, ok := l.host.LookupEnv(name)
+	return v, ok && v != ""
+}
+
+func (l loader) home() (string, bool) {
+	if v, ok := l.env(homeEnv); ok {
+		return l.expand(v, l.dir), true
 	}
-	m, err := readManifest(fsys, name)
+	user, ok := l.env(userHomeEnv)
+	if !ok {
+		return "", false
+	}
+	xdg, ok := l.env(xdgConfigEnv)
+	if !ok {
+		xdg = path.Join(user, xdgConfigDir)
+	}
+	for _, dir := range []string{path.Join(xdg, xdgComposerDir), path.Join(user, legacyHomeDir)} {
+		if hostfs.IsDir(l.host.FS, dir) {
+			return dir, true
+		}
+	}
+	return "", false
+}
+
+func (l loader) expand(p, base string) string {
+	if rest, ok := strings.CutPrefix(p, userHomePrefix); ok {
+		if user, ok := l.env(userHomeEnv); ok {
+			p = path.Join(user, rest)
+		}
+	}
+	if rest, ok := strings.CutPrefix(p, envPrefix); ok {
+		name, tail, _ := strings.Cut(rest, token.TextPathSeparator)
+		if v, ok := l.env(name); ok {
+			p = path.Join(v, tail)
+		}
+	}
+	if path.IsAbs(p) {
+		return path.Clean(p)
+	}
+	return path.Join(base, p)
+}
+
+func (l loader) setting(p, base string) string {
+	if strings.Contains(p, homePlaceholder) {
+		if home, ok := l.home(); ok {
+			p = strings.ReplaceAll(p, homePlaceholder, home)
+		}
+	}
+	return l.expand(p, base)
+}
+
+func Load(host Host, dir string) (*Autoload, error) {
+	if !path.IsAbs(dir) {
+		return nil, fmt.Errorf(errNotAbsolute, dir)
+	}
+	l := loader{host, path.Clean(dir)}
+	name := path.Join(l.dir, defaultManifest)
+	if v, ok := l.env(manifestEnv); ok {
+		name = l.expand(v, l.dir)
+	}
+	m, err := readManifest(host.FS, name)
 	if err != nil {
 		return nil, err
 	}
 	root := path.Dir(name)
-	vendor := m.Config.VendorDir
-	if v, ok := env(vendorDirEnv); ok && v != "" {
-		vendor = v
+	vendor, err := l.vendorDir(m)
+	if err != nil {
+		return nil, err
 	}
-	if vendor == "" {
-		vendor = defaultVendorDir
+	a := &Autoload{
+		dir: root, vendorDir: l.setting(vendor, root),
+		psr4At: map[string]int{}, classMap: map[string]string{}, classesByFile: map[string][]string{},
 	}
-	if path.IsAbs(vendor) {
-		return nil, fmt.Errorf(errVendorOutside, vendor)
-	}
-	vendor = path.Join(root, vendor)
-	if !fs.ValidPath(vendor) {
-		return nil, fmt.Errorf(errVendorOutside, vendor)
-	}
-	a := &Autoload{vendorDir: vendor, psr4At: map[string]int{}, classMap: map[string]string{}, classesByFile: map[string][]string{}}
-	switch err := a.readGenerated(fsys, path.Join(vendor, generatedDir)); {
+	switch err := a.readGenerated(host.FS, path.Join(a.vendorDir, generatedDir)); {
 	case errors.Is(err, errNotGenerated):
 		a.source = Manifest
 		a.addManifest(root, m)
@@ -84,9 +157,34 @@ func Load(fsys fs.FS, env Env) (*Autoload, error) {
 	return a, nil
 }
 
-func (a *Autoload) Source() Source      { return a.source }
-func (a *Autoload) VendorDir() string   { return a.vendorDir }
-func (a *Autoload) Authoritative() bool { return a.authoritative }
+func (l loader) vendorDir(m manifest) (string, error) {
+	if v, ok := l.env(vendorDirEnv); ok {
+		return v, nil
+	}
+	if m.Config.VendorDir != "" {
+		return m.Config.VendorDir, nil
+	}
+	home, ok := l.home()
+	if !ok {
+		return defaultVendorDir, nil
+	}
+	g, err := readManifest(l.host.FS, path.Join(home, globalConfig))
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return defaultVendorDir, nil
+	case err != nil:
+		return "", err
+	case g.Config.VendorDir != "":
+		return g.Config.VendorDir, nil
+	}
+	return defaultVendorDir, nil
+}
+
+func (a *Autoload) Source() Source         { return a.source }
+func (a *Autoload) Dir() string            { return a.dir }
+func (a *Autoload) VendorDir() string      { return a.vendorDir }
+func (a *Autoload) Authoritative() bool    { return a.authoritative }
+func (a *Autoload) IncludePaths() []string { return append([]string(nil), a.includePaths...) }
 
 func (a *Autoload) addPSR4(prefix string, dirs []string) {
 	if prefix == "" {

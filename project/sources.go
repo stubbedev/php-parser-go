@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/stubbedev/php-parser-go/composer"
+	"github.com/stubbedev/php-parser-go/internal/hostfs"
 	"github.com/stubbedev/php-parser-go/names"
 	"github.com/stubbedev/php-parser-go/parser"
 	"github.com/stubbedev/php-parser-go/symbols"
@@ -19,19 +20,28 @@ import (
 
 const (
 	phpExtension   = token.TextSourceExtension
-	workspaceRoot  = token.TextCurrentDir
 	pathSeparator  = token.TextPathSeparator
 	classSeparator = string(rune(token.CharBackslash))
 )
 
-func Sources(fsys fs.FS, autoload *composer.Autoload, excludes []string) ([]string, error) {
-	skip := make(map[string]bool, len(excludes)+1)
-	for _, e := range excludes {
+type Workspace struct {
+	FS       fs.FS
+	Dir      string
+	Autoload *composer.Autoload
+	Excludes []string
+}
+
+func (w Workspace) Sources() ([]string, error) {
+	skip := make(map[string]bool, len(w.Excludes)+1)
+	for _, e := range w.Excludes {
+		if !path.IsAbs(e) {
+			e = path.Join(w.Dir, e)
+		}
 		skip[path.Clean(e)] = true
 	}
 	var files []string
 	walk := func(root string) error {
-		return fs.WalkDir(fsys, root, func(p string, d fs.DirEntry, err error) error {
+		return hostfs.WalkDir(w.FS, root, func(p string, d fs.DirEntry, err error) error {
 			switch {
 			case err != nil:
 				return fmt.Errorf(errWalking, p, err)
@@ -43,17 +53,17 @@ func Sources(fsys fs.FS, autoload *composer.Autoload, excludes []string) ([]stri
 			return nil
 		})
 	}
-	if autoload != nil {
-		skip[autoload.VendorDir()] = true
+	if w.Autoload != nil {
+		skip[w.Autoload.VendorDir()] = true
 	}
-	if err := walk(workspaceRoot); err != nil {
+	if err := walk(w.Dir); err != nil {
 		return nil, err
 	}
-	if autoload != nil {
-		vendor := autoload.VendorDir()
+	if w.Autoload != nil {
+		vendor := w.Autoload.VendorDir()
 		delete(skip, vendor)
-		for _, root := range autoload.Roots() {
-			if !strings.HasPrefix(root, vendor+pathSeparator) {
+		for _, root := range w.Autoload.Roots() {
+			if strings.HasPrefix(root, w.Dir+pathSeparator) && !strings.HasPrefix(root, vendor+pathSeparator) {
 				continue
 			}
 			if err := walk(root); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -102,7 +112,7 @@ func (x *Index) Parse(fsys fs.FS, files []string, version token.Version) error {
 }
 
 func build(fsys fs.FS, name string, version token.Version) (*symbols.Table, error) {
-	data, err := fs.ReadFile(fsys, name)
+	data, err := hostfs.ReadFile(fsys, name)
 	if err != nil {
 		return nil, fmt.Errorf(errReading, name, err)
 	}

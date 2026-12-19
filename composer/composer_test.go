@@ -4,26 +4,42 @@ import (
 	"errors"
 	"io/fs"
 	"slices"
+	"strings"
 	"testing"
 	"testing/fstest"
 
 	"github.com/stubbedev/php-parser-go/composer"
 )
 
-func env(vars map[string]string) composer.Env {
-	return func(name string) (string, bool) {
+const projectDir = "/proj"
+
+func host(fsys fstest.MapFS, vars map[string]string) composer.Host {
+	rooted := fstest.MapFS{}
+	for name, f := range fsys {
+		if rest, ok := strings.CutPrefix(name, "/"); ok {
+			rooted[rest] = f
+			continue
+		}
+		rooted[projectDir[1:]+"/"+name] = f
+	}
+	return composer.Host{FS: rooted, LookupEnv: func(name string) (string, bool) {
 		v, ok := vars[name]
 		return v, ok
-	}
+	}}
 }
 
-var noEnv = env(nil)
+func abs(p string) string {
+	if p == "" || strings.HasPrefix(p, "/") {
+		return p
+	}
+	return projectDir + "/" + p
+}
 
 func file(s string) *fstest.MapFile { return &fstest.MapFile{Data: []byte(s)} }
 
-func load(t *testing.T, fsys fs.FS, e composer.Env) *composer.Autoload {
+func load(t *testing.T, fsys fstest.MapFS, vars map[string]string) *composer.Autoload {
 	t.Helper()
-	a, err := composer.Load(fsys, e)
+	a, err := composer.Load(host(fsys, vars), projectDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,6 +51,15 @@ func check(t *testing.T, what string, got, want []string) {
 	if !slices.Equal(got, want) && (len(got) > 0 || len(want) > 0) {
 		t.Errorf("%s:\n got %q\nwant %q", what, got, want)
 	}
+}
+
+func checkPaths(t *testing.T, what string, got, want []string) {
+	t.Helper()
+	full := make([]string, len(want))
+	for i, w := range want {
+		full[i] = abs(w)
+	}
+	check(t, what, got, full)
 }
 
 const manifest = `{
@@ -51,8 +76,8 @@ const manifest = `{
 }`
 
 func TestManifest(t *testing.T) {
-	a := load(t, fstest.MapFS{"composer.json": file(manifest)}, noEnv)
-	if a.Source() != composer.Manifest || a.VendorDir() != "vendor" || a.Authoritative() {
+	a := load(t, fstest.MapFS{"composer.json": file(manifest)}, nil)
+	if a.Source() != composer.Manifest || a.VendorDir() != abs("vendor") || a.Authoritative() {
 		t.Errorf("source %s, vendor %s, authoritative %t", a.Source(), a.VendorDir(), a.Authoritative())
 	}
 	for class, want := range map[string][]string{
@@ -65,10 +90,10 @@ func TestManifest(t *testing.T) {
 		`App\Models\User`:     {"src/Models/User.php", "fallback/App/Models/User.php"},
 		`App\Http\Sub\Action`: {"http/Sub/Action.php", "src/Http/Sub/Action.php", "src/Http/Sub/Action.php", "fallback/App/Http/Sub/Action.php"},
 	} {
-		check(t, class, slices.Collect(a.Candidates(class)), want)
+		checkPaths(t, class, slices.Collect(a.Candidates(class)), want)
 	}
-	check(t, "files", a.Files(), []string{"helpers.php", "tests/helpers.php"})
-	check(t, "roots", a.Roots(), []string{"Kernel.php", "database", "fallback", "helpers.php", "http", "lib", "old", "src", "tests"})
+	checkPaths(t, "files", a.Files(), []string{"helpers.php", "tests/helpers.php"})
+	checkPaths(t, "roots", a.Roots(), []string{"Kernel.php", "database", "fallback", "helpers.php", "http", "lib", "old", "src", "tests"})
 	for file, want := range map[string][]string{
 		"src/Http/Kernel.php":    {`App\Http\Kernel`},
 		"http/Kernel.php":        {`App\Http\Kernel`},
@@ -79,7 +104,7 @@ func TestManifest(t *testing.T) {
 		"old/Old/A/B.php":        {`Old\A\B`, `Old\A_B`},
 		"fallback/X/Y.php":       {`X\Y`},
 	} {
-		check(t, file, a.ClassesAt(file), want)
+		check(t, file, a.ClassesAt(abs(file)), want)
 	}
 }
 
@@ -99,13 +124,38 @@ func TestLocations(t *testing.T) {
 		{"env manifest", fstest.MapFS{"sub/app.json": file(manifest)}, map[string]string{"COMPOSER": "sub/app.json"}, "sub/vendor", composer.Manifest, "sub/src/A.php"},
 		{"generated", generatedFS("vendor", generatedPSR4, ""), nil, "vendor", composer.Generated, "src/A.php"},
 		{"generated elsewhere", generatedFS("lib/deps", generatedPSR4, `{"config": {"vendor-dir": "lib/deps"}}`), nil, "lib/deps", composer.Generated, "lib/src/A.php"},
+		{"outside the project", generatedFS("/shared/vendor", generatedPSR4, `{"config": {"vendor-dir": "../shared/vendor"}}`), nil, "/shared/vendor", composer.Generated, "/shared/src/A.php"},
+		{"absolute", generatedFS("/opt/vendor", generatedPSR4, ""), map[string]string{"COMPOSER_VENDOR_DIR": "/opt/vendor"}, "/opt/vendor", composer.Generated, "/opt/src/A.php"},
+		{"home", fstest.MapFS{"composer.json": file(`{"config": {"vendor-dir": "~/deps"}}`)}, map[string]string{"HOME": "/home/u"}, "/home/u/deps", composer.Manifest, ""},
+		{"env var", fstest.MapFS{"composer.json": file(`{"config": {"vendor-dir": "$SHARED/deps"}}`)}, map[string]string{"SHARED": "/srv"}, "/srv/deps", composer.Manifest, ""},
+		{"global xdg", withGlobal("/home/u/.config/composer/config.json", `{"config": {"vendor-dir": "xdg"}}`), map[string]string{"HOME": "/home/u"}, "xdg", composer.Manifest, ""},
+		{"global xdg env", withGlobal("/cfg/composer/config.json", `{"config": {"vendor-dir": "xdg-env"}}`), map[string]string{"HOME": "/home/u", "XDG_CONFIG_HOME": "/cfg"}, "xdg-env", composer.Manifest, ""},
+		{"global legacy", withGlobal("/home/u/.composer/config.json", `{"config": {"vendor-dir": "legacy"}}`), map[string]string{"HOME": "/home/u"}, "legacy", composer.Manifest, ""},
+		{"global env", withGlobal("/c/config.json", `{"config": {"vendor-dir": "{$home}/deps"}}`), map[string]string{"COMPOSER_HOME": "/c"}, "/c/deps", composer.Manifest, ""},
+		{"project over global", withGlobal("/c/config.json", `{"config": {"vendor-dir": "global"}}`, `{"config": {"vendor-dir": "local"}}`), map[string]string{"COMPOSER_HOME": "/c"}, "local", composer.Manifest, ""},
 	} {
-		a := load(t, c.fsys, env(c.env))
+		a := load(t, c.fsys, c.env)
 		first, _ := firstOf(a, `App\A`)
-		if a.VendorDir() != c.vendor || a.Source() != c.source || first != c.first {
+		if a.VendorDir() != abs(c.vendor) || a.Source() != c.source || first != abs(c.first) {
 			t.Errorf("%s: vendor %s, source %s, first %q", c.name, a.VendorDir(), a.Source(), first)
 		}
 	}
+}
+
+func withGlobal(config, global string, project ...string) fstest.MapFS {
+	manifest := "{}"
+	if len(project) > 0 {
+		manifest = project[0]
+	}
+	return fstest.MapFS{"composer.json": file(manifest), config: file(global)}
+}
+
+func TestIncludePaths(t *testing.T) {
+	a := load(t, fstest.MapFS{"composer.json": file(`{"include-path": ["lib/", "/usr/share/php"]}`)}, nil)
+	checkPaths(t, "manifest", a.IncludePaths(), []string{"lib", "/usr/share/php"})
+	fsys := generatedFS("vendor", "<?php return array();", "")
+	fsys["vendor/composer/include_paths.php"] = file("<?php $vendorDir = dirname(__DIR__); return array($vendorDir . '/pear/pear');")
+	checkPaths(t, "generated", load(t, fsys, nil).IncludePaths(), []string{"vendor/pear/pear"})
 }
 
 func firstOf(a *composer.Autoload, class string) (string, bool) {
@@ -146,24 +196,24 @@ func TestGenerated(t *testing.T) {
 	fsys["vendor/composer/autoload_files.php"] = file(prologue + `    '0e6d7bf4a5811bfa5cf40c5ccd6fae6a' => $vendorDir . '/symfony/polyfill-mbstring/bootstrap.php',
     'a4a119a56e50fbb293281d9a48007e0e' => $baseDir . '/app/helpers.php',
 );`)
-	a := load(t, fsys, noEnv)
-	check(t, "kernel", slices.Collect(a.Candidates(`App\Kernel`)), []string{"app/Kernel.php"})
-	check(t, "user", slices.Collect(a.Candidates(`App\User`)), []string{"app/User.php", "vendor/acme/app/src/User.php", "fallback/App/User.php"})
-	check(t, "twig", slices.Collect(a.Candidates(`Twig_Environment`)), []string{"fallback/Twig_Environment.php", "vendor/twig/twig/lib/Twig/Environment.php"})
-	check(t, "files", a.Files(), []string{"vendor/symfony/polyfill-mbstring/bootstrap.php", "app/helpers.php"})
-	check(t, "roots", a.Roots(), []string{
+	a := load(t, fsys, nil)
+	checkPaths(t, "kernel", slices.Collect(a.Candidates(`App\Kernel`)), []string{"app/Kernel.php"})
+	checkPaths(t, "user", slices.Collect(a.Candidates(`App\User`)), []string{"app/User.php", "vendor/acme/app/src/User.php", "fallback/App/User.php"})
+	checkPaths(t, "twig", slices.Collect(a.Candidates(`Twig_Environment`)), []string{"fallback/Twig_Environment.php", "vendor/twig/twig/lib/Twig/Environment.php"})
+	checkPaths(t, "files", a.Files(), []string{"vendor/symfony/polyfill-mbstring/bootstrap.php", "app/helpers.php"})
+	checkPaths(t, "roots", a.Roots(), []string{
 		"app", "fallback", "vendor/acme/app/src", "vendor/acme/lib/src", "vendor/composer/InstalledVersions.php",
 		"vendor/symfony/polyfill-mbstring/bootstrap.php", "vendor/symfony/polyfill-php80/Resources/stubs/Attribute.php", "vendor/twig/twig/lib",
 	})
-	check(t, "classes at", a.ClassesAt("app/Kernel.php"), []string{`App\Kernel`})
+	check(t, "classes at", a.ClassesAt(abs("app/Kernel.php")), []string{`App\Kernel`})
 
 	fsys["vendor/composer/autoload_real.php"] = file("<?php class Init { static function getLoader() {\n$loader->setClassMapAuthoritative(true);\n} }")
-	a = load(t, fsys, noEnv)
+	a = load(t, fsys, nil)
 	if !a.Authoritative() {
 		t.Error("not authoritative")
 	}
-	check(t, "authoritative kernel", slices.Collect(a.Candidates(`App\Kernel`)), []string{"app/Kernel.php"})
-	check(t, "authoritative user", slices.Collect(a.Candidates(`App\User`)), nil)
+	checkPaths(t, "authoritative kernel", slices.Collect(a.Candidates(`App\Kernel`)), []string{"app/Kernel.php"})
+	checkPaths(t, "authoritative user", slices.Collect(a.Candidates(`App\User`)), nil)
 }
 
 func TestLoadFails(t *testing.T) {
@@ -183,7 +233,7 @@ func TestLoadFails(t *testing.T) {
 		{"dynamic entry", dynamic, nil, composer.ErrFormat},
 		{"partly generated", partial, nil, fs.ErrNotExist},
 	} {
-		if _, err := composer.Load(c.fsys, env(c.env)); !errors.Is(err, c.want) {
+		if _, err := composer.Load(host(c.fsys, c.env), projectDir); !errors.Is(err, c.want) {
 			t.Errorf("%s: %v, want %v", c.name, err, c.want)
 		}
 	}
@@ -193,12 +243,14 @@ func TestLoadFails(t *testing.T) {
 		env  map[string]string
 	}{
 		{"invalid json", fstest.MapFS{"composer.json": file("{")}, nil},
-		{"vendor outside", fstest.MapFS{"composer.json": file(`{"config": {"vendor-dir": "../vendor"}}`)}, nil},
-		{"absolute vendor", fstest.MapFS{"composer.json": file("{}")}, map[string]string{"COMPOSER_VENDOR_DIR": "/opt/vendor"}},
+		{"bad global config", withGlobal("/c/config.json", "{"), map[string]string{"COMPOSER_HOME": "/c"}},
 		{"bad psr-4", fstest.MapFS{"composer.json": file(`{"autoload": {"psr-4": {"A\\": 1}}}`)}, nil},
 	} {
-		if _, err := composer.Load(c.fsys, env(c.env)); err == nil {
+		if _, err := composer.Load(host(c.fsys, c.env), projectDir); err == nil {
 			t.Errorf("%s: loaded", c.name)
 		}
+	}
+	if _, err := composer.Load(host(fstest.MapFS{"composer.json": file("{}")}, nil), "proj"); err == nil {
+		t.Error("loaded a relative project dir")
 	}
 }
