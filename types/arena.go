@@ -88,7 +88,7 @@ func (a *Arena) Freeze() {
 
 func (a *Arena) Len() int { return len(a.nodes) - 1 }
 
-func (a *Arena) at(id ID) Type { return Type{a, id} }
+func (a *Arena) Type(id ID) Type { return Type{a, id} }
 
 func (a *Arena) str(at, length uint32) string { return packed.Text(a.text[at : at+length]) }
 
@@ -127,14 +127,14 @@ func (a *Arena) add(n node) Type {
 		if layouts[n.kind].has(listCD) && n.c+n.d == uint32(len(a.lists)) {
 			a.lists = a.lists[:n.c]
 		}
-		return a.at(id)
+		return a.Type(id)
 	}
 	id := ID(len(a.nodes))
 	a.nodes = append(a.nodes, n)
 	if _, ok := a.seen[h]; !ok {
 		a.seen[h] = id
 	}
-	return a.at(id)
+	return a.Type(id)
 }
 
 func (a *Arena) own(t Type) ID {
@@ -169,13 +169,13 @@ func (a *Arena) Import(t Type) Type {
 	n := src
 	f := layouts[n.kind]
 	if f.has(typeA) {
-		n.a = uint32(a.own(t.a.at(ID(src.a))))
+		n.a = uint32(a.own(t.a.Type(ID(src.a))))
 	}
 	if f.has(typeB) {
-		n.b = uint32(a.own(t.a.at(ID(src.b))))
+		n.b = uint32(a.own(t.a.Type(ID(src.b))))
 	}
 	if f.has(typeE) {
-		n.e = uint32(a.own(t.a.at(ID(src.e))))
+		n.e = uint32(a.own(t.a.Type(ID(src.e))))
 	}
 	if f.has(textAB) {
 		n.a, n.b = a.intern(t.a.str(src.a, src.b))
@@ -188,7 +188,7 @@ func (a *Arena) Import(t Type) Type {
 	}
 	mark := len(a.scratch)
 	for _, child := range t.a.list(src) {
-		id := a.own(t.a.at(child))
+		id := a.own(t.a.Type(child))
 		a.scratch = append(a.scratch, id)
 	}
 	out := a.withIDs(n, a.scratch[mark:])

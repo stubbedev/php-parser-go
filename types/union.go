@@ -42,28 +42,28 @@ func (a *Arena) Union(ts ...Type) Type {
 	case 0:
 		return Type{}
 	case 1:
-		return a.at(atoms[0])
+		return a.Type(atoms[0])
 	}
-	slices.SortFunc(atoms, func(x, y ID) int { return Compare(a.at(x), a.at(y)) })
+	slices.SortFunc(atoms, func(x, y ID) int { return Compare(a.Type(x), a.Type(y)) })
 	return a.withIDs(node{kind: KindUnion}, atoms)
 }
 
 func (a *Arena) insert(mark int, x Type) {
 	norm := a.normalizer()
 	for _, id := range a.scratch[mark:] {
-		if norm.Contains(a.at(id), x) {
+		if norm.Contains(a.Type(id), x) {
 			return
 		}
 	}
 	kept := a.scratch[:mark]
 	for _, id := range a.scratch[mark:] {
-		if !norm.Contains(x, a.at(id)) {
+		if !norm.Contains(x, a.Type(id)) {
 			kept = append(kept, id)
 		}
 	}
 	a.scratch = kept
 	for i := mark; i < len(a.scratch); i++ {
-		merged, ok := a.merge(a.at(a.scratch[i]), x)
+		merged, ok := a.merge(a.Type(a.scratch[i]), x)
 		if !ok {
 			continue
 		}
@@ -264,7 +264,7 @@ func (a *Arena) literalRange(mark int) Type {
 	r := Range{HasMin: true, HasMax: true}
 	first := true
 	for _, id := range a.scratch[mark:] {
-		t := a.at(id)
+		t := a.Type(id)
 		if t.Kind() != KindIntLit {
 			continue
 		}
@@ -280,7 +280,7 @@ func (a *Arena) literalRange(mark int) Type {
 func (a *Arena) commonFlags(mark int) StringFlags {
 	common := ^StringFlags(0)
 	for _, id := range a.scratch[mark:] {
-		if t := a.at(id); t.Kind() == KindStringLit {
+		if t := a.Type(id); t.Kind() == KindStringLit {
 			common &= literalFlags(t.Literal())
 		}
 	}
