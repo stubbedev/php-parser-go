@@ -34,6 +34,7 @@ const (
 	shownPerSide     = 3
 	excerptLength    = 70
 	excerptEllipsis  = "…"
+	excerptFormat    = "%q"
 )
 
 func NikicPHP(t testing.TB) PHP {
@@ -101,11 +102,11 @@ func LineDiff(src, got, want string) string {
 func excerpt(src, line string) string {
 	var start, end int
 	if _, err := fmt.Sscanf(line, spanFormat, &start, &end); err != nil || end > len(src) || start > end {
-		return ""
+		return token.TextNone
 	}
 	text := src[start:end]
 	if len(text) > excerptLength {
 		text = text[:excerptLength] + excerptEllipsis
 	}
-	return fmt.Sprintf("%q", text)
+	return fmt.Sprintf(excerptFormat, text)
 }

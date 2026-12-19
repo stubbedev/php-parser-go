@@ -1,0 +1,4 @@
+# Text in docBeforeSource, then the doc comment before the token it starts.
+"$a" "/** second */"
+"$b" ""
+"<?php" ""

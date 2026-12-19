@@ -1,0 +1,6 @@
+# An expression, then its string value and whether it has one.
+`'a\'b'` `a'b` true
+`"a\tb"` "a\tb" true
+`"a $b"` "" false
+`1` "" false
+`FOO` "" false

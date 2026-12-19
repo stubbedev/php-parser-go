@@ -153,11 +153,11 @@ func (a CallArg) Arg(i int) ast.Expr {
 func (a CallArg) ReceiverCall() (function, firstArg string, ok bool) {
 	call, isCall := ast.As[ast.Call](a.Receiver)
 	if !isCall || call.Args().Args().Len() == 0 {
-		return "", "", false
+		return token.TextNone, token.TextNone, false
 	}
 	function = ast.FunctionName(a.src, call)
 	firstArg, ok = ast.StringValue(call.Args().Args().At(0).Value(), a.src)
-	return function, firstArg, ok && function != ""
+	return function, firstArg, ok && function != token.TextNone
 }
 
 func CallAt(tree *ast.File, off uint32) (ast.Expr, ast.ArgList) {
@@ -295,24 +295,24 @@ func (cur cursor) tokenIn(from, to uint32, kind token.Kind) bool {
 func (cur cursor) classify(e ast.Expr) (value ArgValue, partial, text string, quote byte, ok bool) {
 	span := e.Span()
 	if e.IsNil() || ast.IsMissing(e) || cur.off <= span.Start {
-		return ArgEmpty, "", "", 0, true
+		return ArgEmpty, token.TextNone, token.TextNone, 0, true
 	}
 	switch e.Kind() {
 	case ast.KindLiteral:
 		tok := ast.Narrow[ast.Literal](e).Token()
 		closed := tok == token.ConstantString
 		if !closed && tok != token.EncapsedAndWhitespace || cur.off == span.End && closed {
-			return 0, "", "", 0, false
+			return 0, token.TextNone, token.TextNone, 0, false
 		}
 		return ArgString, cur.src[span.Start+1 : cur.off], cur.stringText(span, closed), cur.src[span.Start], true
 	case ast.KindInterpolatedString:
 		s := ast.Narrow[ast.InterpolatedString](e)
 		if s.Token() != token.DoubleQuote {
-			return 0, "", "", 0, false
+			return 0, token.TextNone, token.TextNone, 0, false
 		}
 		for _, part := range s.Parts().All() {
 			if part.Kind() != ast.KindStringPart && part.Span().Start < cur.off {
-				return 0, "", "", 0, false
+				return 0, token.TextNone, token.TextNone, 0, false
 			}
 		}
 		closed := span.End-span.Start > 1 && cur.src[span.End-1] == token.CharDoubleQuote
@@ -320,7 +320,7 @@ func (cur cursor) classify(e ast.Expr) (value ArgValue, partial, text string, qu
 	case ast.KindConstFetch:
 		return ArgName, cur.src[span.Start:cur.off], span.Text(cur.src), 0, true
 	}
-	return 0, "", "", 0, false
+	return 0, token.TextNone, token.TextNone, 0, false
 }
 
 func (cur cursor) stringText(span ast.Span, closed bool) string {

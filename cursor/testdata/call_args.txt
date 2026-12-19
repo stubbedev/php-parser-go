@@ -1,0 +1,17 @@
+# Name, code with the cursor at |, whether the cursor is in an array argument,
+# then the call kind, function, method, class, argument index, value kind,
+# partial value, whole value and quote of the argument there.
+"function" "\\config('a|" false function "config" "" "" 0 string "a" "a" "'"
+"callable variable" "$fn('a|')" false function "" "" "" 0 string "a" "a" "'"
+"dynamic method" "$x->$m('a|')" false method "" "" "" 0 string "a" "a" "'"
+"static method" "\\App\\Foo::bar(b|)" false static "" "bar" `App\Foo` 0 name "b" "b" ""
+"constructor" "new Foo(\n    'ab|c'\n)" false new "" "" "Foo" 0 string "ab" "abc" "'"
+"second argument" "f('a', '|')" false function "f" "" "" 1 string "" "" "'"
+"before the first argument" "f(|'a')" false function "f" "" "" 0 empty "" "" ""
+"before a later argument" "f('a', |'b')" false function "f" "" "" 1 empty "" "" ""
+"plain part of an interpolated string" "f(\"a|$b\")" false function "f" "" "" 0 string "a" "a$b" "\""
+"unclosed interpolated string" "f(\"ab|" false function "f" "" "" 0 string "ab" "ab" "\""
+"array after a skipped slot" "f([, 'a|'])" true function "f" "" "" 0 string "a" "a" "'"
+"array after its last item" "f(['a', |])" true function "f" "" "" 0 empty "" "" ""
+"space before a later argument" "f('a', | 'b')" false function "f" "" "" 1 empty "" "" ""
+"after the last argument and a comma" "f('a', |)" false function "f" "" "" 1 empty "" "" ""

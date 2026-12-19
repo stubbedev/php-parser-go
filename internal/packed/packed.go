@@ -3,6 +3,8 @@ package packed
 import (
 	"fmt"
 	"unsafe"
+
+	"github.com/stubbedev/php-parser-go/token"
 )
 
 const (
@@ -52,7 +54,7 @@ func Cut[S ~[]T, T any](dst *S, body []byte, n uint32) []byte {
 //nolint:gosec // The caller never writes the bytes again while the string is in use.
 func Text(body []byte) string {
 	if len(body) == 0 {
-		return ""
+		return token.TextNone
 	}
 	return unsafe.String(unsafe.SliceData(body), len(body))
 }

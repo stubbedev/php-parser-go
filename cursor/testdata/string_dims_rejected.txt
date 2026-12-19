@@ -1,0 +1,6 @@
+# Code with the cursor at | where no string dimension is read.
+"$a[$b]['k|"
+"$a[FOO|"
+"$a[1|]"
+"$a|"
+"$a['k']|"

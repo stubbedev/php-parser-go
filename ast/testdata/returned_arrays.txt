@@ -1,0 +1,6 @@
+# Source, then the item count of the array it returns, or -1 when it returns none.
+"<?php\n$a = 1;\nreturn ['a' => 1, 'b' => 2];\nreturn [];\n" 2
+"<?php\nreturn array('a');\n" 1
+"<?php\nreturn 1;\n" -1
+"<?php\nreturn;\n" -1
+"<?php\nfunction f() { return [1]; }\n" -1

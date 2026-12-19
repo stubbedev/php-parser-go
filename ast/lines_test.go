@@ -3,31 +3,47 @@ package ast
 import (
 	"slices"
 	"testing"
+
+	"github.com/stubbedev/php-parser-go/token"
+)
+
+const (
+	linesSource      = "ab\ncd\n\nef"
+	lineBreaksSource = "a\rb\r\nc\n\rd"
+	utf16Source      = "aé😀b\nx\r\ny"
+	errPosition      = "%d: %d:%d, want %v"
+	errLineStarts    = "line starts of %q: %v, want %v"
+	errEndOfLine     = "end of line %d: %d, want %d"
+	errEmptySource   = "empty source has one line, got %v"
+	errOffset        = "%d:%d: %d %v, want %d %v"
+	errUTF16Position = "position of %d: %d:%d, want %d:%d"
+	errUTF16Offset   = "offset of %d:%d: %d %v, want %d"
+	errUTF16OffsetIn = "offset of %d:%d: %d %v, want %d %v"
 )
 
 func TestLinesPosition(t *testing.T) {
-	lines := NewLines("ab\ncd\n\nef")
+	lines := NewLines(linesSource)
 	for offset, want := range map[uint32][2]int{0: {0, 0}, 2: {0, 2}, 3: {1, 0}, 5: {1, 2}, 6: {2, 0}, 7: {3, 0}, 9: {3, 2}} {
 		if line, col := lines.Position(offset); [2]int{line, col} != want {
-			t.Errorf("%d: %d:%d, want %v", offset, line, col, want)
+			t.Errorf(errPosition, offset, line, col, want)
 		}
 	}
-	src := "a\rb\r\nc\n\rd"
+	src := lineBreaksSource
 	if got, want := NewLines(src), (Lines{0, 2, 5, 7, 8}); !slices.Equal(got, want) {
-		t.Errorf("line starts of %q: %v, want %v", src, got, want)
+		t.Errorf(errLineStarts, src, got, want)
 	}
 	for line, want := range []uint32{1, 3, 6, 7, 9} {
 		if got, _ := NewLines(src).Offset(src, line, 99); got != want {
-			t.Errorf("end of line %d: %d, want %d", line, got, want)
+			t.Errorf(errEndOfLine, line, got, want)
 		}
 	}
-	if got := NewLines(""); len(got) != 1 {
-		t.Errorf("empty source has one line, got %v", got)
+	if got := NewLines(token.TextNone); len(got) != 1 {
+		t.Errorf(errEmptySource, got)
 	}
 }
 
 func TestLinesOffsetStaysOnItsLine(t *testing.T) {
-	src := "ab\ncd\n\nef"
+	src := linesSource
 	lines := NewLines(src)
 	for _, c := range []struct {
 		line, col int
@@ -45,13 +61,13 @@ func TestLinesOffsetStaysOnItsLine(t *testing.T) {
 		{0, -1, 0, false},
 	} {
 		if got, inside := lines.Offset(src, c.line, c.col); got != c.want || inside != c.inside {
-			t.Errorf("%d:%d: %d %v, want %d %v", c.line, c.col, got, inside, c.want, c.inside)
+			t.Errorf(errOffset, c.line, c.col, got, inside, c.want, c.inside)
 		}
 	}
 }
 
 func TestLinesUTF16(t *testing.T) {
-	src := "aé😀b\nx\r\ny"
+	src := utf16Source
 	lines := NewLines(src)
 	for _, c := range []struct {
 		offset    uint32
@@ -67,10 +83,10 @@ func TestLinesUTF16(t *testing.T) {
 		{12, 2, 0},
 	} {
 		if line, col := lines.UTF16Position(src, c.offset); line != c.line || col != c.col {
-			t.Errorf("position of %d: %d:%d, want %d:%d", c.offset, line, col, c.line, c.col)
+			t.Errorf(errUTF16Position, c.offset, line, col, c.line, c.col)
 		}
 		if off, inside := lines.UTF16Offset(src, c.line, c.col); off != c.offset || !inside {
-			t.Errorf("offset of %d:%d: %d %v, want %d", c.line, c.col, off, inside, c.offset)
+			t.Errorf(errUTF16Offset, c.line, c.col, off, inside, c.offset)
 		}
 	}
 	for _, c := range []struct {
@@ -85,7 +101,7 @@ func TestLinesUTF16(t *testing.T) {
 		{-1, 0, 0, false},
 	} {
 		if off, inside := lines.UTF16Offset(src, c.line, c.col); off != c.want || inside != c.inside {
-			t.Errorf("offset of %d:%d: %d %v, want %d %v", c.line, c.col, off, inside, c.want, c.inside)
+			t.Errorf(errUTF16OffsetIn, c.line, c.col, off, inside, c.want, c.inside)
 		}
 	}
 }

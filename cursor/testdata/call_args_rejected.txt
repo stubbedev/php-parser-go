@@ -1,0 +1,9 @@
+# Name, then code with the cursor at | where no call argument is read.
+"integer" "f(1|)"
+"after interpolation" "f(\"a$b|\")"
+"heredoc" "f(<<<EOT\na|"
+"between arguments without a comma" "f('a' |'b')"
+"before a comma" "f('a' |, 'b')"
+"keyed array" "f(['k' => 'v', '|"
+"closure" "f(fn() => 1|)"
+"outside any call" "$a = 'x|';"

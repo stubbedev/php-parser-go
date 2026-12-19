@@ -1,0 +1,7 @@
+# Code with the cursor at |, then the function and first argument of the
+# call the receiver is, and whether the receiver is such a call.
+"app('translator')->get('a|');" "app" "translator" true
+"app()->get('a|');" "" "" false
+"app($x)->get('a|');" "app" "" false
+"$fn('x')->get('a|');" "" "x" false
+"$x->get('a|');" "" "" false

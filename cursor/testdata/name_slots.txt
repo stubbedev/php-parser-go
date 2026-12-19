@@ -1,0 +1,23 @@
+# Name, code with the cursor at | (or ‸ when the code holds a |), then the
+# kind and partial name of the name slot there.
+"new" "$a = new |" new ""
+"new right after the keyword" "$a = new|" new ""
+"new with a name" "$a = new Fo|" new "Fo"
+"new on the next line" "return new\n    App\\Fo|" new `App\Fo`
+"new inside a call split over lines" "$this->add(\n    new Us|\n);" new "Us"
+"use" "use |" use ""
+"use with a name" `use App\Mo|` use `App\Mo`
+"use function" `use function App\he|` use `App\he`
+"group use split over lines" "use App\\{\n    Models\\Us|" use `App\Models\Us`
+"group use after a comma" "use App\\{Foo, |};" use `App\`
+"group use right after a comma" "use App\\{Foo,|" use `App\`
+"group use prefix" "use Ap|\\{Foo};" use "Ap"
+"trait use" "class A {\n    use Has|\n}" use "Has"
+"trait use after a comma" "class A {\n    use HasA, |;\n}" use ""
+"attribute" "#[|" attribute ""
+"attribute with a name" "#[Ch|" attribute "Ch"
+"second attribute" "#[Unique(), Ro|" attribute "Ro"
+"attribute split over lines" "#[\n    Ro|\n]\nfunction f() {}" attribute "Ro"
+"attribute on a method" "class A {\n    #[Ov|\n    public function f() {}\n}" attribute "Ov"
+"pipe" "$a = $x |> ‸" pipe ""
+"pipe on the next line" "$a = $x\n    |>\n    ‸" pipe ""

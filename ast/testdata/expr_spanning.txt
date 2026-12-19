@@ -1,0 +1,5 @@
+# Source text in exprSpanningSource, then the kind of the expression that spans exactly it.
+"foo($b->c(), 1)" Call
+"$b->c()" MethodCall
+"$b" Variable
+"$a = foo($b->c(), 1)" Assign

@@ -27,7 +27,7 @@ func ArgsOf(n Node) ArgList {
 func ClassName(src string, e Expr) string {
 	name, ok := As[ConstFetch](e)
 	if !ok {
-		return ""
+		return token.TextNone
 	}
 	return strings.TrimPrefix(name.Name().Span().Text(src), string(token.CharBackslash))
 }
@@ -37,5 +37,5 @@ func MethodName(src string, call Expr) string {
 	if id, ok := As[IdentifierExpr](name); ok {
 		return id.Span().Text(src)
 	}
-	return ""
+	return token.TextNone
 }

@@ -134,7 +134,7 @@ func (cur cursor) attributeSlot(g ast.AttributeGroup) (NameSlot, bool, bool) {
 func (cur cursor) nameBefore(n ast.Node) (string, bool) {
 	span := n.Span()
 	if cur.off < span.Start || cur.off > span.End {
-		return "", false
+		return token.TextNone, false
 	}
 	return cur.src[span.Start:cur.off], true
 }

@@ -42,12 +42,13 @@ const (
 	msgNoPHP         = "no PHP %s to %s with the tokenizer extension (set " + tokenizersEnvVar + " to commands separated by '" + commandSeparator + "')"
 	msgRunFailed     = "running PHP %s: %v"
 	corpusMissing    = "the corpus isn't installed: run composer install in testdata/corpus"
+	corpusVendorDir  = "testdata/corpus/vendor"
+	iniShortOpenTag  = "short_open_tag=0"
+	iniMemoryLimit   = "memory_limit=-1"
+	iniDisplayErrors = "display_errors=stderr"
 )
 
-var (
-	iniSettings = []string{"short_open_tag=0", "memory_limit=-1", "display_errors=stderr"}
-	vendorPath  = []string{"..", "..", "testdata", "corpus", "vendor"}
-)
+var iniSettings = []string{iniShortOpenTag, iniMemoryLimit, iniDisplayErrors}
 
 type PHP struct {
 	Command []string
@@ -64,7 +65,7 @@ func Versions(t testing.TB) []PHP {
 		t.Skip(msgRaceSkip)
 	}
 	commands := os.Getenv(tokenizersEnvVar)
-	if commands == "" {
+	if commands == token.TextNone {
 		commands = defaultCommand
 	}
 	var refs []PHP
@@ -93,7 +94,7 @@ func Versions(t testing.TB) []PHP {
 
 func skipOutsideCI(t testing.TB, reason string) {
 	t.Helper()
-	if os.Getenv(ciEnvVar) != "" {
+	if os.Getenv(ciEnvVar) != token.TextNone {
 		t.Fatal(reason)
 	}
 	t.Skip(reason)
@@ -103,7 +104,7 @@ func skipOutsideCI(t testing.TB, reason string) {
 // the lexer and parser are compared with PHP and nikic/php-parser over.
 func VendorDir() string {
 	_, here, _, _ := runtime.Caller(0)
-	dir, err := filepath.Abs(filepath.Join(append([]string{filepath.Dir(here)}, vendorPath...)...))
+	dir, err := filepath.Abs(filepath.Join(filepath.Dir(here), token.TextParentDir, token.TextParentDir, corpusVendorDir))
 	if err != nil {
 		panic(err)
 	}
@@ -163,7 +164,7 @@ func (php PHP) Run(t testing.TB, script string, sources map[string]string, args 
 		}
 		cmd.Stdin = strings.NewReader(input.String())
 		out, err := cmd.Output()
-		fatal := ""
+		fatal := token.TextNone
 		scanner := bufio.NewScanner(strings.NewReader(string(out)))
 		scanner.Buffer(nil, maxResultLine)
 		for scanner.Scan() {
@@ -176,7 +177,7 @@ func (php PHP) Run(t testing.TB, script string, sources map[string]string, args 
 		if err == nil {
 			break
 		}
-		if fatal == "" {
+		if fatal == token.TextNone {
 			t.Fatalf(msgRunFailed, php.Version, err)
 		}
 		remaining := names[:0]

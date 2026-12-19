@@ -1,0 +1,11 @@
+# Code with the cursor at |, then the receiver of the member access there and whether it is static.
+"$a->b|;" "$a" false
+"$a->b(|);" "" false
+"$a->b()->c|;" "$a->b()" false
+"$a?->b|;" "$a" false
+"$a->|" "$a" false
+"A::b|();" "A" true
+"A::$b|;" "A" true
+"A::B|;" "A" true
+"A::|" "A" true
+"$a|;" "" false

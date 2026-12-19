@@ -1,0 +1,4 @@
+# Source text in exprSpanningSource that no expression spans exactly.
+"foo($b"
+"function f() {}"
+"b->c"

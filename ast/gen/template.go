@@ -15,10 +15,17 @@ const (
 
 const NumKinds = {{.NumKinds}}
 
-var kindNames = [NumKinds]string{
-	KindInvalid: "Invalid",
+const (
+	kindNameInvalid = "Invalid"
 {{- range .Kinds}}
-	Kind{{.Name}}: "{{.Name}}",
+	kindName{{.Name}} = "{{.Name}}"
+{{- end}}
+)
+
+var kindNames = [NumKinds]string{
+	KindInvalid: kindNameInvalid,
+{{- range .Kinds}}
+	Kind{{.Name}}: kindName{{.Name}},
 {{- end}}
 }
 

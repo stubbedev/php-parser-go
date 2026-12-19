@@ -1,0 +1,4 @@
+# Source, then whether it parses on PHP 7.4 without errors or warnings.
+"<?php echo 1;" true
+"<?php echo ;" false
+"<?php /* never closed" false

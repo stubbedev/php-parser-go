@@ -1,0 +1,12 @@
+# Code with the cursor at |, whether it is on an array key argument, then its
+# argument index, partial key and value kind.
+`$b->add('name', T::class, ['lab|']);` true 2 "lab" string
+`$b->add('name', T::class, ['label' => 'x', 'req|']);` true 2 "req" string
+`$b->add('name', T::class, ['lab|el' => 'x']);` true 2 "lab" string
+`$b->add('name', T::class, ['label' => 'x', |]);` true 2 "" empty
+`$b->add('name', T::class, [|]);` true 2 "" empty
+`$b->add('name', T::class, ['label' => 'x|']);` false 0 "" empty
+`$b->add('name', T::class, ['attr' => ['cl|']]);` false 0 "" empty
+`$b->add('name', T::class, [Foo|]);` false 0 "" empty
+`$b->add('na|me', T::class);` false 0 "" empty
+`$b->add('name', T::class, ['label' => $t->trans('x|')]);` false 0 "" empty

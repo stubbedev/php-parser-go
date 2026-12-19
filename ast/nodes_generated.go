@@ -112,110 +112,216 @@ const (
 
 const NumKinds = 103
 
+const (
+	kindNameInvalid             = "Invalid"
+	kindNameProgram             = "Program"
+	kindNameName                = "Name"
+	kindNameIdentifier          = "Identifier"
+	kindNameModifier            = "Modifier"
+	kindNameAttribute           = "Attribute"
+	kindNameAttributeGroup      = "AttributeGroup"
+	kindNameNamedType           = "NamedType"
+	kindNameNullableType        = "NullableType"
+	kindNameUnionType           = "UnionType"
+	kindNameIntersectionType    = "IntersectionType"
+	kindNameParam               = "Param"
+	kindNameArg                 = "Arg"
+	kindNameArgList             = "ArgList"
+	kindNameVariable            = "Variable"
+	kindNameVariableVariable    = "VariableVariable"
+	kindNameLiteral             = "Literal"
+	kindNameInterpolatedString  = "InterpolatedString"
+	kindNameStringPart          = "StringPart"
+	kindNameMagicConst          = "MagicConst"
+	kindNameConstFetch          = "ConstFetch"
+	kindNameArrayItem           = "ArrayItem"
+	kindNameArray               = "Array"
+	kindNameList                = "List"
+	kindNameBinary              = "Binary"
+	kindNameUnary               = "Unary"
+	kindNamePostfix             = "Postfix"
+	kindNameAssign              = "Assign"
+	kindNameTernary             = "Ternary"
+	kindNameCast                = "Cast"
+	kindNameInstanceOf          = "InstanceOf"
+	kindNameIsset               = "Isset"
+	kindNameEmpty               = "Empty"
+	kindNameInclude             = "Include"
+	kindNameEval                = "Eval"
+	kindNameExit                = "Exit"
+	kindNamePrint               = "Print"
+	kindNameClone               = "Clone"
+	kindNameThrow               = "Throw"
+	kindNameYield               = "Yield"
+	kindNameYieldFrom           = "YieldFrom"
+	kindNameCall                = "Call"
+	kindNameNew                 = "New"
+	kindNameMethodCall          = "MethodCall"
+	kindNameStaticCall          = "StaticCall"
+	kindNamePropertyFetch       = "PropertyFetch"
+	kindNameStaticPropertyFetch = "StaticPropertyFetch"
+	kindNameClassConstFetch     = "ClassConstFetch"
+	kindNameArrayDimFetch       = "ArrayDimFetch"
+	kindNameIdentifierExpr      = "IdentifierExpr"
+	kindNameClosureUse          = "ClosureUse"
+	kindNameClosure             = "Closure"
+	kindNameArrowFunction       = "ArrowFunction"
+	kindNameMatchArm            = "MatchArm"
+	kindNameMatch               = "Match"
+	kindNameBadExpr             = "BadExpr"
+	kindNameInlineHTML          = "InlineHTML"
+	kindNameEcho                = "Echo"
+	kindNameExprStmt            = "ExprStmt"
+	kindNameBlock               = "Block"
+	kindNameElseIf              = "ElseIf"
+	kindNameIf                  = "If"
+	kindNameWhile               = "While"
+	kindNameDoWhile             = "DoWhile"
+	kindNameFor                 = "For"
+	kindNameForeach             = "Foreach"
+	kindNameCase                = "Case"
+	kindNameSwitch              = "Switch"
+	kindNameBreak               = "Break"
+	kindNameContinue            = "Continue"
+	kindNameReturn              = "Return"
+	kindNameGlobal              = "Global"
+	kindNameStaticVar           = "StaticVar"
+	kindNameStatic              = "Static"
+	kindNameUnset               = "Unset"
+	kindNameCatch               = "Catch"
+	kindNameTry                 = "Try"
+	kindNameGoto                = "Goto"
+	kindNameLabel               = "Label"
+	kindNameDeclareDirective    = "DeclareDirective"
+	kindNameDeclare             = "Declare"
+	kindNameNop                 = "Nop"
+	kindNameHaltCompiler        = "HaltCompiler"
+	kindNameNamespace           = "Namespace"
+	kindNameUseItem             = "UseItem"
+	kindNameUse                 = "Use"
+	kindNameConstItem           = "ConstItem"
+	kindNameConst               = "Const"
+	kindNameFunctionDecl        = "FunctionDecl"
+	kindNameClassDecl           = "ClassDecl"
+	kindNameInterfaceDecl       = "InterfaceDecl"
+	kindNameTraitDecl           = "TraitDecl"
+	kindNameEnumDecl            = "EnumDecl"
+	kindNameClassConst          = "ClassConst"
+	kindNamePropertyItem        = "PropertyItem"
+	kindNamePropertyHook        = "PropertyHook"
+	kindNameProperty            = "Property"
+	kindNameMethod              = "Method"
+	kindNameTraitAdaptation     = "TraitAdaptation"
+	kindNameTraitUse            = "TraitUse"
+	kindNameEnumCase            = "EnumCase"
+	kindNameBadMember           = "BadMember"
+	kindNameBadStmt             = "BadStmt"
+)
+
 var kindNames = [NumKinds]string{
-	KindInvalid:             "Invalid",
-	KindProgram:             "Program",
-	KindName:                "Name",
-	KindIdentifier:          "Identifier",
-	KindModifier:            "Modifier",
-	KindAttribute:           "Attribute",
-	KindAttributeGroup:      "AttributeGroup",
-	KindNamedType:           "NamedType",
-	KindNullableType:        "NullableType",
-	KindUnionType:           "UnionType",
-	KindIntersectionType:    "IntersectionType",
-	KindParam:               "Param",
-	KindArg:                 "Arg",
-	KindArgList:             "ArgList",
-	KindVariable:            "Variable",
-	KindVariableVariable:    "VariableVariable",
-	KindLiteral:             "Literal",
-	KindInterpolatedString:  "InterpolatedString",
-	KindStringPart:          "StringPart",
-	KindMagicConst:          "MagicConst",
-	KindConstFetch:          "ConstFetch",
-	KindArrayItem:           "ArrayItem",
-	KindArray:               "Array",
-	KindList:                "List",
-	KindBinary:              "Binary",
-	KindUnary:               "Unary",
-	KindPostfix:             "Postfix",
-	KindAssign:              "Assign",
-	KindTernary:             "Ternary",
-	KindCast:                "Cast",
-	KindInstanceOf:          "InstanceOf",
-	KindIsset:               "Isset",
-	KindEmpty:               "Empty",
-	KindInclude:             "Include",
-	KindEval:                "Eval",
-	KindExit:                "Exit",
-	KindPrint:               "Print",
-	KindClone:               "Clone",
-	KindThrow:               "Throw",
-	KindYield:               "Yield",
-	KindYieldFrom:           "YieldFrom",
-	KindCall:                "Call",
-	KindNew:                 "New",
-	KindMethodCall:          "MethodCall",
-	KindStaticCall:          "StaticCall",
-	KindPropertyFetch:       "PropertyFetch",
-	KindStaticPropertyFetch: "StaticPropertyFetch",
-	KindClassConstFetch:     "ClassConstFetch",
-	KindArrayDimFetch:       "ArrayDimFetch",
-	KindIdentifierExpr:      "IdentifierExpr",
-	KindClosureUse:          "ClosureUse",
-	KindClosure:             "Closure",
-	KindArrowFunction:       "ArrowFunction",
-	KindMatchArm:            "MatchArm",
-	KindMatch:               "Match",
-	KindBadExpr:             "BadExpr",
-	KindInlineHTML:          "InlineHTML",
-	KindEcho:                "Echo",
-	KindExprStmt:            "ExprStmt",
-	KindBlock:               "Block",
-	KindElseIf:              "ElseIf",
-	KindIf:                  "If",
-	KindWhile:               "While",
-	KindDoWhile:             "DoWhile",
-	KindFor:                 "For",
-	KindForeach:             "Foreach",
-	KindCase:                "Case",
-	KindSwitch:              "Switch",
-	KindBreak:               "Break",
-	KindContinue:            "Continue",
-	KindReturn:              "Return",
-	KindGlobal:              "Global",
-	KindStaticVar:           "StaticVar",
-	KindStatic:              "Static",
-	KindUnset:               "Unset",
-	KindCatch:               "Catch",
-	KindTry:                 "Try",
-	KindGoto:                "Goto",
-	KindLabel:               "Label",
-	KindDeclareDirective:    "DeclareDirective",
-	KindDeclare:             "Declare",
-	KindNop:                 "Nop",
-	KindHaltCompiler:        "HaltCompiler",
-	KindNamespace:           "Namespace",
-	KindUseItem:             "UseItem",
-	KindUse:                 "Use",
-	KindConstItem:           "ConstItem",
-	KindConst:               "Const",
-	KindFunctionDecl:        "FunctionDecl",
-	KindClassDecl:           "ClassDecl",
-	KindInterfaceDecl:       "InterfaceDecl",
-	KindTraitDecl:           "TraitDecl",
-	KindEnumDecl:            "EnumDecl",
-	KindClassConst:          "ClassConst",
-	KindPropertyItem:        "PropertyItem",
-	KindPropertyHook:        "PropertyHook",
-	KindProperty:            "Property",
-	KindMethod:              "Method",
-	KindTraitAdaptation:     "TraitAdaptation",
-	KindTraitUse:            "TraitUse",
-	KindEnumCase:            "EnumCase",
-	KindBadMember:           "BadMember",
-	KindBadStmt:             "BadStmt",
+	KindInvalid:             kindNameInvalid,
+	KindProgram:             kindNameProgram,
+	KindName:                kindNameName,
+	KindIdentifier:          kindNameIdentifier,
+	KindModifier:            kindNameModifier,
+	KindAttribute:           kindNameAttribute,
+	KindAttributeGroup:      kindNameAttributeGroup,
+	KindNamedType:           kindNameNamedType,
+	KindNullableType:        kindNameNullableType,
+	KindUnionType:           kindNameUnionType,
+	KindIntersectionType:    kindNameIntersectionType,
+	KindParam:               kindNameParam,
+	KindArg:                 kindNameArg,
+	KindArgList:             kindNameArgList,
+	KindVariable:            kindNameVariable,
+	KindVariableVariable:    kindNameVariableVariable,
+	KindLiteral:             kindNameLiteral,
+	KindInterpolatedString:  kindNameInterpolatedString,
+	KindStringPart:          kindNameStringPart,
+	KindMagicConst:          kindNameMagicConst,
+	KindConstFetch:          kindNameConstFetch,
+	KindArrayItem:           kindNameArrayItem,
+	KindArray:               kindNameArray,
+	KindList:                kindNameList,
+	KindBinary:              kindNameBinary,
+	KindUnary:               kindNameUnary,
+	KindPostfix:             kindNamePostfix,
+	KindAssign:              kindNameAssign,
+	KindTernary:             kindNameTernary,
+	KindCast:                kindNameCast,
+	KindInstanceOf:          kindNameInstanceOf,
+	KindIsset:               kindNameIsset,
+	KindEmpty:               kindNameEmpty,
+	KindInclude:             kindNameInclude,
+	KindEval:                kindNameEval,
+	KindExit:                kindNameExit,
+	KindPrint:               kindNamePrint,
+	KindClone:               kindNameClone,
+	KindThrow:               kindNameThrow,
+	KindYield:               kindNameYield,
+	KindYieldFrom:           kindNameYieldFrom,
+	KindCall:                kindNameCall,
+	KindNew:                 kindNameNew,
+	KindMethodCall:          kindNameMethodCall,
+	KindStaticCall:          kindNameStaticCall,
+	KindPropertyFetch:       kindNamePropertyFetch,
+	KindStaticPropertyFetch: kindNameStaticPropertyFetch,
+	KindClassConstFetch:     kindNameClassConstFetch,
+	KindArrayDimFetch:       kindNameArrayDimFetch,
+	KindIdentifierExpr:      kindNameIdentifierExpr,
+	KindClosureUse:          kindNameClosureUse,
+	KindClosure:             kindNameClosure,
+	KindArrowFunction:       kindNameArrowFunction,
+	KindMatchArm:            kindNameMatchArm,
+	KindMatch:               kindNameMatch,
+	KindBadExpr:             kindNameBadExpr,
+	KindInlineHTML:          kindNameInlineHTML,
+	KindEcho:                kindNameEcho,
+	KindExprStmt:            kindNameExprStmt,
+	KindBlock:               kindNameBlock,
+	KindElseIf:              kindNameElseIf,
+	KindIf:                  kindNameIf,
+	KindWhile:               kindNameWhile,
+	KindDoWhile:             kindNameDoWhile,
+	KindFor:                 kindNameFor,
+	KindForeach:             kindNameForeach,
+	KindCase:                kindNameCase,
+	KindSwitch:              kindNameSwitch,
+	KindBreak:               kindNameBreak,
+	KindContinue:            kindNameContinue,
+	KindReturn:              kindNameReturn,
+	KindGlobal:              kindNameGlobal,
+	KindStaticVar:           kindNameStaticVar,
+	KindStatic:              kindNameStatic,
+	KindUnset:               kindNameUnset,
+	KindCatch:               kindNameCatch,
+	KindTry:                 kindNameTry,
+	KindGoto:                kindNameGoto,
+	KindLabel:               kindNameLabel,
+	KindDeclareDirective:    kindNameDeclareDirective,
+	KindDeclare:             kindNameDeclare,
+	KindNop:                 kindNameNop,
+	KindHaltCompiler:        kindNameHaltCompiler,
+	KindNamespace:           kindNameNamespace,
+	KindUseItem:             kindNameUseItem,
+	KindUse:                 kindNameUse,
+	KindConstItem:           kindNameConstItem,
+	KindConst:               kindNameConst,
+	KindFunctionDecl:        kindNameFunctionDecl,
+	KindClassDecl:           kindNameClassDecl,
+	KindInterfaceDecl:       kindNameInterfaceDecl,
+	KindTraitDecl:           kindNameTraitDecl,
+	KindEnumDecl:            kindNameEnumDecl,
+	KindClassConst:          kindNameClassConst,
+	KindPropertyItem:        kindNamePropertyItem,
+	KindPropertyHook:        kindNamePropertyHook,
+	KindProperty:            kindNameProperty,
+	KindMethod:              kindNameMethod,
+	KindTraitAdaptation:     kindNameTraitAdaptation,
+	KindTraitUse:            kindNameTraitUse,
+	KindEnumCase:            kindNameEnumCase,
+	KindBadMember:           kindNameBadMember,
+	KindBadStmt:             kindNameBadStmt,
 }
 
 var kindCategories = [NumKinds]category{

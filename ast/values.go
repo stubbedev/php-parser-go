@@ -38,7 +38,7 @@ func (p Program) TopLevel() iter.Seq[Stmt] {
 func StringValue(e Expr, src string) (string, bool) {
 	lit, ok := As[Literal](e)
 	if !ok || lit.Token() != token.ConstantString {
-		return "", false
+		return token.TextNone, false
 	}
 	return lexer.Unquote(lit.Span().Text(src))
 }

@@ -1,43 +1,30 @@
 package cursor_test
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/stubbedev/php-parser-go/cursor"
-	"github.com/stubbedev/php-parser-go/token"
+	"github.com/stubbedev/php-parser-go/internal/casefile"
+)
+
+const (
+	arrayKeyArgCases  = "array_key_args.txt"
+	arrayKeyArgMethod = "add"
+	errArrayKeyArgOK  = "%s: ok = %v"
+	errArrayKeyArg    = "%s: got %+v"
 )
 
 func TestArrayKeyArgAt(t *testing.T) {
-	for _, tc := range []struct {
-		src     string
-		ok      bool
-		index   int
-		partial string
-		value   cursor.ArgValue
-	}{
-		{`$b->add('name', T::class, ['lab|']);`, true, 2, "lab", cursor.ArgString},
-		{`$b->add('name', T::class, ['label' => 'x', 'req|']);`, true, 2, "req", cursor.ArgString},
-		{`$b->add('name', T::class, ['lab|el' => 'x']);`, true, 2, "lab", cursor.ArgString},
-		{`$b->add('name', T::class, ['label' => 'x', |]);`, true, 2, "", cursor.ArgEmpty},
-		{`$b->add('name', T::class, [|]);`, true, 2, "", cursor.ArgEmpty},
-		{`$b->add('name', T::class, ['label' => 'x|']);`, false, 0, "", 0},
-		{`$b->add('name', T::class, ['attr' => ['cl|']]);`, false, 0, "", 0},
-		{`$b->add('name', T::class, [Foo|]);`, false, 0, "", 0},
-		{`$b->add('na|me', T::class);`, false, 0, "", 0},
-		{`$b->add('name', T::class, ['label' => $t->trans('x|')]);`, false, 0, "", 0},
-	} {
-		at := strings.Index(tc.src, "|")
-		src := "<?php\n" + tc.src[:at] + tc.src[at+1:]
-		off := uint32(len("<?php\n") + at)
-		tree := mustParse(t, src, token.Latest)
+	for _, c := range casefile.Fixed(t, arrayKeyArgCases, 5) {
+		code, wantOK, index, partial, value := c[0], casefile.Bool(t, c[1]), casefile.Int(t, c[2]), c[3], named(t, argValueField, argValues, c[4])
+		tree, src, off := cursorTree(t, code)
 		arg, ok := cursor.ArrayKeyArgAt(tree, src, off)
-		if ok != tc.ok {
-			t.Errorf("%s: ok = %v", tc.src, ok)
+		if ok != wantOK {
+			t.Errorf(errArrayKeyArgOK, code, ok)
 			continue
 		}
-		if ok && (arg.Index != tc.index || arg.Partial != tc.partial || arg.Value != tc.value || !arg.ArrayKey || arg.Method != "add") {
-			t.Errorf("%s: got %+v", tc.src, arg)
+		if ok && (arg.Index != index || arg.Partial != partial || arg.Value != value || !arg.ArrayKey || arg.Method != arrayKeyArgMethod) {
+			t.Errorf(errArrayKeyArg, code, arg)
 		}
 	}
 }

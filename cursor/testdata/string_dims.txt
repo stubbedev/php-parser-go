@@ -1,0 +1,6 @@
+# Code with the cursor at |, then the value kind and partial value of the
+# string dimension there, then the keys of the fetches it is nested in.
+"$a[|" empty ""
+"$a['k|" string "k"
+"$a['b']['k|']" string "k" "b"
+"$a['b']\n    ['c']\n    ['k|" string "k" "b" "c"

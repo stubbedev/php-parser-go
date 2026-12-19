@@ -22,12 +22,14 @@ const (
 	develVersion   = "(devel)"
 	vcsRevisionKey = "vcs.revision"
 	vcsModifiedKey = "vcs.modified"
+	msgStale       = "cached data is stale"
+	msgCorrupt     = "cached data is corrupt"
 	HeaderSize     = int(unsafe.Sizeof(Header{}))
 )
 
 var (
-	ErrStale   = errors.New("cached data is stale")
-	ErrCorrupt = errors.New("cached data is corrupt")
+	ErrStale   = errors.New(msgStale)
+	ErrCorrupt = errors.New(msgCorrupt)
 )
 
 var Castagnoli = crc32.MakeTable(crc32.Castagnoli)
