@@ -53,3 +53,5 @@ Suit Suit::Hearts Suit::Hearts
 Suit::Hearts Suit::Spades never
 T int T&int
 "array{a: int}|null" "array{a: string}|null" null
+"iterable<int, string>" "Traversable<int, string|int>" "Traversable<int, string>"
+"iterable<int, string>" Countable "Traversable<int, string>&Countable"

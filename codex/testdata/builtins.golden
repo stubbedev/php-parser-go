@@ -1,0 +1,45 @@
+class Ds\Pair [final] doc= parent="" interfaces=[JsonSerializable] traits=[] backing=-
+  template TKey of - = - variance=0
+  template TValue of - = - variance=0
+  property key public/public [] doc= origin=0 native=- doc-type=TKey value=- self-out=- throws=
+  property value public/public [] doc= origin=0 native=- doc-type=TValue value=- self-out=- throws=
+  method __construct public/public [] doc= origin=0 native=- doc-type=- value=- self-out=- throws=
+    param $key [optional] native=- doc-type=TKey out=- default=null
+    param $value [optional] native=- doc-type=TValue out=- default=null
+  method clear public/public [] doc= origin=0 native=- doc-type=void value=- self-out=- throws=
+  method copy public/public [] doc= origin=0 native=Ds\Pair doc-type=Ds\Pair<TKey, TValue> value=- self-out=- throws=
+  method isEmpty public/public [] doc= origin=0 native=bool doc-type=- value=- self-out=- throws=
+  method toArray public/public [] doc= origin=0 native=array doc-type=array{key: TKey, value: TValue} value=- self-out=- throws=
+  method jsonSerialize public/public [] doc= origin=0 native=- doc-type=array value=- self-out=- throws=
+interface ArrayAccess [] doc= parent="" interfaces=[] traits=[] backing=-
+  template TKey of - = - variance=0
+  template TValue of - = - variance=0
+  method offsetExists public/public [] doc= origin=0 native=bool doc-type=- value=- self-out=- throws=
+    param $offset [] native=mixed doc-type=TKey out=- default=-
+  method offsetGet public/public [] doc= origin=0 native=mixed doc-type=TValue value=- self-out=- throws=
+    param $offset [] native=mixed doc-type=TKey out=- default=-
+  method offsetSet public/public [] doc= origin=0 native=void doc-type=- value=- self-out=- throws=
+    param $offset [] native=mixed doc-type=TKey|null out=- default=-
+    param $value [] native=mixed doc-type=TValue out=- default=-
+  method offsetUnset public/public [] doc= origin=0 native=void doc-type=- value=- self-out=- throws=
+    param $offset [] native=mixed doc-type=TKey out=- default=-
+function array_filter public/public [] doc= origin=0 native=array doc-type=array<TKey, TValue> value=- self-out=- throws=
+  template TKey of array-key = - variance=0
+  template TValue of - = - variance=0
+  param $array [] native=array doc-type=array<TKey, TValue> out=- default=-
+  param $callback [optional] native=callable|null doc-type=callable(mixed, mixed): bool|null out=- default=null
+  param $mode [optional] native=int doc-type=- out=- default=ARRAY_FILTER_USE_VALUE
+function explode public/public [] doc= origin=0 native=array doc-type=list<string> value=- self-out=- throws=
+  param $separator [] native=string doc-type=non-empty-string out=- default=-
+  param $string [] native=string doc-type=- out=- default=-
+  param $limit [optional] native=int doc-type=- out=- default=PHP_INT_MAX
+function mb_strlen public/public [] doc= origin=0 native=int doc-type=int<0, max> value=- self-out=- throws=
+  param $string [] native=string doc-type=- out=- default=-
+  param $encoding [optional] native=string|null doc-type=- out=- default=null
+function preg_match public/public [] doc= origin=0 native=false|int doc-type=false|0|1 value=- self-out=- throws=
+  template TFlags of int-mask<0, 256, 512> = - variance=0
+  param $pattern [] native=string doc-type=- out=- default=-
+  param $subject [] native=string doc-type=- out=- default=-
+  param $matches [byref,optional] native=- doc-type=- out=(TFlags is 256 ? array<array{0: string, 1: int<-1, max>}> : (TFlags is 512 ? array<string|null> : (TFlags is 768 ? array<array{0: string|null, 1: int<-1, max>}> : array<string>))) default=null
+  param $flags [optional] native=int doc-type=TFlags out=- default=0
+  param $offset [optional] native=int doc-type=- out=- default=0

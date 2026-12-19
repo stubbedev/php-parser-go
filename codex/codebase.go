@@ -427,12 +427,11 @@ func (cl *class) argsFor(parent ClassLike) list {
 			break
 		}
 	}
-	templates := parent.r().templates
-	for i := range templates.count {
-		if declared && int(i) < given.NumArgs() {
-			cl.args = append(cl.args, given.Arg(int(i)))
+	for i := range parent.NumTemplates() {
+		if declared && i < given.NumArgs() {
+			cl.args = append(cl.args, given.Arg(i))
 		} else {
-			cl.args = append(cl.args, templateArg(Template{parent.f, templates.first + i}, cl.ownArena))
+			cl.args = append(cl.args, templateArg(parent.Template(i), cl.ownArena))
 		}
 	}
 	return list{uint32(first), uint32(len(cl.args) - first)}
@@ -462,7 +461,7 @@ func binding(owner ClassLike, args []types.Type) types.Mapping {
 	}
 }
 
-func compareFold(a, b string) int {
+func compareFold[S ~string | ~[]byte](a, b S) int {
 	for i := range min(len(a), len(b)) {
 		if x, y := token.LowerASCII(a[i]), token.LowerASCII(b[i]); x != y {
 			return cmp.Compare(x, y)
@@ -654,13 +653,12 @@ func (k Class) ArgsOf(ancestorName string) ([]types.Type, bool) {
 
 func (k Class) Binding(dst *types.Arena, named types.Type) types.Mapping {
 	decl := k.c.decl
-	templates := decl.r().templates
-	args := make([]types.Type, templates.count)
+	args := make([]types.Type, decl.NumTemplates())
 	for i := range args {
 		if i < named.Len() {
 			args[i] = named.At(i)
 		} else {
-			args[i] = templateArg(Template{decl.f, templates.first + uint32(i)}, func() *types.Arena { return dst })
+			args[i] = templateArg(decl.Template(i), func() *types.Arena { return dst })
 		}
 	}
 	return binding(decl, args)
@@ -730,26 +728,18 @@ func (l Lookup) Type(dst *types.Arena) types.Type {
 func (l Lookup) Params() iter.Seq[Param] { return l.Member().Params() }
 
 func (l Lookup) ParamType(dst *types.Arena, i int) types.Type {
-	p, ok := nth(l.Params(), i)
-	if !ok {
+	m := l.Member()
+	if i >= m.NumParams() {
 		return types.Type{}
 	}
+	p := m.Param(i)
 	if doc := p.DocType(); !doc.IsNil() {
 		return l.inClass(dst, doc, l.r.owner)
 	}
-	if inherited, ok := nth(l.c.docsOf(&l.r).Params(), i); ok && !inherited.DocType().IsNil() {
-		return l.inClass(dst, inherited.DocType(), l.r.docsOwner)
+	if docs := l.c.docsOf(&l.r); i < docs.NumParams() {
+		if doc := docs.Param(i).DocType(); !doc.IsNil() {
+			return l.inClass(dst, doc, l.r.docsOwner)
+		}
 	}
 	return l.inClass(dst, p.Native(), l.r.owner)
-}
-
-func nth[V any](seq iter.Seq[V], i int) (V, bool) {
-	for v := range seq {
-		if i == 0 {
-			return v, true
-		}
-		i--
-	}
-	var zero V
-	return zero, false
 }

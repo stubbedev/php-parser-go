@@ -18,8 +18,8 @@ const (
 )
 
 func TestGeneratedStubsParseAndScanCleanly(t *testing.T) {
-	for _, dir := range [...]string{functionsDir, extensionsDir} {
-		paths, err := filepath.Glob(filepath.Join(token.TextParentDir, defaultOut, dir, generatedGlob))
+	for _, dir := range [...]string{defaultFunctions, defaultExtensions} {
+		paths, err := filepath.Glob(filepath.Join(token.TextParentDir, dir, generatedGlob))
 		if err != nil {
 			t.Fatal(err)
 		}

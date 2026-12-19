@@ -105,57 +105,67 @@ func scan(tb testing.TB, src string) *codex.File {
 	return codex.Scan(tree, src, names.Resolve(tree, src))
 }
 
-func describe(f *codex.File, src string) []string {
-	flags := func(fl symbols.Flags) string { return setNames(uint16(fl), flagNames[:]) }
-	docs := func(d codex.DocFlags) string { return setNames(uint16(d), docFlagNames[:]) }
-	var lines []string
-	add := func(format string, args ...any) { lines = append(lines, fmt.Sprintf(format, args...)) }
-	member := func(prefix, kind string, m codex.Member) {
-		add(lineMember, prefix, kind, m.Name(), m.Visibility(), m.SetVisibility(), flags(m.Flags()), docs(m.Doc()), m.Origin(),
-			show(m.Native()), show(m.DocType()), show(m.Value()), show(m.SelfOut()), shows(m.Throws()))
-		for t := range m.Templates() {
-			add(lineTemplate, prefix+indent, t.Name(), show(t.Bound()), show(t.Default()), t.Variance())
-		}
-		for p := range m.Params() {
-			add(lineParam, prefix+indent, p.Name(), flags(p.Flags()), show(p.Native()), show(p.DocType()), show(p.Out()), show(p.Default()))
-		}
-		for a := range m.Assertions() {
-			add(lineAssert, prefix+indent, a.Kind(), a.Target(), show(a.Type()), a.Negated())
-		}
+type description []string
+
+func (d *description) add(format string, args ...any) { *d = append(*d, fmt.Sprintf(format, args...)) }
+
+func flags(fl symbols.Flags) string { return setNames(uint16(fl), flagNames[:]) }
+
+func docs(f codex.DocFlags) string { return setNames(uint16(f), docFlagNames[:]) }
+
+func (d *description) member(prefix, kind string, m codex.Member) {
+	d.add(lineMember, prefix, kind, m.Name(), m.Visibility(), m.SetVisibility(), flags(m.Flags()), docs(m.Doc()), m.Origin(),
+		show(m.Native()), show(m.DocType()), show(m.Value()), show(m.SelfOut()), shows(m.Throws()))
+	for t := range m.Templates() {
+		d.add(lineTemplate, prefix+indent, t.Name(), show(t.Bound()), show(t.Default()), t.Variance())
 	}
+	for p := range m.Params() {
+		d.add(lineParam, prefix+indent, p.Name(), flags(p.Flags()), show(p.Native()), show(p.DocType()), show(p.Out()), show(p.Default()))
+	}
+	for a := range m.Assertions() {
+		d.add(lineAssert, prefix+indent, a.Kind(), a.Target(), show(a.Type()), a.Negated())
+	}
+}
+
+func (d *description) class(c codex.ClassLike) {
+	d.add(lineClass, c.Kind(), c.Name(), flags(c.Flags()), docs(c.Doc()), c.Parent(), slices.Collect(c.Interfaces()),
+		slices.Collect(c.Traits()), show(c.Backing()))
+	for t := range c.Templates() {
+		d.add(lineTemplate, indent, t.Name(), show(t.Bound()), show(t.Default()), t.Variance())
+	}
+	for h := range c.Inherits() {
+		d.add(lineInherit, indent, h.Kind(), h.Name(), shows(h.Args()))
+	}
+	for a := range c.Aliases() {
+		d.add(lineAlias, indent, a.Name(), show(a.Type()))
+	}
+	for m := range c.Mixins() {
+		d.add(lineMixin, indent, show(m))
+	}
+	for a := range c.Adaptations() {
+		v, changes := a.Visibility()
+		d.add(lineAdapt, indent, a.Trait(), a.Method(), a.Alias(), slices.Collect(a.InsteadOf()), v, changes)
+	}
+	for m := range c.Members() {
+		d.member(indent, m.Kind().String(), m)
+	}
+}
+
+func describe(f *codex.File, src string) []string {
+	var d description
 	for c := range f.Classes() {
-		add(lineClass, c.Kind(), c.Name(), flags(c.Flags()), docs(c.Doc()), c.Parent(), slices.Collect(c.Interfaces()),
-			slices.Collect(c.Traits()), show(c.Backing()))
-		for t := range c.Templates() {
-			add(lineTemplate, indent, t.Name(), show(t.Bound()), show(t.Default()), t.Variance())
-		}
-		for h := range c.Inherits() {
-			add(lineInherit, indent, h.Kind(), h.Name(), shows(h.Args()))
-		}
-		for a := range c.Aliases() {
-			add(lineAlias, indent, a.Name(), show(a.Type()))
-		}
-		for m := range c.Mixins() {
-			add(lineMixin, indent, show(m))
-		}
-		for a := range c.Adaptations() {
-			v, changes := a.Visibility()
-			add(lineAdapt, indent, a.Trait(), a.Method(), a.Alias(), slices.Collect(a.InsteadOf()), v, changes)
-		}
-		for m := range c.Members() {
-			member(indent, m.Kind().String(), m)
-		}
+		d.class(c)
 	}
 	for fn := range f.Functions() {
-		member(token.TextNone, lineFunction, fn)
+		d.member(token.TextNone, lineFunction, fn)
 	}
 	for c := range f.Constants() {
-		add(lineConstant, c.Name(), show(c.Value()), show(c.DocType()))
+		d.add(lineConstant, c.Name(), show(c.Value()), show(c.DocType()))
 	}
 	for i := range f.Issues() {
-		add(lineIssue, i.Span().Text(src), i.Message())
+		d.add(lineIssue, i.Span().Text(src), i.Message())
 	}
-	return lines
+	return d
 }
 
 func TestScan(t *testing.T) {

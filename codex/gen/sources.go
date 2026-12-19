@@ -12,6 +12,7 @@ import (
 	"github.com/stubbedev/php-parser-go/consteval"
 	"github.com/stubbedev/php-parser-go/names"
 	"github.com/stubbedev/php-parser-go/parser"
+	"github.com/stubbedev/php-parser-go/symbols"
 	"github.com/stubbedev/php-parser-go/token"
 )
 
@@ -122,10 +123,13 @@ func (p presence) of(d *decl) map[string]bool {
 	return p.constants
 }
 
-func builtinPresence() presence {
+func builtinPresence() (presence, error) {
 	p := newPresence()
 	for v := token.PHP74; v <= target; v++ {
-		t := builtins.Table(v)
+		t, err := symbols.Parse(builtins.Reflection(v), target)
+		if err != nil {
+			return presence{}, err
+		}
 		for c := range t.Classes() {
 			p.classes[strings.ToLower(c.Name())] = true
 		}
@@ -136,7 +140,7 @@ func builtinPresence() presence {
 			p.constants[strings.ToLower(c.Name())] = true
 		}
 	}
-	return p
+	return p, nil
 }
 
 func readPHPStanStubs(files archive) ([]*decl, error) {
@@ -157,7 +161,11 @@ func readPHPStanStubs(files archive) ([]*decl, error) {
 }
 
 func readExtensions(files archive) ([]*decl, error) {
-	present, seen := builtinPresence(), newPresence()
+	present, err := builtinPresence()
+	if err != nil {
+		return nil, err
+	}
+	seen := newPresence()
 	paths := slices.Sorted(func(yield func(string) bool) {
 		for p := range files {
 			if path.Ext(p) == phpExtension && !yield(p) {

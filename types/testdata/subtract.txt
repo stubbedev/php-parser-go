@@ -28,3 +28,12 @@ Foo|Bar Foo Bar
 T int T
 scalar null scalar
 array-key 'a' array-key
+string non-empty-string ''
+string non-falsy-string "''|'0'"
+non-empty-string non-falsy-string '0'
+string "non-empty-string|''" never
+string "''|non-empty-string" never
+"iterable<int, string>" "array<int, string>" "Traversable<int, string>"
+"iterable<int, string>" "Traversable<int, string>" "array<int, string>"
+"iterable<int, string>" array{} "non-empty-array<int, string>|Traversable<int, string>"
+iterable null iterable

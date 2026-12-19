@@ -54,8 +54,8 @@ func readFunctionMap(files archive) (functionMap, error) {
 	if err != nil {
 		return nil, err
 	}
-	m := functionMap{}
-	if err := m.add(functionMapBase, base); err != nil {
+	m, overloaded := functionMap{}, map[string]bool{}
+	if err := m.add(functionMapBase, base, overloaded); err != nil {
 		return nil, err
 	}
 	for v := token.PHP74; v <= target; v++ {
@@ -77,9 +77,12 @@ func readFunctionMap(files archive) (functionMap, error) {
 		if !ok {
 			return nil, fmt.Errorf(errMapValue, name)
 		}
-		if err := m.add(name, added); err != nil {
+		if err := m.add(name, added, overloaded); err != nil {
 			return nil, err
 		}
+	}
+	for name := range overloaded {
+		delete(m, name)
 	}
 	return m, nil
 }
@@ -103,13 +106,14 @@ func evalFile(files archive, name string) (consteval.Value, error) {
 	return value, nil
 }
 
-func (m functionMap) add(file string, entries consteval.Value) error {
+func (m functionMap) add(file string, entries consteval.Value, overloaded map[string]bool) error {
 	for _, item := range entries.Items() {
 		key, ok := item.Key.Text()
 		if !ok || item.Value.Kind() != consteval.Array {
 			return fmt.Errorf(errMapEntry, file, key)
 		}
-		if strings.Contains(key, alternativeMarker) {
+		if name, _, alternative := strings.Cut(key, alternativeMarker); alternative {
+			overloaded[strings.ToLower(name)] = true
 			continue
 		}
 		entry, err := readEntry(item.Value)

@@ -30,7 +30,7 @@ go get github.com/stubbedev/php-parser-go
 | `consteval` | Evaluates constant expressions: literals, `.`, `dirname()`, `__DIR__`, `Foo::class`, arrays |
 | `composer` | `composer.Load` reads a project's effective Composer autoload configuration and finds the file for a class as Composer does |
 | `project` | `project.Index` maps every class, function and constant of a project to the files that declare it |
-| `builtins` | Stubs for the functions, classes and constants each PHP version provides, generated from Reflection |
+| `builtins` | Stubs for the functions, classes and constants each PHP version provides, generated from Reflection, and those of common PECL extensions |
 | `laravel` | `laravel.Discover` reads the facade aliases a Laravel app registers when it boots |
 | `types` | PHP types as PHPStan and Psalm write them, in flat arenas: conversion from doc types, unions, subtyping, template binding |
 | `codex` | `codex.Scan` reads a file's classes, functions and constants with their types; `codex.Codebase` follows inheritance, templates and members across a project |
@@ -212,10 +212,15 @@ and constants of one PHP version, from stubs that `go generate
 ./builtins` writes with Reflection on each PHP from 7.4 up, run in the
 official Docker images with the same extensions; `Release` and
 `Extensions` say which build each comes from. Constants whose value
-depends on the host, such as `PHP_EOL` or `PHP_OS`, have none. An index
-declares the builtins of its target version, so a polyfill never
-shadows a real class, while on PHP 7.4 the polyfill of `str_contains`
-is the one that counts.
+depends on the host, such as `PHP_EOL` or `PHP_OS`, have none. The
+table also declares what PECL and unbundled extensions such as Redis,
+Memcached, MongoDB, PDO drivers and Imagick provide, from JetBrains'
+phpstorm-stubs, for every version; those stubs leave out anything
+Reflection declares. `builtins.Source(version)` is the text the table is
+parsed from, in the syntax of `builtins.Syntax`. An index declares the
+builtins of its target version, so a polyfill never shadows a real
+class, while on PHP 7.4 the polyfill of `str_contains` is the one that
+counts.
 
 ## Types
 
@@ -279,11 +284,15 @@ codebase is the `types.Hierarchy` of a
 `types.Checker`, so `Collection<User>` holds a `Users` that extends
 `Base<int, User>`.
 
-PHP's own declarations come from `builtins`, with templates from an
+PHP's own declarations come from `builtins`, with the doc types of
+PHPStan's function map and stubs laid over them, and templates from an
 embedded stub file as PHPStan and Psalm ship them: `Traversable`,
 `Iterator`, `ArrayAccess`, `Generator` and the SPL containers are
 generic, and `array_map`, `array_keys` and the `is_*` functions say what
-they do with their arguments.
+they do with their arguments. Each layer replaces only the doc types,
+templates, assertions and throws it declares, so `explode` keeps
+PHPStan's `non-empty-string` separator under the stub's `list<string>`
+return.
 
 ```go
 cb := codex.New(index, token.PHP84)

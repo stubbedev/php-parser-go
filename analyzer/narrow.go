@@ -58,7 +58,7 @@ func (a *Analyzer) refined(t types.Type, r refinement) types.Type {
 		if t.IsNil() {
 			return t
 		}
-		return a.check.Subtract(a.arena, a.splitIterables(t), r.removed, &a.cases)
+		return a.check.Subtract(a.arena, t, r.removed, &a.cases)
 	case r.exact:
 		if t.IsNil() {
 			return t
@@ -189,7 +189,7 @@ func (a *Analyzer) narrowTo(current, target types.Type) types.Type {
 	if isUnknown(current) {
 		return target
 	}
-	if t := a.check.Intersect(a.arena, a.splitIterables(current), target); t.Kind() != types.KindNever {
+	if t := a.check.Intersect(a.arena, current, target); t.Kind() != types.KindNever {
 		return t
 	}
 	return target

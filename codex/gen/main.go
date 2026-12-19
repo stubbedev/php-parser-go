@@ -23,20 +23,21 @@ import (
 	"github.com/stubbedev/php-parser-go/types"
 )
 
-const target = token.Latest
+const target = builtins.Syntax
 
 const (
-	cacheFlag     = "cache"
-	cacheUsage    = "directory holding the upstream archives; they are downloaded into it when missing"
-	outFlag       = "out"
-	outUsage      = "directory the generated stubs are written under"
-	defaultOut    = "stubs"
-	functionsDir  = "functions"
-	extensionsDir = "extensions"
-	noticeFile    = "NOTICE"
-	dirMode       = 0o750
-	reportDrop    = "dropped %s @%s: %s\n"
-	reportSummary = "functionMap entries: %d; PHPStan stub declarations: %d; extension declarations: %d\n" +
+	cacheFlag         = "cache"
+	cacheUsage        = "directory holding the upstream archives; they are downloaded into it when missing"
+	functionsFlag     = "functions"
+	functionsUsage    = "directory the overlay stubs of functions and classes are written to"
+	defaultFunctions  = "stubs/functions"
+	extensionsFlag    = "extensions"
+	extensionsUsage   = "directory the extension stubs are written to"
+	defaultExtensions = "../builtins/stubs/extensions"
+	noticeFile        = "NOTICE"
+	dirMode           = 0o750
+	reportDrop        = "dropped %s @%s: %s\n"
+	reportSummary     = "functionMap entries: %d; PHPStan stub declarations: %d; extension declarations: %d\n" +
 		"overlaid: %d functions, %d methods, %d properties, %d class docs; %d entries name no declaration\n" +
 		"doc tags dropped as unconvertible: %d; dropped as not narrower than the native type: %d\n"
 	reportFile      = "%s %d bytes\n"
@@ -57,12 +58,18 @@ const (
 
 func main() {
 	cacheDir := flag.String(cacheFlag, token.TextNone, cacheUsage)
-	outDir := flag.String(outFlag, defaultOut, outUsage)
+	var out outDirs
+	flag.StringVar(&out.functions, functionsFlag, defaultFunctions, functionsUsage)
+	flag.StringVar(&out.extensions, extensionsFlag, defaultExtensions, extensionsUsage)
 	flag.Parse()
-	if err := run(context.Background(), *cacheDir, *outDir, os.Stderr); err != nil {
+	if err := run(context.Background(), *cacheDir, out, os.Stderr); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+}
+
+type outDirs struct {
+	functions, extensions string
 }
 
 type report struct {
@@ -72,7 +79,7 @@ type report struct {
 	overlay              overlayStats
 }
 
-func run(ctx context.Context, cacheDir, outDir string, log io.Writer) error {
+func run(ctx context.Context, cacheDir string, out outDirs, log io.Writer) error {
 	pstan, err := phpstan.load(ctx, cacheDir)
 	if err != nil {
 		return err
@@ -104,7 +111,7 @@ func run(ctx context.Context, cacheDir, outDir string, log io.Writer) error {
 	}
 	index := project.New(nil, target)
 	cb := codex.New(index, target)
-	reflection, err := scanInto(index, cb, builtins.Path, builtins.Source(target))
+	reflection, err := scanInto(index, cb, builtins.Path, builtins.Reflection(target))
 	if err != nil {
 		return err
 	}
@@ -131,22 +138,22 @@ func run(ctx context.Context, cacheDir, outDir string, log io.Writer) error {
 		rep.narrowed += n.filter(d, overlayFiles[i])
 	}
 	overlays = prune(overlays, &rep.overlay)
-	for _, out := range [...]struct {
+	for _, group := range [...]struct {
 		dir     string
 		decls   []*decl
 		src     source
 		notice  string
 		license []byte
 	}{
-		{functionsDir, overlays, phpstan, noticeFunctions, pstan[licenseFile]},
-		{extensionsDir, exts, storm, noticeExtensions, jb[licenseFile]},
+		{out.functions, overlays, phpstan, noticeFunctions, pstan[licenseFile]},
+		{out.extensions, exts, storm, noticeExtensions, jb[licenseFile]},
 	} {
-		files, err := compressed(render(out.decls))
+		files, err := compressed(render(group.decls))
 		if err != nil {
 			return err
 		}
-		files[noticeFile] = append([]byte(fmt.Sprintf(out.notice, out.src.repo, out.src.version, out.src.license)), out.license...)
-		if err := writeDir(filepath.Join(outDir, out.dir), files, log); err != nil {
+		files[noticeFile] = append([]byte(fmt.Sprintf(group.notice, group.src.repo, group.src.version, group.src.license)), group.license...)
+		if err := writeDir(group.dir, files, log); err != nil {
 			return err
 		}
 	}

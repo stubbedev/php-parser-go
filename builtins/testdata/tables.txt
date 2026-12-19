@@ -7,3 +7,7 @@ function functions str_contains 8.0 latest
 "removed function" functions each 7.4 7.4
 constant constants E_ALL 7.4 latest
 "host constant" constants PHP_EOL 7.4 latest
+"extension class" classes Redis 7.4 latest
+"extension function" functions apcu_fetch 7.4 latest
+"bundled extension function" functions mb_strlen 7.4 latest
+"bundled extension function" functions ftp_connect 7.4 latest

@@ -45,10 +45,7 @@ type scanner struct {
 	owner    []byte
 	scope    scope
 	visit    func(ast.Node) bool
-
-	baseClasses   int
-	baseFunctions int
-	baseConstants int
+	base     base
 }
 
 var scanners = sync.Pool{New: func() any {
@@ -83,7 +80,7 @@ func (s *scanner) release() {
 		signatures: s.f.signatures[:0],
 	}
 	s.text = s.text[:0]
-	s.baseClasses, s.baseFunctions, s.baseConstants = 0, 0, 0
+	s.base = base{classOrder: s.base.classOrder[:0], functionOrder: s.base.functionOrder[:0]}
 	s.clearScope()
 	scanners.Put(s)
 }
@@ -116,8 +113,6 @@ func (s *scanner) intern(v string) text {
 	s.text, at = s.interned.Dedupe(append(s.text, v...), start)
 	return text{at: at, length: uint32(len(v))}
 }
-
-func (s *scanner) str(t text) string { return string(s.text[t.at : t.at+t.length]) }
 
 func (s *scanner) since(first, end int) list {
 	return list{first: uint32(first), count: uint32(end - first)}

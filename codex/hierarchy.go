@@ -44,8 +44,8 @@ func (c *Codebase) Variance(class string, i int) types.Variance {
 	if !ok {
 		return types.Invariant
 	}
-	if t, ok := nth(k.Decl().Templates(), i); ok {
-		return t.Variance()
+	if decl := k.Decl(); i < decl.NumTemplates() {
+		return decl.Template(i).Variance()
 	}
 	return types.Invariant
 }

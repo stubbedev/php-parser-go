@@ -152,6 +152,7 @@ var keywordTypes = map[string]func(*Arena) Type{
 		return a.Union(a.False(), a.IntLit(0), a.FloatLit(0), a.StringLit(token.TextNone), a.StringLit(falsyDigit))
 	},
 	phpdoc.KeywordStringAndStringable: func(a *Arena) Type { return a.Union(a.String(0), a.Named(ClassStringable, Exact)) },
+	phpdoc.KeywordStringNotStringable: func(a *Arena) Type { return a.String(0) },
 }
 
 func arrayOf(s Size) func(*Arena, []Type) Type {

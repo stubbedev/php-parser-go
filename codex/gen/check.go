@@ -128,11 +128,36 @@ func (n narrower) callable(c *callable, scanned codex.Member) int {
 	}
 	nativeParams := slices.Collect(native.Params())
 	for i, p := range slices.Collect(scanned.Params()) {
-		if i < len(nativeParams) && !n.narrows(nativeParams[i].Native(), p.DocType()) {
+		if i >= len(nativeParams) {
+			continue
+		}
+		doc := p.DocType()
+		nativeType := nativeParams[i].Native()
+		if n.dropsNull(nativeType, doc) {
+			doc = n.arena.Union(doc, n.arena.Null())
+			c.admitNull(i)
+		}
+		if !n.narrows(nativeType, doc) {
 			dropped += c.drop(roleParam, i)
 		}
 	}
 	return dropped
+}
+
+func (n narrower) dropsNull(native, doc types.Type) bool {
+	if native.IsNil() || doc.IsNil() || native.Kind() == types.KindMixed {
+		return false
+	}
+	null := n.arena.Null()
+	return n.checker.Contains(native, null) && !n.checker.Contains(doc, null)
+}
+
+func (c *callable) admitNull(index int) {
+	for i := range c.tags {
+		if t := &c.tags[i]; t.role == roleParam && t.index == index && !t.dropped {
+			t.text = token.TextNull + phpdoc.TextUnion + t.text
+		}
+	}
 }
 
 func (n narrower) narrows(native, doc types.Type) bool {

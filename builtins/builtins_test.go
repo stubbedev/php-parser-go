@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/builtins"
 	"github.com/stubbedev/php-parser-go/internal/casefile"
 	"github.com/stubbedev/php-parser-go/internal/caseversion"
@@ -30,6 +31,7 @@ const (
 	errHostConstant   = "%s = %v, which differs between hosts"
 	errAllErrors      = "E_ALL = %v"
 	errKeyword        = "PHP %s: %s is a language construct, not a function"
+	errRedeclared     = "PHP %s: the extension stubs declare %s, which Reflection declares"
 )
 
 var tables = map[string]func(*symbols.Table) []string{
@@ -40,7 +42,7 @@ var tables = map[string]func(*symbols.Table) []string{
 
 func TestStubsParseCleanly(t *testing.T) {
 	for v := token.PHP74; v <= token.Latest; v++ {
-		tree, err := parser.Parse(builtins.Source(v), v)
+		tree, err := parser.Parse(builtins.Source(v), builtins.Syntax)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -106,6 +108,39 @@ func TestKeywordsAreNotFunctions(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestExtensionsDeclareOnlyWhatReflectionLacks(t *testing.T) {
+	for v := token.PHP74; v <= token.Latest; v++ {
+		reflection := builtins.Reflection(v)
+		own, err := symbols.Parse(reflection, builtins.Syntax)
+		if err != nil {
+			t.Fatal(err)
+		}
+		declared := map[string]bool{}
+		for _, name := range slices.Concat(classes(own), functions(own), constants(own)) {
+			declared[strings.ToLower(name)] = true
+		}
+		all := builtins.Table(v)
+		for _, s := range slices.Concat(extensionNames(all.Classes(), reflection), extensionNames(all.Functions(), reflection), extensionNames(all.Constants(), reflection)) {
+			if declared[strings.ToLower(s)] {
+				t.Errorf(errRedeclared, v, s)
+			}
+		}
+	}
+}
+
+func extensionNames[S interface {
+	Name() string
+	Span() ast.Span
+}](seq func(func(S) bool), reflection string) []string {
+	var out []string
+	for s := range seq {
+		if int(s.Span().Start) >= len(reflection) {
+			out = append(out, s.Name())
+		}
+	}
+	return out
 }
 
 func classes(t *symbols.Table) []string   { return names(t.Classes()) }

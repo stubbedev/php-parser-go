@@ -44,6 +44,14 @@ func (c *Checker) intersectAtoms(dst *Arena, x, y Type) Type {
 	if parts, n := c.split(y); n > 0 {
 		return c.intersectParts(dst, parts[:n], x)
 	}
+	if x.Kind() == KindIterable && y.Kind() != KindIterable {
+		parts := c.iterableParts(dst, x)
+		return c.intersectParts(dst, parts[:], y)
+	}
+	if y.Kind() == KindIterable && x.Kind() != KindIterable {
+		parts := c.iterableParts(dst, y)
+		return c.intersectParts(dst, parts[:], x)
+	}
 	if unresolved.has(x.Kind()) || unresolved.has(y.Kind()) {
 		return dst.Intersection(x, y)
 	}

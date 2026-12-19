@@ -18,7 +18,7 @@ import (
 
 func BenchmarkScanBuiltins(b *testing.B) {
 	src := builtins.Source(token.Latest)
-	tree, err := parser.Parse(src, token.Latest)
+	tree, err := parser.Parse(src, builtins.Syntax)
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -33,7 +33,7 @@ func BenchmarkScanBuiltins(b *testing.B) {
 
 func BenchmarkSymbolsBuiltins(b *testing.B) {
 	src := builtins.Source(token.Latest)
-	tree, err := parser.Parse(src, token.Latest)
+	tree, err := parser.Parse(src, builtins.Syntax)
 	if err != nil {
 		b.Fatal(err)
 	}

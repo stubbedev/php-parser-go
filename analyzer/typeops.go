@@ -167,18 +167,7 @@ func (a *Analyzer) covered(declared, atom types.Type) bool {
 	if !declared.IsUnion() {
 		return false
 	}
-	rest := atom
-	for range declared.NumAtoms() {
-		next := a.check.Subtract(a.arena, rest, declared, &a.cases)
-		if next.Kind() == types.KindNever {
-			return true
-		}
-		if next == rest {
-			return false
-		}
-		rest = next
-	}
-	return false
+	return a.check.Subtract(a.arena, atom, declared, &a.cases).Kind() == types.KindNever
 }
 
 func (a *Analyzer) lenient(t types.Type) types.Type {
@@ -232,19 +221,6 @@ func (a *Analyzer) looseCallables(t types.Type) types.Type {
 
 func unresolved(t types.Type) bool {
 	return t.Kind() == types.KindClassConst || t.Kind() == types.KindAlias
-}
-
-func (a *Analyzer) splitIterables(t types.Type) types.Type {
-	if !a.anyOf(t, func(atom types.Type) bool { return atom.Kind() == types.KindIterable }) {
-		return t
-	}
-	return a.arena.Map(t, func(atom types.Type) (types.Type, bool) {
-		if atom.Kind() != types.KindIterable {
-			return types.Type{}, false
-		}
-		key, value := a.orMixed(atom.Key()), a.orMixed(atom.Value())
-		return a.arena.Union(a.arena.Array(key, value, types.MaybeEmpty), a.arena.Named(types.ClassTraversable, types.Exact, key, value)), true
-	})
 }
 
 func plainArray(t types.Type) bool {

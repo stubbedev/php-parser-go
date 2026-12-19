@@ -103,7 +103,8 @@ func (a *Analyzer) assertions(call asserting, site callSite, argTypes []types.Ty
 			a.infer(p.typ, argTypes[i], &binds)
 		}
 	}
-	for assertion := range call.declared.member.Assertions() {
+	for n := range call.declared.member.NumAssertions() {
+		assertion := call.declared.member.Assertion(n)
 		negated, applies := assertion.Negated(), assertion.Kind() == want
 		if !applies && opposite(assertion.Kind(), want) {
 			negated, applies = !negated, true

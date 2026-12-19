@@ -1,0 +1,7 @@
+# What the builtin is, then its name: the base declaration with every overlay merged into it.
+class "Ds\\Pair"
+class ArrayAccess
+function array_filter
+function explode
+function mb_strlen
+function preg_match
