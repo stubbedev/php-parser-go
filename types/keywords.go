@@ -19,6 +19,14 @@ func (a *Arena) ArrayKeyLit(key string) Type {
 	return a.StringLit(key)
 }
 
+func (a *Arena) Keyword(lower string) (Type, bool) {
+	build, ok := keywordTypes[lower]
+	if !ok {
+		return Type{}, false
+	}
+	return build(a), true
+}
+
 func (a *Arena) anyArray(s Size) Type { return a.Array(a.ArrayKey(), a.Mixed(MixedAny), s) }
 
 func (a *Arena) anyCallable() Type { return a.Callable(CallableSpec{}) }

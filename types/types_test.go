@@ -181,12 +181,14 @@ func TestContains(t *testing.T) {
 	}
 }
 
-func TestSubstitute(t *testing.T) {
+func TestMapBindsTemplates(t *testing.T) {
 	a := types.NewArena()
 	for _, c := range casefile.Fixed(t, substituteCases, 3) {
 		bound := mustConvert(t, a, c[1])
-		bind := func(tpl types.Type) (types.Type, bool) { return bound, tpl.Name() == boundTemplate }
-		if got := a.Substitute(mustConvert(t, a, c[0]), bind).String(); got != c[2] {
+		bind := func(atom types.Type) (types.Type, bool) {
+			return bound, atom.Kind() == types.KindTemplate && atom.Name() == boundTemplate
+		}
+		if got := a.Map(mustConvert(t, a, c[0]), bind).String(); got != c[2] {
 			t.Errorf(errSubstituted, c[0], c[1], got, c[2])
 		}
 	}

@@ -1,20 +1,20 @@
 package types
 
-type Binding func(template Type) (Type, bool)
+type Mapping func(atom Type) (Type, bool)
 
-func (a *Arena) Substitute(t Type, bind Binding) Type {
+func (a *Arena) Map(t Type, replace Mapping) Type {
 	if t.IsNil() {
 		return t
 	}
-	if t.Kind() == KindTemplate {
-		if bound, ok := bind(t); ok {
-			return a.Import(bound)
+	if !t.IsUnion() {
+		if replaced, ok := replace(t); ok {
+			return a.Import(replaced)
 		}
 	}
 	if t.IsUnion() {
 		mark := len(a.parts)
 		for atom := range t.Atoms() {
-			sub := a.Substitute(atom, bind)
+			sub := a.Map(atom, replace)
 			a.parts = append(a.parts, sub)
 		}
 		out := a.Union(a.parts[mark:]...)
@@ -33,7 +33,7 @@ func (a *Arena) Substitute(t Type, bind Binding) Type {
 			continue
 		}
 		child := t.child(*field.at)
-		sub := a.Substitute(child, bind)
+		sub := a.Map(child, replace)
 		changed = changed || sub.a != child.a || sub.id != child.id
 		*field.at = uint32(sub.id)
 	}
@@ -45,7 +45,7 @@ func (a *Arena) Substitute(t Type, bind Binding) Type {
 	}
 	mark := len(a.parts)
 	for child := range t.Elems() {
-		sub := a.Substitute(child, bind)
+		sub := a.Map(child, replace)
 		changed = changed || sub.a != child.a || sub.id != child.id
 		a.parts = append(a.parts, sub)
 	}

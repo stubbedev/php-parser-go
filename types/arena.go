@@ -3,6 +3,7 @@ package types
 import (
 	"bytes"
 	"hash/maphash"
+	"slices"
 
 	"github.com/stubbedev/php-parser-go/internal/intern"
 	"github.com/stubbedev/php-parser-go/internal/packed"
@@ -78,6 +79,11 @@ func (a *Arena) Reset() {
 	a.nodes, a.lists, a.text = a.nodes[:1], a.lists[:0], a.text[:0]
 	a.texts.Reset()
 	clear(a.seen)
+}
+
+func (a *Arena) Freeze() {
+	a.nodes, a.lists, a.text = slices.Clip(a.nodes), slices.Clip(a.lists), slices.Clip(a.text)
+	a.texts, a.seen, a.scratch, a.norm, a.parts = intern.Set{}, nil, nil, nil, nil
 }
 
 func (a *Arena) Len() int { return len(a.nodes) - 1 }

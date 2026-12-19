@@ -162,11 +162,11 @@ func (r *docReader) keyword(t phpdoc.Type) (Type, error) {
 		}
 		return r.a.Named(parent, Exact), nil
 	}
-	build, ok := keywordTypes[word]
+	out, ok := r.a.Keyword(word)
 	if !ok {
 		return Type{}, fmt.Errorf(errUnknownKeyword, t.Text())
 	}
-	return build(r.a), nil
+	return out, nil
 }
 
 func (r *docReader) name(t phpdoc.Type) (Type, error) {
