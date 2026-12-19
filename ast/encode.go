@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"hash/crc32"
 	"io"
+	"reflect"
 	"runtime"
 	"sync"
 	"unsafe"
@@ -35,6 +36,7 @@ var treeFormat = cache.Format{Name: encodingName, Magic: encodingMagic, Number: 
 	return cache.Schema(func(w io.Writer) {
 		sep := cache.FieldSep
 		fmt.Fprint(w, encodingFormat, sep, headerSize, sep, recordWords, sep, docWords, sep, diagnosticSize, sep, parenthesizedBit)
+		cache.Layout(w, reflect.TypeFor[record](), reflect.TypeFor[Span]())
 		for k := range NumKinds {
 			lay := kindLayouts[k]
 			fmt.Fprint(w, sep, kindNames[k], sep, kindCategories[k], sep, lay.inline)

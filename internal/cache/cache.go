@@ -114,6 +114,15 @@ func Schema(layout func(w io.Writer)) uint64 {
 	return h.Sum64()
 }
 
+func Layout(w io.Writer, types ...reflect.Type) {
+	for _, t := range types {
+		fmt.Fprint(w, FieldSep, t.Name(), FieldSep, t.Size())
+		for f := range t.Fields() {
+			fmt.Fprint(w, FieldSep, f.Name, FieldSep, f.Type, FieldSep, f.Offset)
+		}
+	}
+}
+
 func moduleBuild() string {
 	info, ok := debug.ReadBuildInfo()
 	if !ok {

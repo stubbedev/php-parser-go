@@ -4,9 +4,11 @@ import (
 	"fmt"
 	"hash/crc32"
 	"io"
+	"reflect"
 	"sync"
 	"unsafe"
 
+	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/consteval"
 	"github.com/stubbedev/php-parser-go/internal/cache"
 	"github.com/stubbedev/php-parser-go/lexer"
@@ -30,10 +32,11 @@ var (
 var tableFormat = cache.Format{Name: encodingName, Magic: encodingMagic, Number: encodingFormat, Schema: sync.OnceValue(func() uint64 {
 	return cache.Schema(func(w io.Writer) {
 		sep := cache.FieldSep
-		fmt.Fprint(w, encodingFormat, sep, headerSize, sep, unsafe.Sizeof(classRecord{}), sep, unsafe.Sizeof(memberRecord{}),
-			sep, unsafe.Sizeof(paramRecord{}), sep, unsafe.Sizeof(functionRecord{}), sep, unsafe.Sizeof(constantRecord{}),
-			sep, unsafe.Sizeof(includeRecord{}), sep, unsafe.Sizeof(aliasRecord{}), sep, unsafe.Sizeof(partRecord{}), sep, unsafe.Sizeof(text{}),
-			sep, consteval.PartConstantOrGlobal,
+		fmt.Fprint(w, encodingFormat, sep, headerSize)
+		cache.Layout(w, reflect.TypeFor[classRecord](), reflect.TypeFor[memberRecord](), reflect.TypeFor[paramRecord](),
+			reflect.TypeFor[functionRecord](), reflect.TypeFor[constantRecord](), reflect.TypeFor[includeRecord](),
+			reflect.TypeFor[aliasRecord](), reflect.TypeFor[partRecord](), reflect.TypeFor[text](), reflect.TypeFor[ast.Span]())
+		fmt.Fprint(w, sep, consteval.PartConstantOrGlobal,
 			sep, classKindNames, sep, memberKindNames, sep, visibilityNames, sep, pathBaseNames, sep, Optional)
 	})
 })}
