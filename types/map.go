@@ -13,7 +13,8 @@ func (a *Arena) Map(t Type, replace Mapping) Type {
 	}
 	if t.IsUnion() {
 		mark := len(a.parts)
-		for atom := range t.Atoms() {
+		for at := range t.NumAtoms() {
+			atom := t.Atom(at)
 			sub := a.Map(atom, replace)
 			a.parts = append(a.parts, sub)
 		}
@@ -44,7 +45,8 @@ func (a *Arena) Map(t Type, replace Mapping) Type {
 		return a.rebuilt(t, n)
 	}
 	mark := len(a.parts)
-	for child := range t.Elems() {
+	for at := range t.Len() {
+		child := t.At(at)
 		sub := a.Map(child, replace)
 		changed = changed || sub.a != child.a || sub.id != child.id
 		a.parts = append(a.parts, sub)

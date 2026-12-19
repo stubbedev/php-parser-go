@@ -31,7 +31,8 @@ func (a *Arena) normalizer() *Checker {
 func (a *Arena) Union(ts ...Type) Type {
 	mark := len(a.scratch)
 	for _, t := range ts {
-		for atom := range t.Atoms() {
+		for at := range t.NumAtoms() {
+			atom := t.Atom(at)
 			a.insert(mark, a.Import(atom))
 		}
 	}
@@ -145,7 +146,8 @@ func (a *Arena) listKey() Type { return a.IntRange(Range{HasMin: true}) }
 
 func (a *Arena) shapeParams(shape Type) (Type, Type) {
 	var key, value Type
-	for item := range shape.Elems() {
+	for at := range shape.Len() {
+		item := shape.At(at)
 		key, value = a.Union(key, item.Key()), a.Union(value, item.Value())
 	}
 	if shape.Unsealed() {
@@ -184,7 +186,8 @@ func (a *Arena) mergeArrays(y, x Type) Type {
 func (a *Arena) mergeShapes(y, x Type) Type {
 	items := make([]Type, 0, y.Len()+x.Len())
 	add := func(from, other Type) {
-		for item := range from.Elems() {
+		for at := range from.Len() {
+			item := from.At(at)
 			if slices.ContainsFunc(items, func(t Type) bool { return Equal(t.Key(), item.Key()) }) {
 				continue
 			}

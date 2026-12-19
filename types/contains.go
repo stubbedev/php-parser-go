@@ -27,12 +27,11 @@ func NewChecker(h Hierarchy) *Checker { return &Checker{h: h, scratch: NewArena(
 
 func (c *Checker) Contains(container, input Type) bool {
 	c.depth++
-	defer func() {
-		if c.depth--; c.depth == 0 {
-			c.scratch.Reset()
-		}
-	}()
-	return c.contains(container, input)
+	ok := c.contains(container, input)
+	if c.depth--; c.depth == 0 {
+		c.scratch.Reset()
+	}
+	return ok
 }
 
 func (c *Checker) contains(container, input Type) bool {
@@ -42,7 +41,8 @@ func (c *Checker) contains(container, input Type) bool {
 	if input.IsNil() {
 		return c.contains(container, c.scratch.Mixed(MixedAny))
 	}
-	for x := range input.Atoms() {
+	for at := range input.NumAtoms() {
+		x := input.Atom(at)
 		if !c.atomIn(container, x) {
 			return false
 		}
@@ -54,7 +54,8 @@ func (c *Checker) atomIn(container, x Type) bool {
 	if x.Kind() == KindNever {
 		return true
 	}
-	for y := range container.Atoms() {
+	for at := range container.NumAtoms() {
+		y := container.Atom(at)
 		if c.atom(y, x) {
 			return true
 		}
@@ -73,7 +74,8 @@ func (c *Checker) atomIn(container, x Type) bool {
 	case KindConditional:
 		return c.contains(container, x.Then()) && c.contains(container, x.Else())
 	case KindIntersection:
-		for part := range x.Elems() {
+		for at := range x.Len() {
+			part := x.At(at)
 			if c.contains(container, part) {
 				return true
 			}
@@ -158,7 +160,8 @@ func (c *Checker) atom(y, x Type) bool {
 	case KindEnumCase:
 		return x.Kind() == KindEnumCase && strings.EqualFold(x.Class(), y.Class()) && x.Name() == y.Name()
 	case KindIntersection:
-		for part := range y.Elems() {
+		for at := range y.Len() {
+			part := y.At(at)
 			if !c.atomIn(part, x) {
 				return false
 			}
@@ -329,7 +332,8 @@ func (c *Checker) inObjectShape(y, x Type) bool {
 	case KindObjectShape:
 		return c.shapeItemsIn(y, x)
 	case KindNamed:
-		for item := range y.Elems() {
+		for at := range y.Len() {
+			item := y.At(at)
 			prop, ok := c.h.Property(c.scratch, x.Class(), item.Key().Literal())
 			if !ok {
 				if item.Optional() {
@@ -412,7 +416,8 @@ func (c *Checker) inShape(y, x Type) bool {
 			return false
 		}
 		key, value := c.arrayParams(x)
-		for item := range y.Elems() {
+		for at := range y.Len() {
+			item := y.At(at)
 			if !item.Optional() || !c.contains(item.Value(), value) {
 				return false
 			}
@@ -439,7 +444,8 @@ func (c *Checker) restParams(shape Type) (Type, Type) {
 }
 
 func findItem(shape, key Type) (Type, bool) {
-	for item := range shape.Elems() {
+	for at := range shape.Len() {
+		item := shape.At(at)
 		if Equal(item.Key(), key) {
 			return item, true
 		}
@@ -448,7 +454,8 @@ func findItem(shape, key Type) (Type, bool) {
 }
 
 func (c *Checker) shapeItemsIn(y, x Type) bool {
-	for want := range y.Elems() {
+	for at := range y.Len() {
+		want := y.At(at)
 		got, ok := findItem(x, want.Key())
 		switch {
 		case ok:
@@ -464,7 +471,8 @@ func (c *Checker) shapeItemsIn(y, x Type) bool {
 			}
 		}
 	}
-	for got := range x.Elems() {
+	for at := range x.Len() {
+		got := x.At(at)
 		if _, ok := findItem(y, got.Key()); ok {
 			continue
 		}
@@ -515,7 +523,8 @@ func (c *Checker) inCallable(y, x Type) bool {
 
 func (c *Checker) signatureIn(y, x Type) bool {
 	required := 0
-	for p := range x.Elems() {
+	for at := range x.Len() {
+		p := x.At(at)
 		if !p.Optional() && !p.Variadic() {
 			required++
 		}

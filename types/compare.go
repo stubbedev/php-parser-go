@@ -103,7 +103,8 @@ const (
 
 func Truthiness(t Type) Truth {
 	result, first := MaybeTruthy, true
-	for atom := range t.Atoms() {
+	for at := range t.NumAtoms() {
+		atom := t.Atom(at)
 		if atom.Kind() == KindNever {
 			continue
 		}
@@ -158,7 +159,8 @@ func atomTruth(t Type) Truth {
 			return AlwaysFalsy
 		}
 	case KindIntersection:
-		for part := range t.Elems() {
+		for at := range t.Len() {
+			part := t.At(at)
 			if truth := atomTruth(part); truth != MaybeTruthy {
 				return truth
 			}

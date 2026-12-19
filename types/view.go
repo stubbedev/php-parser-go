@@ -210,6 +210,23 @@ func (t Type) Elems() iter.Seq[Type] {
 	}
 }
 
+func (t Type) NumAtoms() int {
+	switch {
+	case t.IsNil():
+		return 0
+	case t.IsUnion():
+		return t.Len()
+	}
+	return 1
+}
+
+func (t Type) Atom(i int) Type {
+	if t.IsUnion() {
+		return t.At(i)
+	}
+	return t
+}
+
 func (t Type) Atoms() iter.Seq[Type] {
 	if t.IsUnion() {
 		return t.Elems()
