@@ -253,15 +253,22 @@ func (b *builder) class(p ClassDecl) {
 	b.t.classes = append(b.t.classes, r)
 }
 
+var visibilities = [token.NumKinds]Visibility{token.Public: Public + 1, token.Protected: Protected + 1, token.Private: Private + 1}
+
+func VisibilityOf(k token.Kind) (Visibility, bool) {
+	v := visibilities[k]
+	return v - 1, v != 0
+}
+
 func Modifiers(ms ast.Nodes[ast.Modifier]) (Visibility, Visibility, Flags) {
 	vis, set, explicitSet := Public, Public, false
 	var flags Flags
 	for _, m := range ms.All() {
+		if v, ok := VisibilityOf(m.Token()); ok {
+			vis = v
+			continue
+		}
 		switch m.Token() {
-		case token.Protected:
-			vis = Protected
-		case token.Private:
-			vis = Private
 		case token.PublicSet:
 			set, explicitSet = Public, true
 		case token.ProtectedSet:
