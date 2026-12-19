@@ -300,3 +300,18 @@ function is_callable(mixed $value, bool $syntax_only = false, &$callable_name = 
 
 /** @phpstan-assert-if-true resource $value */
 function is_resource(mixed $value): bool {}
+
+interface UnitEnum
+{
+    /** @return list<static> */
+    public static function cases(): array;
+}
+
+interface BackedEnum extends UnitEnum
+{
+    /** @return static */
+    public static function from(int|string $value): static;
+
+    /** @return static|null */
+    public static function tryFrom(int|string $value): ?static;
+}

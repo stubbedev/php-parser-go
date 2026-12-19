@@ -9,3 +9,6 @@ E\Shapes::suit E\Suit::*|E\Suit::Hearts => E\Suit::Hearts|E\Suit::Spades
 E\Shapes::suitValue value-of<E\Suit> => 'H'|'S'
 E\Shapes::values value-of<E\Shapes::NAMES> => 1|2
 E\User::at Point|null => array{x: int, y: int}|null
+E\Suit::cases list<static(E\Suit)> => list<static(E\Suit)>
+E\Suit::from static(E\Suit) => static(E\Suit)
+E\Suit::tryFrom static(E\Suit)|null => static(E\Suit)|null

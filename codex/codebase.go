@@ -127,7 +127,11 @@ type class struct {
 	arena     *types.Arena
 }
 
-const ownClass = -1
+const (
+	ownClass        = -1
+	ClassUnitEnum   = "UnitEnum"
+	ClassBackedEnum = "BackedEnum"
+)
 
 type Class struct {
 	cb *Codebase
@@ -164,6 +168,7 @@ func (c *Codebase) populate(name string, visiting map[string]bool) *class {
 		parents = slices.Insert(parents, 0, p)
 	}
 	parents = slices.AppendSeq(parents, decl.Traits())
+	parents = append(parents, implicitInterfaces(decl)...)
 	for _, parentName := range parents {
 		p := c.populate(parentName, visiting)
 		if p == nil {
@@ -184,6 +189,16 @@ func (c *Codebase) populate(name string, visiting map[string]bool) *class {
 	cl.arena.Freeze()
 	c.classes[key] = cl
 	return cl
+}
+
+func implicitInterfaces(decl ClassLike) []string {
+	if decl.Kind() != symbols.Enum {
+		return nil
+	}
+	if decl.Backing().IsNil() {
+		return []string{ClassUnitEnum}
+	}
+	return []string{ClassBackedEnum}
 }
 
 func (cl *class) addAncestor(decl ClassLike, args []types.Type) {
@@ -291,6 +306,7 @@ func (c *Codebase) members(cl *class, visiting map[string]bool) []resolved {
 		if p := cl.decl.Parent(); p != token.TextNone {
 			parents = slices.Insert(parents, 0, p)
 		}
+		parents = append(parents, implicitInterfaces(cl.decl)...)
 		for _, name := range parents {
 			if p := c.populate(name, visiting); p != nil {
 				set.addInherited(p, keep)

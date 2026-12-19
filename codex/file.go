@@ -19,6 +19,10 @@ const (
 	Pure
 )
 
+type BodyFlags uint8
+
+const ReadsArguments BodyFlags = 1 << iota
+
 type Origin uint8
 
 const (
@@ -92,7 +96,7 @@ type memberRecord struct {
 	origin        Origin
 	flags         symbols.Flags
 	docFlags      DocFlags
-	_             uint8
+	body          BodyFlags
 }
 
 type paramRecord struct {
@@ -280,6 +284,7 @@ func (m Member) SetVisibility() symbols.Visibility { return m.r().setVisibility 
 func (m Member) Origin() Origin                    { return m.r().origin }
 func (m Member) Flags() symbols.Flags              { return m.r().flags }
 func (m Member) Doc() DocFlags                     { return m.r().docFlags }
+func (m Member) Body() BodyFlags                   { return m.r().body }
 func (m Member) Span() ast.Span                    { return m.r().span }
 func (m Member) NameSpan() ast.Span                { return m.r().nameSpan }
 func (m Member) Native() types.Type                { return m.f.typ(m.r().native) }

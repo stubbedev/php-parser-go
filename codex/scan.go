@@ -235,6 +235,27 @@ func (s *scanner) member(m ast.Member) {
 	}
 }
 
+var argumentReaders = map[string]bool{token.TextFuncGetArgs: true, token.TextFuncGetArg: true, token.TextFuncNumArgs: true}
+
+func (s *scanner) bodyFlags(body ast.Block) BodyFlags {
+	var flags BodyFlags
+	if body.IsNil() {
+		return flags
+	}
+	ast.Walk(body, func(n ast.Node) bool {
+		switch n.Kind() {
+		case ast.KindClosure, ast.KindArrowFunction, ast.KindFunctionDecl:
+			return false
+		case ast.KindCall:
+			if fetch, ok := ast.As[ast.ConstFetch](ast.Narrow[ast.Call](n).Callee()); ok && argumentReaders[strings.ToLower(fetch.Name().Span().Text(s.src))] {
+				flags |= ReadsArguments
+			}
+		}
+		return flags == 0
+	})
+	return flags
+}
+
 type signature struct {
 	name    ast.Identifier
 	owner   string
@@ -275,7 +296,7 @@ func (s *scanner) method(m ast.Method) {
 		name: m.Name(), owner: s.scope.self + memberSeparator + name, doc: m.Doc(),
 		params: m.Params(), returns: m.ReturnType(), byRef: m.ByRef(),
 	})
-	r.span = m.Span()
+	r.span, r.body = m.Span(), s.bodyFlags(m.Body())
 	var flags symbols.Flags
 	r.visibility, r.setVisibility, flags = symbols.Modifiers(m.Modifiers())
 	r.flags |= flags
@@ -313,7 +334,7 @@ func (s *scanner) function(f ast.FunctionDecl) {
 	}
 	name := s.declared(f.Name())
 	r := s.callable(signature{name: f.Name(), owner: name, doc: f.Doc(), params: f.Params(), returns: f.ReturnType(), byRef: f.ByRef()})
-	r.name, r.span = s.intern(name), f.Span()
+	r.name, r.span, r.body = s.intern(name), f.Span(), s.bodyFlags(f.Body())
 	s.f.functions = append(s.f.functions, r)
 	s.scope.fnTemplates = s.scope.fnTemplates[:0]
 }
