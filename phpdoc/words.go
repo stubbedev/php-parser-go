@@ -31,6 +31,7 @@ const (
 	nameAssertIfTrue          = "assert-if-true"
 	nameAssertIfFalse         = "assert-if-false"
 	nameParamOut              = "param-out"
+	nameParamClosureThis      = "param-closure-this"
 	nameSelfOut               = "self-out"
 	nameThisOut               = "this-out"
 	nameDeprecated            = "deprecated"
@@ -140,11 +141,7 @@ func set(words ...string) map[string]struct{} {
 }
 
 func isWordIn(words map[string]struct{}, text string, buf *[]byte) bool {
-	b := (*buf)[:0]
-	for i := range len(text) {
-		b = append(b, token.LowerASCII(text[i]))
-	}
-	*buf = b
-	_, ok := words[string(b)]
+	*buf = token.AppendLowerASCII((*buf)[:0], text)
+	_, ok := words[string(*buf)]
 	return ok
 }

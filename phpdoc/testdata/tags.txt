@@ -21,6 +21,8 @@
 "@phpstan-type Pair = array{int, int}" `type prefix=2 type=array{int, int} ident="Pair"`
 "@psalm-import-type Pair from Other as P" `import-type prefix=1 from=Other ident="Pair" alias="P"`
 "@psalm-assert-if-true !null $this->x" `assert-if-true prefix=1 type=null var="$this->x" flags=8`
+"@param-closure-this  $this  $callback" `param-closure-this type=$this var="$callback"`
+"@phpstan-param-closure-this static $macro" `param-closure-this prefix=2 type=static var="$macro"`
 "@phpstan-self-out self<T>" `self-out prefix=2 type=self<T>`
 "@deprecated since 2.0" `deprecated desc="since 2.0"`
 "@ORM\\Column(type=\"string\")" `other desc="(type=\"string\")"`

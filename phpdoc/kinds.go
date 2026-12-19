@@ -143,6 +143,7 @@ const (
 	TagAssertIfTrue
 	TagAssertIfFalse
 	TagParamOut
+	TagParamClosureThis
 	TagSelfOut
 	TagDeprecated
 	TagInternal
@@ -165,33 +166,34 @@ type tagSpec struct {
 }
 
 var tagSpecs = [numTagKinds]tagSpec{
-	TagOther:         {tagLabelOther, nil, (*parser).noGrammar},
-	TagParam:         {nameParam, []string{nameParam}, (*parser).paramTag},
-	TagReturn:        {nameReturn, []string{nameReturn}, (*parser).typeTag},
-	TagVar:           {nameVar, []string{nameVar}, (*parser).varTag},
-	TagThrows:        {nameThrows, []string{nameThrows}, (*parser).typeTag},
-	TagProperty:      {nameProperty, []string{nameProperty}, (*parser).varTag},
-	TagPropertyRead:  {namePropertyRead, []string{namePropertyRead}, (*parser).varTag},
-	TagPropertyWrite: {namePropertyWrite, []string{namePropertyWrite}, (*parser).varTag},
-	TagMethod:        {nameMethod, []string{nameMethod}, (*parser).methodTag},
-	TagTemplate:      {nameTemplate, []string{nameTemplate}, (*parser).templateTag},
-	TagExtends:       {nameExtends, []string{nameExtends, nameTemplateExtends, nameInherits}, (*parser).typeTag},
-	TagImplements:    {nameImplements, []string{nameImplements, nameTemplateImplements}, (*parser).typeTag},
-	TagUse:           {nameUse, []string{nameUse, nameTemplateUse}, (*parser).typeTag},
-	TagMixin:         {nameMixin, []string{nameMixin}, (*parser).typeTag},
-	TagTypeAlias:     {nameType, []string{nameType}, (*parser).typeAliasTag},
-	TagImportType:    {nameImportType, []string{nameImportType}, (*parser).importTypeTag},
-	TagAssert:        {nameAssert, []string{nameAssert}, (*parser).assertTag},
-	TagAssertIfTrue:  {nameAssertIfTrue, []string{nameAssertIfTrue}, (*parser).assertTag},
-	TagAssertIfFalse: {nameAssertIfFalse, []string{nameAssertIfFalse}, (*parser).assertTag},
-	TagParamOut:      {nameParamOut, []string{nameParamOut}, (*parser).varTag},
-	TagSelfOut:       {nameSelfOut, []string{nameSelfOut, nameThisOut}, (*parser).typeTag},
-	TagDeprecated:    {nameDeprecated, []string{nameDeprecated}, (*parser).noGrammar},
-	TagInternal:      {nameInternal, []string{nameInternal}, (*parser).noGrammar},
-	TagFinal:         {token.TextFinal, []string{token.TextFinal}, (*parser).noGrammar},
-	TagImmutable:     {nameImmutable, []string{nameImmutable}, (*parser).noGrammar},
-	TagReadonly:      {token.TextReadonly, []string{token.TextReadonly}, (*parser).noGrammar},
-	TagPure:          {namePure, []string{namePure}, (*parser).noGrammar},
+	TagOther:            {tagLabelOther, nil, (*parser).noGrammar},
+	TagParam:            {nameParam, []string{nameParam}, (*parser).paramTag},
+	TagReturn:           {nameReturn, []string{nameReturn}, (*parser).typeTag},
+	TagVar:              {nameVar, []string{nameVar}, (*parser).varTag},
+	TagThrows:           {nameThrows, []string{nameThrows}, (*parser).typeTag},
+	TagProperty:         {nameProperty, []string{nameProperty}, (*parser).varTag},
+	TagPropertyRead:     {namePropertyRead, []string{namePropertyRead}, (*parser).varTag},
+	TagPropertyWrite:    {namePropertyWrite, []string{namePropertyWrite}, (*parser).varTag},
+	TagMethod:           {nameMethod, []string{nameMethod}, (*parser).methodTag},
+	TagTemplate:         {nameTemplate, []string{nameTemplate}, (*parser).templateTag},
+	TagExtends:          {nameExtends, []string{nameExtends, nameTemplateExtends, nameInherits}, (*parser).typeTag},
+	TagImplements:       {nameImplements, []string{nameImplements, nameTemplateImplements}, (*parser).typeTag},
+	TagUse:              {nameUse, []string{nameUse, nameTemplateUse}, (*parser).typeTag},
+	TagMixin:            {nameMixin, []string{nameMixin}, (*parser).typeTag},
+	TagTypeAlias:        {nameType, []string{nameType}, (*parser).typeAliasTag},
+	TagImportType:       {nameImportType, []string{nameImportType}, (*parser).importTypeTag},
+	TagAssert:           {nameAssert, []string{nameAssert}, (*parser).assertTag},
+	TagAssertIfTrue:     {nameAssertIfTrue, []string{nameAssertIfTrue}, (*parser).assertTag},
+	TagAssertIfFalse:    {nameAssertIfFalse, []string{nameAssertIfFalse}, (*parser).assertTag},
+	TagParamOut:         {nameParamOut, []string{nameParamOut}, (*parser).varTag},
+	TagParamClosureThis: {nameParamClosureThis, []string{nameParamClosureThis}, (*parser).varTag},
+	TagSelfOut:          {nameSelfOut, []string{nameSelfOut, nameThisOut}, (*parser).typeTag},
+	TagDeprecated:       {nameDeprecated, []string{nameDeprecated}, (*parser).noGrammar},
+	TagInternal:         {nameInternal, []string{nameInternal}, (*parser).noGrammar},
+	TagFinal:            {token.TextFinal, []string{token.TextFinal}, (*parser).noGrammar},
+	TagImmutable:        {nameImmutable, []string{nameImmutable}, (*parser).noGrammar},
+	TagReadonly:         {token.TextReadonly, []string{token.TextReadonly}, (*parser).noGrammar},
+	TagPure:             {namePure, []string{namePure}, (*parser).noGrammar},
 }
 
 var tagNames = func() map[string]tagName {
