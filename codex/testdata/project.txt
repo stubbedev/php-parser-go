@@ -1,0 +1,57 @@
+class App\Collection
+  ancestor IteratorAggregate<>
+  ancestor Traversable<>
+  method add public declared-in=App\Collection type=static(App\Collection) params=($item: T)
+  method first public declared-in=App\Collection type=T|null params=()
+  method getIterator public declared-in=IteratorAggregate type=Traversable params=()
+class App\Base
+  ancestor App\Collection<TValue>
+  ancestor IteratorAggregate<>
+  ancestor Traversable<>
+  method add public declared-in=App\Base type=static(App\Base) params=($item: TValue)
+  method all public declared-in=App\Base type=array<TKey, TValue> params=()
+  method first public declared-in=App\Base type=TValue|null params=()
+  method getIterator public declared-in=IteratorAggregate type=Traversable params=()
+  method secret private declared-in=App\Base type=void params=()
+  property items protected declared-in=App\Base type=array<TKey, TValue> params=()
+class App\Users
+  ancestor App\Base<int, App\User>
+  ancestor App\Collection<App\User>
+  ancestor IteratorAggregate<>
+  ancestor Traversable<>
+  ancestor App\Sorts<>
+  ancestor App\Filters<>
+  method add public declared-in=App\Base type=static(App\Users) params=($item: App\User)
+  method all public declared-in=App\Base type=array<int, App\User> params=()
+  method filter public declared-in=App\Filters type=static(App\Users) params=()
+  method filterSort protected declared-in=App\Filters type=int params=()
+  method first public declared-in=App\Users type=App\User|null params=()
+  method getIterator public declared-in=IteratorAggregate type=Traversable params=()
+  method secret private declared-in=App\Base type=void params=()
+  method sort public declared-in=App\Sorts type=list<App\Users> params=()
+  property items protected declared-in=App\Base type=array<int, App\User> params=()
+class App\Sorts
+  method sort public declared-in=App\Sorts type=list<App\Sorts> params=()
+class App\Filters
+  method filter public declared-in=App\Filters type=static(App\Filters) params=()
+  method sort public declared-in=App\Filters type=int params=()
+class App\User
+class App\Magic
+  ancestor App\Users<>
+  ancestor App\Base<int, App\User>
+  ancestor App\Collection<App\User>
+  ancestor IteratorAggregate<>
+  ancestor Traversable<>
+  ancestor App\Sorts<>
+  ancestor App\Filters<>
+  method add public declared-in=App\Base type=static(App\Magic) params=($item: App\User)
+  method all public declared-in=App\Base type=array<int, App\User> params=()
+  method filter public declared-in=App\Filters type=static(App\Magic) params=()
+  method filterSort protected declared-in=App\Filters type=int params=()
+  method first public declared-in=App\Users type=App\User|null params=()
+  method getIterator public declared-in=IteratorAggregate type=Traversable params=()
+  method reset public declared-in=App\Magic type=void params=()
+  method secret private declared-in=App\Base type=void params=()
+  method sort public declared-in=App\Sorts type=list<App\Magic> params=()
+  property count public declared-in=App\Magic type=int params=()
+  property items protected declared-in=App\Base type=array<int, App\User> params=()

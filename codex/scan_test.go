@@ -30,7 +30,7 @@ const (
 	listSep      = ", "
 	flagSep      = ","
 	indent       = "  "
-	errMismatch  = "%s differs from %s:\n%s"
+	errMismatch  = "output differs from %s:\n%s"
 	errGlob      = "no sources in %s"
 	lineClass    = "%s %s [%s] doc=%s parent=%q interfaces=%v traits=%v backing=%s"
 	lineTemplate = "%stemplate %s of %s = %s variance=%d"
@@ -169,20 +169,24 @@ func TestScan(t *testing.T) {
 			t.Fatal(err)
 		}
 		got := strings.Join(describe(scan(t, string(src)), string(src)), newline) + newline
-		golden := strings.TrimSuffix(path, sourceExt) + goldenExt
-		if *update {
-			if err := os.WriteFile(golden, []byte(got), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			continue
+		golden(t, strings.TrimSuffix(path, sourceExt)+goldenExt, got)
+	}
+}
+
+func golden(tb testing.TB, path, got string) {
+	tb.Helper()
+	if *update {
+		if err := os.WriteFile(path, []byte(got), 0o600); err != nil {
+			tb.Fatal(err)
 		}
-		want, err := os.ReadFile(golden)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got != string(want) {
-			t.Errorf(errMismatch, path, golden, diff(got, string(want)))
-		}
+		return
+	}
+	want, err := os.ReadFile(path)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	if got != string(want) {
+		tb.Errorf(errMismatch, path, diff(got, string(want)))
 	}
 }
 
