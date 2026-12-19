@@ -27,6 +27,28 @@ func (a *Arena) Keyword(lower string) (Type, bool) {
 	return build(a), true
 }
 
+func (a *Arena) CastKey(t Type) Type {
+	switch t.Kind() {
+	case KindIntLit:
+		return t
+	case KindStringLit:
+		return a.ArrayKeyLit(t.Literal())
+	case KindTrue:
+		return a.IntLit(1)
+	case KindFalse:
+		return a.IntLit(0)
+	case KindNull:
+		return a.StringLit(token.TextNone)
+	case KindInt, KindString, KindClassString, KindClassStringLit:
+		return a.Import(t)
+	case KindBool:
+		return a.IntRange(Range{Min: 0, Max: 1, HasMin: true, HasMax: true})
+	case KindArrayKey:
+		return a.ArrayKey()
+	}
+	return Type{}
+}
+
 func (a *Arena) anyArray(s Size) Type { return a.Array(a.ArrayKey(), a.Mixed(MixedAny), s) }
 
 func (a *Arena) anyCallable() Type { return a.Callable(CallableSpec{}) }

@@ -29,7 +29,7 @@ func (s *scanner) valueType(e ast.Expr) types.Type {
 	a := s.arena
 	switch e.Kind() {
 	case ast.KindLiteral:
-		return s.literal(ast.Narrow[ast.Literal](e))
+		return LiteralType(a, ast.Narrow[ast.Literal](e), s.src)
 	case ast.KindInterpolatedString:
 		return a.String(0)
 	case ast.KindMagicConst:
@@ -55,9 +55,8 @@ func (s *scanner) valueType(e ast.Expr) types.Type {
 	return types.Type{}
 }
 
-func (s *scanner) literal(lit ast.Literal) types.Type {
-	a := s.arena
-	text := lit.Span().Text(s.src)
+func LiteralType(a *types.Arena, lit ast.Literal, src string) types.Type {
+	text := lit.Span().Text(src)
 	switch lit.Token() {
 	case token.IntegerLiteral:
 		if v, err := strconv.ParseInt(text, intBase, numberBits); err == nil {
@@ -178,7 +177,7 @@ func (s *scanner) array(arr ast.Array) types.Type {
 		}
 		key := a.IntLit(next)
 		if k := item.Key(); !k.IsNil() {
-			key = s.arrayKey(s.valueType(k))
+			key = a.CastKey(s.valueType(k))
 			if key.IsNil() {
 				return s.generalArray(items)
 			}
@@ -192,23 +191,6 @@ func (s *scanner) array(arr ast.Array) types.Type {
 		shape = append(shape, a.ShapeItem(key, s.orMixed(s.valueType(item.Value())), false))
 	}
 	return a.Shape(types.ShapeSpec{Items: shape, List: list && len(shape) > 0})
-}
-
-func (s *scanner) arrayKey(t types.Type) types.Type {
-	a := s.arena
-	switch t.Kind() {
-	case types.KindIntLit:
-		return t
-	case types.KindStringLit:
-		return a.ArrayKeyLit(t.Literal())
-	case types.KindTrue:
-		return a.IntLit(1)
-	case types.KindFalse:
-		return a.IntLit(0)
-	case types.KindNull:
-		return a.StringLit(token.TextNone)
-	}
-	return types.Type{}
 }
 
 func (s *scanner) orMixed(t types.Type) types.Type {
@@ -235,7 +217,7 @@ func (s *scanner) generalArray(items ast.Nodes[ast.ArrayItem]) types.Type {
 		k := a.IntRange(types.Range{HasMin: true})
 		if !item.Key().IsNil() {
 			list = false
-			if k = s.arrayKey(s.valueType(item.Key())); k.IsNil() {
+			if k = a.CastKey(s.valueType(item.Key())); k.IsNil() {
 				k = a.ArrayKey()
 			}
 		}
