@@ -2,42 +2,18 @@ package codex
 
 import (
 	"cmp"
-	"fmt"
 	"iter"
 	"slices"
 	"strings"
 	"sync"
 
-	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/builtins"
 	"github.com/stubbedev/php-parser-go/hostfs"
-	"github.com/stubbedev/php-parser-go/names"
-	"github.com/stubbedev/php-parser-go/parser"
 	"github.com/stubbedev/php-parser-go/project"
 	"github.com/stubbedev/php-parser-go/symbols"
 	"github.com/stubbedev/php-parser-go/token"
 	"github.com/stubbedev/php-parser-go/types"
 )
-
-const errBuiltins = "scanning the embedded PHP %s %s: %v"
-
-var builtinFiles = func() (files [token.Latest + 1]func() *File) {
-	for v := range files {
-		files[v] = sync.OnceValue(func() *File {
-			version := token.Version(v)
-			src := builtins.Source(version)
-			var f *File
-			err := parser.Inspect(src, version, func(tree *ast.File) { f = Scan(tree, src, names.Resolve(tree, src)) })
-			if err != nil {
-				panic(fmt.Sprintf(errBuiltins, version, builtins.Path, err))
-			}
-			return f
-		})
-	}
-	return files
-}()
-
-func Builtins(v token.Version) *File { return builtinFiles[v]() }
 
 type Codebase struct {
 	index    *project.Index

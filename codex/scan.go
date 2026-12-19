@@ -43,6 +43,9 @@ type scanner struct {
 	paramDoc phpdoc.Doc
 	scope    scope
 	visit    func(ast.Node) bool
+
+	baseClasses   int
+	baseFunctions int
 }
 
 var scanners = sync.Pool{New: func() any {
@@ -79,6 +82,7 @@ func (s *scanner) release() {
 		functions: s.f.functions[:0], constants: s.f.constants[:0], issues: s.f.issues[:0], names: s.f.names[:0], ids: s.f.ids[:0],
 	}
 	s.text = s.text[:0]
+	s.baseClasses, s.baseFunctions = 0, 0
 	s.clearScope()
 	scanners.Put(s)
 }
@@ -111,6 +115,8 @@ func (s *scanner) intern(v string) text {
 	s.text, at = s.interned.Dedupe(append(s.text, v...), start)
 	return text{at: at, length: uint32(len(v))}
 }
+
+func (s *scanner) str(t text) string { return string(s.text[t.at : t.at+t.length]) }
 
 func (s *scanner) since(first, end int) list {
 	return list{first: uint32(first), count: uint32(end - first)}
