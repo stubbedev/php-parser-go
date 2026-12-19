@@ -1,0 +1,13 @@
+{
+    "name": "stubbedev/php-parser-go-phpstan",
+    "description": "PHPStan, pinned, to compare the analyzer with over the corpus.",
+    "type": "project",
+    "license": "MIT",
+    "require": {
+        "php": "^8.3",
+        "phpstan/phpstan": "2.4.0"
+    },
+    "config": {
+        "sort-packages": true
+    }
+}

@@ -1,0 +1,8 @@
+vendor/laravel/framework/src/Illuminate/Collections
+vendor/laravel/framework/src/Illuminate/Container
+vendor/laravel/framework/src/Illuminate/Pipeline
+vendor/laravel/framework/src/Illuminate/Support
+vendor/nikic/php-parser/lib
+vendor/symfony/http-foundation
+vendor/symfony/routing
+vendor/symfony/string

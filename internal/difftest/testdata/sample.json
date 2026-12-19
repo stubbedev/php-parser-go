@@ -1,0 +1,105 @@
+{
+    "totals": {
+        "errors": 0,
+        "file_errors": 13
+    },
+    "files": {
+        "testdata/sample/box.php": {
+            "errors": 11,
+            "messages": [
+                {
+                    "message": "Cannot call method value() on Sample\\Box|null.",
+                    "line": 18,
+                    "ignorable": true,
+                    "identifier": "method.nonObject"
+                },
+                {
+                    "message": "Call to an undefined method Sample\\Box::missing().",
+                    "line": 20,
+                    "ignorable": true,
+                    "identifier": "method.notFound"
+                },
+                {
+                    "message": "Undefined variable: $undefined",
+                    "line": 21,
+                    "ignorable": true,
+                    "identifier": "variable.undefined"
+                },
+                {
+                    "message": "Method Sample\\Box::name() should return string but returns int.",
+                    "line": 26,
+                    "ignorable": true,
+                    "identifier": "return.type"
+                },
+                {
+                    "message": "Method Sample\\Box::items() return type has no value type specified in iterable type array.",
+                    "line": 29,
+                    "ignorable": true,
+                    "tip": "See: https://phpstan.org/blog/solving-phpstan-no-value-type-specified-in-iterable-type",
+                    "identifier": "missingType.iterableValue"
+                },
+                {
+                    "message": "Method Sample\\Box::value() invoked with 1 parameter, 0 required.",
+                    "line": 37,
+                    "ignorable": true,
+                    "identifier": "arguments.count"
+                },
+                {
+                    "message": "Call to function strlen() on a separate line has no effect.",
+                    "line": 38,
+                    "ignorable": true,
+                    "identifier": "function.resultUnused"
+                },
+                {
+                    "message": "Parameter #1 $string of function strlen expects string, Sample\\Box given.",
+                    "line": 38,
+                    "ignorable": true,
+                    "identifier": "argument.type"
+                },
+                {
+                    "message": "Variable $maybe might not be defined.",
+                    "line": 42,
+                    "ignorable": true,
+                    "identifier": "variable.undefined"
+                },
+                {
+                    "message": "Access to an undefined property Sample\\Box::$size.",
+                    "line": 43,
+                    "ignorable": true,
+                    "tip": "Learn more: https://phpstan.org/blog/solving-phpstan-access-to-undefined-property",
+                    "identifier": "property.notFound"
+                },
+                {
+                    "message": "Function unknown_function not found.",
+                    "line": 44,
+                    "ignorable": true,
+                    "tip": "Learn more at https://phpstan.org/user-guide/discovering-symbols",
+                    "identifier": "function.notFound"
+                }
+            ]
+        },
+        "testdata/sample/greets.php (in context of class Sample\\Alice)": {
+            "errors": 1,
+            "messages": [
+                {
+                    "message": "Undefined variable: $nobody",
+                    "line": 9,
+                    "ignorable": true,
+                    "identifier": "variable.undefined"
+                }
+            ]
+        },
+        "testdata/sample/greets.php (in context of class Sample\\Bob)": {
+            "errors": 1,
+            "messages": [
+                {
+                    "message": "Undefined variable: $nobody",
+                    "line": 9,
+                    "ignorable": true,
+                    "identifier": "variable.undefined"
+                }
+            ]
+        }
+    },
+    "errors": []
+}

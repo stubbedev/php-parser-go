@@ -2,3 +2,4 @@
 *.test
 /.direnv
 /testdata/corpus/vendor/
+/testdata/phpstan/vendor/

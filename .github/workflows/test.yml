@@ -56,6 +56,48 @@ jobs:
             php;docker run --rm -i -v /tmp:/tmp:ro php:7.4-cli php;docker run --rm -i -v /tmp:/tmp:ro php:8.0-cli php;docker run --rm -i -v /tmp:/tmp:ro php:8.5-cli php;docker run --rm -i -v /tmp:/tmp:ro php:8.6-cli php
         run: go test -timeout 600s ./lexer ./parser
 
+  phpstan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: "8.4"
+          tools: composer:v2
+          coverage: none
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Locate the Composer cache
+        id: composer-cache
+        run: echo "dir=$(composer config --global cache-files-dir)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: composer-${{ hashFiles('testdata/corpus/composer.lock', 'testdata/phpstan/composer.lock') }}
+      - name: Install the corpus and PHPStan
+        run: |
+          composer install --working-dir testdata/corpus --no-interaction --no-progress --prefer-dist --no-scripts
+          composer install --working-dir testdata/phpstan --no-interaction --no-progress --prefer-dist --no-scripts
+      - name: Run PHPStan over the compared packages
+        working-directory: testdata/corpus
+        run: |
+          set -u
+          mapfile -t paths < ../../internal/difftest/testdata/paths.txt
+          status=0
+          php ../phpstan/vendor/bin/phpstan analyse --configuration ../phpstan/phpstan.neon --error-format=json --no-progress --memory-limit=2G "${paths[@]}" > "$RUNNER_TEMP/phpstan.json" || status=$?
+          if [ "$status" -gt 1 ]; then exit "$status"; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: phpstan-report
+          path: ${{ runner.temp }}/phpstan.json
+      - name: Compare the analyzer with PHPStan
+        env:
+          PHPSTAN_REPORT: ${{ runner.temp }}/phpstan.json
+        run: go test -timeout 600s -run '^TestPHPStan$' -v ./internal/difftest
+
   windows:
     runs-on: windows-latest
     steps:
