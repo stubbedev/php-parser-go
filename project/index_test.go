@@ -12,6 +12,7 @@ import (
 	"github.com/stubbedev/php-parser-go/builtins"
 	"github.com/stubbedev/php-parser-go/composer"
 	"github.com/stubbedev/php-parser-go/internal/casefile"
+	"github.com/stubbedev/php-parser-go/internal/caseversion"
 	"github.com/stubbedev/php-parser-go/internal/hostfstest"
 	"github.com/stubbedev/php-parser-go/project"
 	"github.com/stubbedev/php-parser-go/token"
@@ -34,7 +35,6 @@ const (
 
 	nowhere        = "none"
 	builtin        = "builtin"
-	latest         = "latest"
 	linkIncludes   = "includes"
 	linkIncludedBy = "included-by"
 
@@ -293,14 +293,7 @@ func TestIncludesThroughConstants(t *testing.T) {
 
 func TestBuiltinsWinOverPolyfills(t *testing.T) {
 	for _, c := range casefile.Fixed(t, polyfillLookupCases, 4) {
-		version, find, name, want := token.Latest, lookups[c[1]], c[2], builtins.Path
-		if c[0] != latest {
-			v, err := token.ParseVersion(c[0])
-			if err != nil {
-				t.Fatal(err)
-			}
-			version = v
-		}
+		version, find, name, want := caseversion.Read(t, c[0]), lookups[c[1]], c[2], builtins.Path
 		if c[3] != builtin {
 			want = abs(c[3])[0]
 		}

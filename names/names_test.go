@@ -9,6 +9,7 @@ import (
 
 	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/internal/casefile"
+	"github.com/stubbedev/php-parser-go/internal/caseversion"
 	"github.com/stubbedev/php-parser-go/internal/phpref"
 	"github.com/stubbedev/php-parser-go/internal/treetest"
 	"github.com/stubbedev/php-parser-go/names"
@@ -22,7 +23,6 @@ const (
 	namespaceCases  = "namespace_at.txt"
 	resolveTag      = "resolve"
 	wantTag         = "want"
-	latestVersion   = "latest"
 	symbolClass     = "class"
 	symbolFunction  = "function"
 	symbolConstant  = "constant"
@@ -40,7 +40,6 @@ const (
 	lookupSource    = `<?php namespace N; use A\B; new B; f(); C;`
 	errResolve      = "%s:\ngot\n\t%s\nwant\n\t%s"
 	errResolveLine  = "%s: unknown line %q"
-	errVersion      = "reading version %q: %v"
 	errClassAt      = "%s at %d: %s, want %s"
 	errNamespaceAt  = "namespace at %s: %q, want %q"
 	errNameCount    = "got %d names, want %d"
@@ -92,7 +91,7 @@ func resolveCasesFrom(tb testing.TB) []resolveCase {
 	for _, line := range casefile.Read(tb, resolveCases) {
 		switch {
 		case line[0] == resolveTag && len(line) == 4:
-			cases = append(cases, resolveCase{name: line[1], version: version(tb, line[2]), src: line[3]})
+			cases = append(cases, resolveCase{name: line[1], version: caseversion.Read(tb, line[2]), src: line[3]})
 		case line[0] == wantTag && len(line) == 2 && len(cases) > 0:
 			last := &cases[len(cases)-1]
 			last.want = append(last.want, line[1])
@@ -101,18 +100,6 @@ func resolveCasesFrom(tb testing.TB) []resolveCase {
 		}
 	}
 	return cases
-}
-
-func version(tb testing.TB, field string) token.Version {
-	tb.Helper()
-	if field == latestVersion {
-		return token.Latest
-	}
-	v, err := token.ParseVersion(field)
-	if err != nil {
-		tb.Fatalf(errVersion, field, err)
-	}
-	return v
 }
 
 func TestResolve(t *testing.T) {

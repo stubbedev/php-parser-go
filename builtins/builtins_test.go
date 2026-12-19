@@ -7,6 +7,7 @@ import (
 
 	"github.com/stubbedev/php-parser-go/builtins"
 	"github.com/stubbedev/php-parser-go/internal/casefile"
+	"github.com/stubbedev/php-parser-go/internal/caseversion"
 	"github.com/stubbedev/php-parser-go/parser"
 	"github.com/stubbedev/php-parser-go/symbols"
 	"github.com/stubbedev/php-parser-go/token"
@@ -18,7 +19,6 @@ const (
 	tableClasses      = "classes"
 	tableFunctions    = "functions"
 	tableConstants    = "constants"
-	latestVersion     = "latest"
 	coreExtension     = "Core"
 	releaseSeparator  = "."
 	unknownConstant   = "UNKNOWN"
@@ -27,7 +27,6 @@ const (
 	errHas            = "PHP %s has %s %s: %t, want %t"
 	errRelease        = "PHP %s stubs come from PHP %s with %q"
 	errTable          = "unknown table %q"
-	errVersion        = "reading version %q: %v"
 	errHostConstant   = "%s = %v, which differs between hosts"
 	errAllErrors      = "E_ALL = %v"
 	errKeyword        = "PHP %s: %s is a language construct, not a function"
@@ -62,21 +61,9 @@ func names[S interface{ Name() string }](seq func(func(S) bool)) []string {
 	return out
 }
 
-func version(tb testing.TB, field string) token.Version {
-	tb.Helper()
-	if field == latestVersion {
-		return token.Latest
-	}
-	v, err := token.ParseVersion(field)
-	if err != nil {
-		tb.Fatalf(errVersion, field, err)
-	}
-	return v
-}
-
 func TestTables(t *testing.T) {
 	for _, c := range casefile.Fixed(t, tableCases, 5) {
-		what, name, from, to := c[0], c[2], version(t, c[3]), version(t, c[4])
+		what, name, from, to := c[0], c[2], caseversion.Read(t, c[3]), caseversion.Read(t, c[4])
 		have, ok := tables[c[1]]
 		if !ok {
 			t.Fatalf(errTable, c[1])
