@@ -26,7 +26,10 @@ go get github.com/stubbedev/php-parser-go
 | `parser` | `parser.Parse` and `parser.ParseCode` build an `*ast.File` from source; `parser.NewDocument` reparses a changing source incrementally |
 | `names` | `names.Resolve` gives the fully qualified name of every class, function and constant name in a tree |
 | `phpdoc` | `Doc.Parse` reads a doc comment into its summary, description and tags, with PHPStan and Psalm types |
-| `symbols` | `symbols.Build` lists the classes, interfaces, traits, enums, members, functions and constants a file declares |
+| `symbols` | `symbols.Build` lists the classes, interfaces, traits, enums, members, functions, constants, class aliases and includes of a file |
+| `consteval` | Evaluates constant expressions: literals, `.`, `dirname()`, `__DIR__`, `Foo::class`, arrays |
+| `composer` | `composer.Load` reads a project's effective Composer autoload configuration and finds the file for a class as Composer does |
+| `project` | `project.Index` maps every class, function and constant of a project to the files that declare it |
 
 Positions are byte offsets into the source (`ast.Span{Start, End}`), so
 `n.Span().Text(src)` returns the text of any node. `ast.NewLines(src)` maps offsets to
@@ -89,12 +92,69 @@ names: classes, interfaces, traits and enums with their parents, interfaces,
 traits and members; methods, properties (promoted constructor parameters
 included), class constants and enum cases with visibility, `private(set)`,
 modifiers, types and parameters; functions; and constants from `const` and
-`define('NAME', ...)`. Types are text with class names fully qualified
+`define('NAME', ...)`; class names made by `class_alias()`; and each
+`require` and `include` with its path when the path is a constant
+expression: relative to the including file (`__DIR__ . '/x.php'`,
+`dirname(__FILE__) . '/x.php'`, or `$root . '/x.php'` after
+`$root = dirname(__DIR__)`), relative to the working directory
+(`'./x.php'`), searched on the include path (`'x.php'`), or absolute.
+Types are text with class names fully qualified
 (`?\App\Model|int`), so they parse as PHPDoc types. Spans point back into
 the source for the declaration, its name, its doc comment and default
 values. A table needs no tree: `Table.Encode` and `symbols.Decode` store it
 in the same kind of checked binary form as a tree, so an index of a whole
 project loads without parsing it.
+
+## Projects
+
+PHP finds a class by loading a file that declares it, so a project's
+names are tied together by its declarations, not by its framework.
+`project.Index` holds the symbol table of every file and maps each fully
+qualified name to the files that declare it. `Class`, `Function` and
+`Constant` pick the declaration PHP would load: the file Composer's
+autoloader reaches for a class, else the earliest file in Composer's
+`files` list (a polyfill over its stub), else the only declaring file.
+A name made by `class_alias()` leads to the original class. `Includes`
+and `IncludedBy` follow `require` and `include` between files. `Set`
+and `Remove` keep the index current as files change.
+
+`composer.Load(fsys, os.LookupEnv)` finds the manifest and vendor dir as
+Composer does (`COMPOSER`, `COMPOSER_VENDOR_DIR`, `config.vendor-dir`)
+and reads the autoload maps Composer generated in `vendor/composer`.
+Those already merge the rules of every package and plugin, so nothing
+framework-specific is needed. Before `composer install` it reads the
+root `composer.json` rules instead, and `Source()` says which it read.
+`Candidates(class)` lists the files Composer's `ClassLoader` tries, in
+its order, without touching the disk; for every class of the corpus the
+first one that exists is the file `ClassLoader::findFile` returns.
+`ClassesAt(file)` gives the class names the rules expect in a file, to
+check a namespace against its path or suggest one for a new file.
+
+```go
+fsys := os.DirFS(root)
+autoload, err := composer.Load(fsys, os.LookupEnv)
+if err != nil {
+	return err
+}
+files, err := project.Sources(fsys, autoload, []string{"storage"})
+if err != nil {
+	return err
+}
+index := project.New(autoload)
+if err := index.Parse(fsys, files, token.PHP84); err != nil {
+	return err
+}
+if decl, ok := index.Class(`Illuminate\Support\Str`); ok {
+	fmt.Println(decl.Path, decl.Symbol.Kind())
+}
+```
+
+`project.Sources` lists the workspace without the vendor dir, plus the
+vendor dirs and files the autoload maps name; a project without Composer
+passes `nil` and gets every `.php` file. The 6202 files of the corpus
+index in about 110 ms on 8 cores. Names that only exist once code has
+run, such as `class_alias()` called in a loop over a config array, are
+not in any declaration; index a stub file that declares them.
 
 ## Doc comments
 
