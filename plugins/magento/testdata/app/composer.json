@@ -1,0 +1,1 @@
+{"autoload": {"psr-4": {"Magento\\Framework\\": "vendor/magento/framework/", "Magento\\Catalog\\": "vendor/magento/module-catalog/"}, "psr-0": {"": ["app/code/", "generated/code/"]}, "files": ["vendor/magento/module-catalog/registration.php"]}}

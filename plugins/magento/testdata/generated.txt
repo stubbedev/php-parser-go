@@ -1,0 +1,202 @@
+// generated/code/Magento/Catalog/Api/Data/ProductExtension.php
+<?php
+
+namespace Magento\Catalog\Api\Data;
+
+class ProductExtension extends \Magento\Framework\Api\AbstractSimpleObject implements \Magento\Catalog\Api\Data\ProductExtensionInterface
+{
+    /**
+     * @return \Vendor\Shop\Api\Data\StockInterface|null
+     */
+    public function getStockItem()
+    {
+    }
+
+    /**
+     * @param \Vendor\Shop\Api\Data\StockInterface $stockItem
+     * @return $this
+     */
+    public function setStockItem($stockItem)
+    {
+    }
+
+    /**
+     * @return string[]|null
+     */
+    public function getTags()
+    {
+    }
+
+    /**
+     * @param string[] $tags
+     * @return $this
+     */
+    public function setTags($tags)
+    {
+    }
+
+    /**
+     * @return bool|null
+     */
+    public function getIsFeatured()
+    {
+    }
+
+    /**
+     * @param bool $isFeatured
+     * @return $this
+     */
+    public function setIsFeatured($isFeatured)
+    {
+    }
+}
+// generated/code/Magento/Catalog/Api/Data/ProductExtensionFactory.php
+<?php
+
+namespace Magento\Catalog\Api\Data;
+
+class ProductExtensionFactory
+{
+    public function __construct(\Magento\Framework\ObjectManagerInterface $objectManager, string $instanceName = \Magento\Catalog\Api\Data\ProductExtension::class)
+    {
+    }
+
+    public function create(array $data = []): \Magento\Catalog\Api\Data\ProductExtension
+    {
+    }
+}
+// generated/code/Magento/Catalog/Api/Data/ProductExtensionInterface.php
+<?php
+
+namespace Magento\Catalog\Api\Data;
+
+interface ProductExtensionInterface extends \Magento\Framework\Api\ExtensionAttributesInterface
+{
+    /**
+     * @return \Vendor\Shop\Api\Data\StockInterface|null
+     */
+    public function getStockItem();
+
+    /**
+     * @param \Vendor\Shop\Api\Data\StockInterface $stockItem
+     * @return $this
+     */
+    public function setStockItem($stockItem);
+
+    /**
+     * @return string[]|null
+     */
+    public function getTags();
+
+    /**
+     * @param string[] $tags
+     * @return $this
+     */
+    public function setTags($tags);
+
+    /**
+     * @return bool|null
+     */
+    public function getIsFeatured();
+
+    /**
+     * @param bool $isFeatured
+     * @return $this
+     */
+    public function setIsFeatured($isFeatured);
+}
+// generated/code/Magento/Catalog/Api/Data/ProductSearchResults.php
+<?php
+
+namespace Magento\Catalog\Api\Data;
+
+class ProductSearchResults extends \Magento\Framework\Api\SearchResults implements \Magento\Catalog\Api\Data\ProductSearchResultsInterface
+{
+}
+// generated/code/Magento/Catalog/Api/Data/ProductSearchResultsInterfaceFactory.php
+<?php
+
+namespace Magento\Catalog\Api\Data;
+
+class ProductSearchResultsInterfaceFactory
+{
+    public function __construct(\Magento\Framework\ObjectManagerInterface $objectManager, string $instanceName = \Magento\Catalog\Api\Data\ProductSearchResultsInterface::class)
+    {
+    }
+
+    public function create(array $data = []): \Magento\Catalog\Api\Data\ProductSearchResultsInterface
+    {
+    }
+}
+// generated/code/Magento/Catalog/Model/ProductFactory.php
+<?php
+
+namespace Magento\Catalog\Model;
+
+class ProductFactory
+{
+    public function __construct(\Magento\Framework\ObjectManagerInterface $objectManager, string $instanceName = \Magento\Catalog\Model\Product::class)
+    {
+    }
+
+    public function create(array $data = []): \Magento\Catalog\Model\Product
+    {
+    }
+}
+// generated/code/Magento/Catalog/Model/Product/Proxy.php
+<?php
+
+namespace Magento\Catalog\Model\Product;
+
+class Proxy extends \Magento\Catalog\Model\Product implements \Magento\Framework\ObjectManager\NoninterceptableInterface
+{
+}
+// generated/code/Vendor/Shop/Api/Data/StockExtensionInterface.php
+<?php
+
+namespace Vendor\Shop\Api\Data;
+
+interface StockExtensionInterface extends \Magento\Framework\Api\ExtensionAttributesInterface
+{
+    /**
+     * @return string|null
+     */
+    public function getWarehouseCode();
+
+    /**
+     * @param string $warehouseCode
+     * @return $this
+     */
+    public function setWarehouseCode($warehouseCode);
+}
+// generated/code/Vendor/Shop/Model/Plain/Proxy.php
+<?php
+
+namespace Vendor\Shop\Model\Plain;
+
+class Proxy extends \Vendor\Shop\Model\Plain implements \Magento\Framework\ObjectManager\NoninterceptableInterface
+{
+}
+// generated/code/Vendor/Shop/Model/ThingFactory.php
+<?php
+
+namespace Vendor\Shop\Model;
+
+class ThingFactory
+{
+    public function __construct(\Magento\Framework\ObjectManagerInterface $objectManager, string $instanceName = \Vendor\Shop\Model\Thing::class)
+    {
+    }
+
+    public function create(array $data = []): \Vendor\Shop\Model\Thing
+    {
+    }
+}
+// generated/code/Vendor/Shop/Model/Thing/Interceptor.php
+<?php
+
+namespace Vendor\Shop\Model\Thing;
+
+class Interceptor extends \Vendor\Shop\Model\Thing implements \Magento\Framework\Interception\InterceptorInterface
+{
+}

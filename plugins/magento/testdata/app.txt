@@ -1,0 +1,37 @@
+Catalog.php:32 $product = $this->productFactory->create() => Magento\Catalog\Model\Product
+Catalog.php:33 $sku = $product->getSku() => string
+Catalog.php:34 $lazy = $this->lazyProduct->getFinalPrice() => float
+Catalog.php:35 $extension = $product->getExtensionAttributes() => Magento\Catalog\Api\Data\ProductExtensionInterface|null
+Catalog.php:36 $stock = $extension?->getStockItem() => Vendor\Shop\Api\Data\StockInterface|null
+Catalog.php:37 $tags = $extension?->getTags() => array<string>|null
+Catalog.php:38 $qty = $stock?->getQty() => int|null
+Catalog.php:39 $code = $stock?->getExtensionAttributes()?->getWarehouseCode() => string|null
+Catalog.php:40 $created = $this->extensionFactory->create() => Magento\Catalog\Api\Data\ProductExtension
+Catalog.php:41 $featured = $created->setIsFeatured(true) => Magento\Catalog\Api\Data\ProductExtension
+Catalog.php:43 $missing = $created->getColour() => 
+Catalog.php:44 $results = $this->resultsFactory->create() => Magento\Catalog\Api\Data\ProductSearchResultsInterface
+Catalog.php:45 $items = $results->getItems() => array<Magento\Catalog\Api\Data\ProductInterface>
+Catalog.php:46 $fromRepository = $this->repository->get('sku')->getExtensionAttributes() => Magento\Catalog\Api\Data\ProductExtensionInterface|null
+Catalog.php:47 $plain = $this->plainProxy => Vendor\Shop\Model\Plain\Proxy
+Catalog.php:52 $product = $this->objectManager->get(ProductInterface::class) => Magento\Catalog\Model\Product
+Catalog.php:53 $thing = $this->objectManager->create(Thing::class) => Vendor\Shop\Model\Thing
+Catalog.php:54 $repository = $this->objectManager->get(ProductRepositoryInterface::class) => Magento\Catalog\Api\ProductRepositoryInterface
+Catalog.php:55 $self = $this->objectManager->get(ObjectManagerInterface::class) => Magento\Framework\App\ObjectManager
+Catalog.php:56 $dynamic = $this->objectManager->get('Vendor\Shop\Model\Thing') => Vendor\Shop\Model\Thing
+Catalog.php:57 $static = \Magento\Framework\App\ObjectManager::getInstance()->get(Thing::class) => Vendor\Shop\Model\Thing
+Catalog.php:58 $test = (new \Magento\Framework\TestFramework\Unit\Helper\ObjectManager())->getObject(Thing::class) => Vendor\Shop\Model\Thing
+Catalog.php:63 $thing = $this->thingFactory->create() => Vendor\Shop\Model\Thing
+Catalog.php:64 $color = $thing->getColor() => mixed
+Catalog.php:65 $set = $thing->setColor('red') => Vendor\Shop\Model\Thing
+Catalog.php:66 $chained = $thing->setColor('red')->setSize(2)->getLabel() => string
+Catalog.php:67 $has = $thing->hasColor() => bool
+Catalog.php:68 $unset = $thing->unsColor() => Vendor\Shop\Model\Thing
+Catalog.php:69 $wrong = $thing->setColor('a', 'b') => Vendor\Shop\Model\Thing
+Catalog.php:70 $interceptedLabel = $this->intercepted->getLabel() => string
+Catalog.php:71 $productMagic = $this->productFactory->create()->setName('x') => Magento\Catalog\Model\Product
+Catalog.php:72 $getter = $thing->get() => 
+Catalog.php:73 $plain = (new \Vendor\Shop\Model\Plain())->setColor('x') => 
+Catalog.php:42:32 invalid-argument argument $stockItem of Magento\Catalog\Api\Data\ProductExtension::setStockItem expects Vendor\Shop\Api\Data\StockInterface, 'none' given
+Catalog.php:43:20 non-existent-method method Magento\Catalog\Api\Data\ProductExtension::getColour() does not exist
+Catalog.php:69:18 too-many-arguments Vendor\Shop\Model\Thing::setColor expects at most 1 arguments, 2 given
+Catalog.php:73:18 non-existent-method method Vendor\Shop\Model\Plain::setColor() does not exist

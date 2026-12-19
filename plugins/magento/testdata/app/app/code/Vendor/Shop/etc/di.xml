@@ -1,0 +1,10 @@
+<?xml version="1.0"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="urn:magento:framework:ObjectManager/etc/config.xsd">
+    <preference for="Vendor\Shop\Api\Data\StockInterface" type="Vendor\Shop\Model\Stock"/>
+    <type name="Vendor\Shop\Service\Catalog">
+        <arguments>
+            <argument name="lazyProduct" xsi:type="object">\Magento\Catalog\Model\Product\Proxy</argument>
+            <argument name="limit" xsi:type="number">10</argument>
+        </arguments>
+    </type>
+</config>

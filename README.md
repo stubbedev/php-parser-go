@@ -36,6 +36,7 @@ go get github.com/stubbedev/php-parser-go
 | `types` | PHP types as PHPStan and Psalm write them, in flat arenas: conversion from doc types, unions, subtyping, template binding |
 | `codex` | `codex.Scan` reads a file's classes, functions and constants with their types; `codex.Codebase` follows inheritance, templates and members across a project |
 | `analyzer` | `analyzer.New(codebase, config).File` checks function bodies for type errors as PHPStan and Psalm do, at their levels |
+| `plugins/magento` | Magento 2's generated factories, proxies and extension attributes, ObjectManager and DataObject magic, as bitexpert/phpstan-magento does |
 | `hostfs` | Reads absolute host paths, Windows drives and shares included, through an `fs.FS`, and compares them as the host does |
 
 Positions are byte offsets into the source (`ast.Span{Start, End}`), so
@@ -498,6 +499,20 @@ With them the analyzer knows:
 
 Column types come only from `@property` tags and casts; the database schema
 is not read.
+
+`plugins/magento` gives Magento 2's generated and magic code its types, as
+bitexpert/phpstan-magento does for PHPStan. `magento.Discover(fsys,
+autoload)` runs once per installation: it finds the modules
+`registration.php` registers in `app/code` and in Composer's autoload
+files, and reads their `etc/di.xml` preferences and
+`etc/extension_attributes.xml`. Factories, proxies, interceptors,
+extension attributes and search results only exist after
+`setup:di:compile`; `app.Generate(index, app.Referenced(index, sources))`
+returns the PHP sources of those the project refers to and the index
+lacks, under `generated/code`, to index like any other file.
+`magento.Extensions(codebase, app)` types `ObjectManager::get` and
+`create` by their class argument and its preference, and the magic
+`getX`, `setX`, `unsX` and `hasX` methods of `DataObject` subclasses.
 
 ## Doc comments
 
