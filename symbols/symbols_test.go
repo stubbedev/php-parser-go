@@ -122,6 +122,10 @@ require '/etc/php/shared.php';
 require $dynamic;
 function load() { require $root . '/x.php'; require dirname(__FILE__) . '/y.php'; }
 define('ABSPATH', __DIR__ . '/');
+foreach (['Old\\Name' => \App\Model::class, 'Other' => 'App\\Other'] as $alias => $class) { if (!class_exists($alias)) { class_alias($class, $alias); } }
+foreach (['LOOP_A' => 1, 'LOOP_B' => 2] as $name => $value) define($name, $value);
+$alias = 'Stale'; foreach ($runtime as $alias => $class) class_alias('A', $alias);
+foreach (['X' => 'Y'] as $alias => $class) { $class .= 'Z'; class_alias($class, $alias); }
 require_once ABSPATH . WPINC . '/load.php';
 class_alias(User::class, 'LegacyUser');
 \class_alias('\Base\Model', 'App\Model', false);
@@ -152,6 +156,8 @@ func TestBuild(t *testing.T) {
 		`const App\Other = 2 at "'App\\Other'" [text:2]`,
 		`const App\FROM_NS = 3 at "__NAMESPACE__ . '\\FROM_NS'" [text:3]`,
 		`const ABSPATH = __DIR__ . '/' at "'ABSPATH'" [dir:./]`,
+		`const LOOP_A = $value at "$name" [text:1]`,
+		`const LOOP_B = $value at "$name" [text:2]`,
 		`require_once from file "bootstrap.php" at "require_once __DIR__ . '/bootstrap.php'" [dir:bootstrap.php]`,
 		`include from file "../config/app.php" at "include $root . '/config/app.php'" [dir:../config/app.php]`,
 		`require from include path "lib/legacy.php" at "require 'lib/legacy.php'" [text:lib/legacy.php]`,
@@ -161,6 +167,8 @@ func TestBuild(t *testing.T) {
 		`require dynamic "" at "require $root . '/x.php'" []`,
 		`require from file "y.php" at "require dirname(__FILE__) . '/y.php'" [dir:y.php]`,
 		`require_once composite "" at "require_once ABSPATH . WPINC . '/load.php'" [constant or global:App\ABSPATH constant or global:App\WPINC text:/load.php]`,
+		`alias Old\Name of App\Model at "class_alias($class, $alias)"`,
+		`alias Other of App\Other at "class_alias($class, $alias)"`,
 		`alias LegacyUser of App\User at "class_alias(User::class, 'LegacyUser')"`,
 		`alias App\Model of Base\Model at "\\class_alias('\\Base\\Model', 'App\\Model', false)"`,
 	}

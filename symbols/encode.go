@@ -15,7 +15,7 @@ import (
 
 const (
 	encodingMagic  = "phpsym\x00\x01"
-	encodingFormat = 3
+	encodingFormat = 4
 	encodingName   = "symbol table"
 	headerSize     = int(unsafe.Sizeof(header{}))
 	headerSummed   = int(unsafe.Offsetof(header{}.sum))

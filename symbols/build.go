@@ -61,22 +61,23 @@ var classDecls = [ast.NumKinds]func(ast.Node) classParts{
 }
 
 type builder struct {
-	src      string
-	names    *names.Table
-	top      consteval.Evaluator
-	local    consteval.Evaluator
-	scope    *consteval.Evaluator
-	enterTop func(ast.Node) bool
-	enter    func(ast.Node) bool
-	t        Table
-	text     []byte
-	interned map[string]text
-	scratch  []byte
+	src       string
+	names     *names.Table
+	top       consteval.Evaluator
+	local     consteval.Evaluator
+	scope     *consteval.Evaluator
+	enterTop  func(ast.Node) bool
+	enter     func(ast.Node) bool
+	enterCall func(ast.Node) bool
+	t         Table
+	text      []byte
+	interned  map[string]text
+	scratch   []byte
 }
 
 var builders = sync.Pool{New: func() any {
 	b := &builder{interned: map[string]text{}}
-	b.enterTop, b.enter = b.visitTop, b.visit
+	b.enterTop, b.enter, b.enterCall = b.visitTop, b.visit, b.visitCall
 	return b
 }}
 
@@ -155,6 +156,45 @@ func (b *builder) visit(n ast.Node) bool {
 	case ast.KindConst:
 		b.constants(ast.Narrow[ast.Const](n))
 	case ast.KindCall:
+		b.call(ast.Narrow[ast.Call](n))
+	case ast.KindForeach:
+		b.loop(ast.Narrow[ast.Foreach](n))
+		return false
+	}
+	return true
+}
+
+func (b *builder) loop(loop ast.Foreach) {
+	outer := b.scope
+	walker := b.enter
+	if outer == &b.top {
+		walker = b.enterTop
+	}
+	for _, part := range [...]ast.Expr{loop.Subject(), loop.Key(), loop.Value()} {
+		if !part.IsNil() {
+			ast.Walk(part, walker)
+		}
+	}
+	iterations, unrolled := outer.Iterations(loop)
+	for i := range iterations {
+		b.scope = &iterations[i]
+		ast.Walk(loop.Body(), b.enterCall)
+	}
+	inner := outer.Entering(loop)
+	b.scope = &inner
+	if unrolled {
+		ast.Walk(loop.Body(), func(n ast.Node) bool { return n.Kind() == ast.KindCall || walker(n) })
+	} else {
+		ast.Walk(loop.Body(), walker)
+	}
+	b.scope = outer
+}
+
+func (b *builder) visitCall(n ast.Node) bool {
+	switch {
+	case functionScopes[n.Kind()]:
+		return false
+	case n.Kind() == ast.KindCall:
 		b.call(ast.Narrow[ast.Call](n))
 	}
 	return true
