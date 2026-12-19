@@ -46,6 +46,7 @@ type Index struct {
 	functions    declared[symbols.FunctionSymbol]
 	constants    declared[symbols.ConstantSymbol]
 	includePaths []string
+	projectDirs  []string
 	graph        *links
 	graphLock    sync.Mutex
 }
@@ -64,6 +65,7 @@ func New(autoload *composer.Autoload, version token.Version) *Index {
 	x.declare(builtins.Path, builtins.Table(version))
 	if autoload != nil {
 		x.includePaths = autoload.IncludePaths()
+		x.projectDirs = []string{autoload.Dir()}
 		for i, path := range autoload.Files() {
 			if _, ok := x.loadOrder[hostfs.Key(path)]; !ok {
 				x.loadOrder[hostfs.Key(path)] = i

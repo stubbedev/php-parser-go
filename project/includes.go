@@ -118,6 +118,11 @@ func (x *Index) links() links {
 			return d
 		}
 		d := entryDirs(first.in, file)
+		for _, root := range x.projectDirs {
+			if !slices.Contains(d, root) {
+				d = append(d, root)
+			}
+		}
 		dirs[file] = d
 		return d
 	})

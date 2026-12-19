@@ -219,6 +219,9 @@ func TestIncludesThroughConstants(t *testing.T) {
 		"loop.php":                          file(`<?php namespace N; const LOOP = \LOOP2; define('LOOP2', LOOP . 'x');`),
 		"wp-content/plugins/p/plugin.php":   file(`<?php require_once ABSPATH . WPINC . '/load.php'; include './relative.php';`),
 		"wp-content/plugins/p/relative.php": file(`<?php`),
+		"bin/console.php":                   file(`<?php require './config/console.php'; require './bin/helper.php';`),
+		"bin/helper.php":                    file(`<?php`),
+		"config/console.php":                file(`<?php`),
 	}, nil)
 	check := func(what string, got, want []string) {
 		t.Helper()
@@ -235,6 +238,7 @@ func TestIncludesThroughConstants(t *testing.T) {
 	check("config", x.Includes(abs("wp-config.php")[0]), abs("wp-settings.php"))
 	check("settings", x.Includes(abs("wp-settings.php")[0]), abs("wp-includes/load.php", "relative.php", "lib/pear/from-include-path.php"))
 	check("plugin", x.Includes(abs("wp-content/plugins/p/plugin.php")[0]), abs("wp-includes/load.php", "wp-content/plugins/p/relative.php"))
+	check("run from the project root", x.Includes(abs("bin/console.php")[0]), abs("config/console.php", "bin/helper.php"))
 	check("load included by", x.IncludedBy(abs("wp-includes/load.php")[0]), abs("wp-content/plugins/p/plugin.php", "wp-settings.php"))
 }
 
