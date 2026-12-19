@@ -1,8 +1,8 @@
 package project
 
 import (
-	"cmp"
 	"slices"
+	"sort"
 	"unsafe"
 
 	"github.com/stubbedev/php-parser-go/hostfs"
@@ -66,7 +66,9 @@ func newDeclared[S named](fold keyFold) declared[S] {
 
 func (d declared[S]) add(keys *keyBlock, decl Decl[S]) {
 	key := keys.add(d.fold, decl.Symbol.Name())
-	d.decls[key] = append(d.decls[key], decl)
+	list := d.decls[key]
+	at := sort.Search(len(list), func(i int) bool { return list[i].Path > decl.Path })
+	d.decls[key] = slices.Insert(list, at, decl)
 }
 
 func (d declared[S]) remove(s S, path string) {
@@ -80,8 +82,9 @@ func (d declared[S]) remove(s S, path string) {
 	d.decls[string(key)] = list
 }
 
-func (d declared[S]) all(name string) []Decl[S] {
+func (d declared[S]) sorted(name string) []Decl[S] {
 	var buf [keyBuffer]byte
-	list := d.decls[string(d.fold.appendKey(buf[:0], name))]
-	return slices.SortedStableFunc(slices.Values(list), func(a, b Decl[S]) int { return cmp.Compare(a.Path, b.Path) })
+	return d.decls[string(d.fold.appendKey(buf[:0], name))]
 }
+
+func (d declared[S]) all(name string) []Decl[S] { return slices.Clone(d.sorted(name)) }

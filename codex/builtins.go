@@ -8,10 +8,10 @@ import (
 
 	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/builtins"
+	"github.com/stubbedev/php-parser-go/lexer"
 	"github.com/stubbedev/php-parser-go/names"
 	"github.com/stubbedev/php-parser-go/parser"
 	"github.com/stubbedev/php-parser-go/token"
-	"github.com/stubbedev/php-parser-go/types"
 )
 
 const (
@@ -38,21 +38,21 @@ func scanBuiltins(v token.Version) *File {
 	}
 	s := scanners.Get().(*scanner)
 	defer s.release()
-	s.arena = types.NewArena()
+	var mode lexer.Mode
 	for i, src := range [...]string{builtins.Source(v), string(stub)} {
-		err := parser.Inspect(src, v, func(tree *ast.File) {
-			s.src, s.names = src, names.Resolve(tree, src)
-			ast.Walk(tree.Program(), s.visit)
+		err := parser.Inspect(src, v, func(t *ast.File) {
+			s.src, s.names, mode = src, names.Resolve(t, src), t.Mode
+			ast.Walk(t.Program(), s.visit)
 		})
 		if err != nil {
 			panic(fmt.Sprintf(errBuiltins, v, builtins.Path, err))
 		}
 		if i == 0 {
-			s.baseClasses, s.baseFunctions = len(s.f.classes), len(s.f.functions)
+			s.baseClasses, s.baseFunctions, s.baseConstants = len(s.f.classes), len(s.f.functions), len(s.f.constants)
 		}
 	}
 	s.overlay()
-	return s.finish()
+	return s.finish(v, mode)
 }
 
 func (s *scanner) overlay() {
@@ -75,7 +75,7 @@ func (s *scanner) overlay() {
 			s.overlayMember(into, stub)
 		}
 	}
-	s.f.classes, s.f.functions = s.f.classes[:s.baseClasses], s.f.functions[:s.baseFunctions]
+	s.f.classes, s.f.functions, s.f.constants = s.f.classes[:s.baseClasses], s.f.functions[:s.baseFunctions], s.f.constants[:s.baseConstants]
 }
 
 func (s *scanner) matching(in []memberRecord, m memberRecord) (*memberRecord, bool) {
@@ -88,7 +88,7 @@ func (s *scanner) matching(in []memberRecord, m memberRecord) (*memberRecord, bo
 }
 
 func (s *scanner) overlayMember(into *memberRecord, stub memberRecord) {
-	into.docType, into.templates, into.asserts, into.throws = stub.docType, stub.templates, stub.asserts, stub.throws
+	into.docType, into.signature = stub.docType, stub.signature
 	for i := range min(into.params.count, stub.params.count) {
 		param, from := &s.f.params[into.params.first+i], s.f.params[stub.params.first+i]
 		param.docType, param.out = from.docType, from.out

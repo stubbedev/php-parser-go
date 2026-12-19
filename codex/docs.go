@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/stubbedev/php-parser-go/ast"
+	"github.com/stubbedev/php-parser-go/internal/packed"
 	"github.com/stubbedev/php-parser-go/phpdoc"
 	"github.com/stubbedev/php-parser-go/symbols"
 	"github.com/stubbedev/php-parser-go/token"
@@ -96,13 +97,27 @@ func (s *scanner) typeOrMixed(t phpdoc.Type) types.Type {
 	return types.Type{}
 }
 
-func (s *scanner) templates(doc *phpdoc.Doc, owner string, into *[]named) list {
+type templateOwner struct {
+	class  string
+	member string
+}
+
+func (s *scanner) ownerText(o templateOwner) string {
+	s.owner = append(s.owner[:0], o.class...)
+	if o.class != token.TextNone && o.member != token.TextNone {
+		s.owner = append(s.owner, memberSeparator...)
+	}
+	s.owner = append(s.owner, o.member...)
+	return packed.Text(s.owner)
+}
+
+func (s *scanner) templates(doc *phpdoc.Doc, o templateOwner, into *[]named) list {
 	first := len(s.f.templates)
 	for t := range doc.TagsOf(phpdoc.TagTemplate) {
 		name := t.Ident.Text(s.src)
 		bound := s.typeOrMixed(t.Bound)
 		r := templateRecord{name: s.intern(name), bound: bound.ID(), def: s.typeOrMixed(t.Default).ID(), variance: types.Variance(t.Variance)}
-		*into = append(*into, named{name, s.arena.Template(name, owner, bound)})
+		*into = append(*into, named{name, s.arena.Template(name, s.ownerText(o), bound)})
 		s.f.templates = append(s.f.templates, r)
 	}
 	return s.since(first, len(s.f.templates))

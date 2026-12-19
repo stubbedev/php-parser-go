@@ -1,0 +1,18 @@
+# operation, path in the codebase, source file
+set animal.php animal.php
+set pet.php pet.php
+set dog.php dog.php
+set barks.php barks.php
+set person.php person.php
+set cat.php cat.php
+set hound.php hound.php
+set puppy.php puppy.php
+set animal.php animal2.php
+set barks.php barks2.php
+set feline.php feline.php
+set people.php person.php
+remove people.php
+remove person.php
+remove hound.php
+remove feline.php
+set animal.php animal.php

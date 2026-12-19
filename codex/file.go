@@ -4,7 +4,9 @@ import (
 	"iter"
 
 	"github.com/stubbedev/php-parser-go/ast"
+	"github.com/stubbedev/php-parser-go/lexer"
 	"github.com/stubbedev/php-parser-go/symbols"
+	"github.com/stubbedev/php-parser-go/token"
 	"github.com/stubbedev/php-parser-go/types"
 )
 
@@ -81,13 +83,10 @@ type classRecord struct {
 type memberRecord struct {
 	name          text
 	params        list
-	templates     list
-	throws        list
-	asserts       list
+	signature     uint32
 	native        types.ID
 	docType       types.ID
 	value         types.ID
-	selfOut       types.ID
 	span          ast.Span
 	nameSpan      ast.Span
 	kind          symbols.MemberKind
@@ -97,6 +96,13 @@ type memberRecord struct {
 	flags         symbols.Flags
 	docFlags      DocFlags
 	body          BodyFlags
+}
+
+type signatureRecord struct {
+	templates list
+	throws    list
+	asserts   list
+	selfOut   types.ID
 }
 
 type paramRecord struct {
@@ -161,8 +167,7 @@ type issueRecord struct {
 	span    ast.Span
 }
 
-type File struct {
-	arena       *types.Arena
+type records struct {
 	classes     []classRecord
 	members     []memberRecord
 	params      []paramRecord
@@ -176,7 +181,16 @@ type File struct {
 	issues      []issueRecord
 	names       []text
 	ids         []types.ID
-	text        string
+	signatures  []signatureRecord
+}
+
+type File struct {
+	records
+	arena   types.Arena
+	body    []byte
+	text    string
+	version token.Version
+	mode    lexer.Mode
 }
 
 func (f *File) str(t text) string { return f.text[t.at : t.at+t.length] }
@@ -210,14 +224,14 @@ func (f *File) typeList(l list) iter.Seq[types.Type] {
 	return span(l, func(i uint32) types.Type { return f.typ(f.ids[i]) })
 }
 
-func (f *File) Arena() *types.Arena { return f.arena }
+func (f *File) Arena() *types.Arena { return &f.arena }
 
 func (f *File) Classes() iter.Seq[ClassLike] {
 	return all(len(f.classes), func(i uint32) ClassLike { return ClassLike{f, i} })
 }
 
 func (f *File) Functions() iter.Seq[Member] {
-	return all(len(f.functions), func(i uint32) Member { return Member{f, &f.functions, i} })
+	return all(len(f.functions), func(i uint32) Member { return Member{f, i, fileFunctions} })
 }
 
 func (f *File) Constants() iter.Seq[Constant] {
@@ -265,16 +279,28 @@ func (c ClassLike) Adaptations() iter.Seq[Adaptation] {
 }
 
 func (c ClassLike) Members() iter.Seq[Member] {
-	return span(c.r().members, func(i uint32) Member { return Member{c.f, &c.f.members, i} })
+	return span(c.r().members, func(i uint32) Member { return Member{c.f, i, classMembers} })
 }
+
+type memberList uint8
+
+const (
+	classMembers memberList = iota
+	fileFunctions
+)
 
 type Member struct {
 	f    *File
-	from *[]memberRecord
 	i    uint32
+	from memberList
 }
 
-func (m Member) r() *memberRecord { return &(*m.from)[m.i] }
+func (m Member) r() *memberRecord {
+	if m.from == fileFunctions {
+		return &m.f.functions[m.i]
+	}
+	return &m.f.members[m.i]
+}
 
 func (m Member) File() *File                       { return m.f }
 func (m Member) Name() string                      { return m.f.str(m.r().name) }
@@ -290,8 +316,15 @@ func (m Member) NameSpan() ast.Span                { return m.r().nameSpan }
 func (m Member) Native() types.Type                { return m.f.typ(m.r().native) }
 func (m Member) DocType() types.Type               { return m.f.typ(m.r().docType) }
 func (m Member) Value() types.Type                 { return m.f.typ(m.r().value) }
-func (m Member) SelfOut() types.Type               { return m.f.typ(m.r().selfOut) }
-func (m Member) Throws() iter.Seq[types.Type]      { return m.f.typeList(m.r().throws) }
+func (m Member) SelfOut() types.Type               { return m.f.typ(m.signature().selfOut) }
+func (m Member) Throws() iter.Seq[types.Type]      { return m.f.typeList(m.signature().throws) }
+
+func (m Member) signature() signatureRecord {
+	if i := m.r().signature; i > 0 {
+		return m.f.signatures[i-1]
+	}
+	return signatureRecord{}
+}
 
 func (m Member) Type() types.Type {
 	if doc := m.DocType(); !doc.IsNil() {
@@ -305,11 +338,11 @@ func (m Member) Params() iter.Seq[Param] {
 }
 
 func (m Member) Templates() iter.Seq[Template] {
-	return span(m.r().templates, func(i uint32) Template { return Template{m.f, i} })
+	return span(m.signature().templates, func(i uint32) Template { return Template{m.f, i} })
 }
 
 func (m Member) Assertions() iter.Seq[Assertion] {
-	return span(m.r().asserts, func(i uint32) Assertion { return Assertion{m.f, i} })
+	return span(m.signature().asserts, func(i uint32) Assertion { return Assertion{m.f, i} })
 }
 
 type Param struct {

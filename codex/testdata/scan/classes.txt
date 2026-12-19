@@ -45,6 +45,8 @@ function App\make public/public [] doc= origin=0 native=object doc-type=T value=
   template T of object = - variance=0
   param $class [] native=string doc-type=class-string<T> out=- default=-
   param $times [optional] native=int doc-type=- out=- default=-
+function App\wide public/public [] doc= origin=0 native=App\A|App\B|App\C|App\D|App\E|App\F|App\G|App\H|App\I|App\J|App\K|App\L|App\M|App\N|App\O|App\P|App\Q|App\R|null doc-type=- value=- self-out=- throws=
+  param $value [] native=App\A|App\B|App\C|App\D|App\E|App\F|App\G|App\H|App\I|App\J|App\K|App\L|App\M|App\N|App\O|App\P|App\Q|App\R doc-type=- out=- default=-
 const App\VERSION value='1.2' doc-type=-
 const App\DEBUG value=false doc-type=-
 const App\ROOT value=non-empty-string doc-type=-

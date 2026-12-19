@@ -2,11 +2,14 @@ package codex_test
 
 import (
 	"fmt"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stubbedev/php-parser-go/codex"
 	"github.com/stubbedev/php-parser-go/internal/codextest"
+	"github.com/stubbedev/php-parser-go/token"
 	"github.com/stubbedev/php-parser-go/types"
 )
 
@@ -69,3 +72,47 @@ func TestCodebase(t *testing.T) {
 }
 
 const errNoClass = "class %s is not in the codebase"
+
+const (
+	lookupGoroutines = 8
+	errConcurrent    = "goroutine %d: %s differs from a sequential lookup:\n%s"
+)
+
+func builtinClasses() []string {
+	var classes []string
+	for c := range codex.Builtins(token.Latest).Classes() {
+		classes = append(classes, c.Name())
+	}
+	return classes
+}
+
+func TestConcurrentLookups(t *testing.T) {
+	cb, classes := codebase(t, projectDir)
+	classes = append(classes, builtinClasses()...)
+	sequential, _ := codebase(t, projectDir)
+	want := make([][]string, len(classes))
+	for i, name := range classes {
+		k, ok := sequential.Class(name)
+		if !ok {
+			t.Fatalf(errNoClass, name)
+		}
+		want[i] = describeClass(k)
+	}
+	var wg sync.WaitGroup
+	for g := range lookupGoroutines {
+		wg.Go(func() {
+			for n := range classes {
+				i := (n + g*len(classes)/lookupGoroutines) % len(classes)
+				k, ok := cb.Class(classes[i])
+				if !ok {
+					t.Errorf(errNoClass, classes[i])
+					return
+				}
+				if got := describeClass(k); !slices.Equal(got, want[i]) {
+					t.Errorf(errConcurrent, g, classes[i], diff(strings.Join(got, newline), strings.Join(want[i], newline)))
+				}
+			}
+		})
+	}
+	wg.Wait()
+}

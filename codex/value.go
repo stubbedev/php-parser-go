@@ -84,12 +84,12 @@ func LiteralType(a *types.Arena, lit ast.Literal, src string) types.Type {
 func (s *scanner) constFetch(fetch ast.ConstFetch) types.Type {
 	a := s.arena
 	text := fetch.Name().Span().Text(s.src)
-	switch strings.ToLower(text) {
-	case token.TextTrue:
+	switch {
+	case strings.EqualFold(text, token.TextTrue):
 		return a.True()
-	case token.TextFalse:
+	case strings.EqualFold(text, token.TextFalse):
 		return a.False()
-	case token.TextNull:
+	case strings.EqualFold(text, token.TextNull):
 		return a.Null()
 	}
 	if r, ok := s.names.Lookup(fetch.Name().ID()); ok {

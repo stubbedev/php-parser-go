@@ -2,6 +2,7 @@ package codex
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/stubbedev/php-parser-go/ast"
@@ -9,7 +10,10 @@ import (
 	"github.com/stubbedev/php-parser-go/types"
 )
 
-const errNativeType = "unknown type %s"
+const (
+	errNativeType  = "unknown type %s"
+	maxNativeParts = 16
+)
 
 func (s *scanner) native(t ast.Type) types.ID {
 	if t.IsNil() {
@@ -37,25 +41,50 @@ func NativeType(a *types.Arena, t ast.Type, src Source) (types.Type, bool) {
 		inner, ok := NativeType(a, ast.Narrow[ast.NullableType](t).Inner(), src)
 		return a.Union(inner, a.Null()), ok
 	case ast.KindUnionType:
-		parts, ok := nativeTypes(a, ast.Narrow[ast.UnionType](t).Types(), src)
-		return a.Union(parts...), ok
+		parts, ok := nativeParts(a, ast.Narrow[ast.UnionType](t).Types(), src)
+		return a.Union(parts.types()...), ok
 	case ast.KindIntersectionType:
-		parts, ok := nativeTypes(a, ast.Narrow[ast.IntersectionType](t).Types(), src)
-		return a.Intersection(parts...), ok
+		parts, ok := nativeParts(a, ast.Narrow[ast.IntersectionType](t).Types(), src)
+		return a.Intersection(parts.types()...), ok
 	}
 	return types.Type{}, false
 }
 
-func nativeTypes(a *types.Arena, ts ast.Nodes[ast.Type], src Source) ([]types.Type, bool) {
-	parts := make([]types.Type, 0, ts.Len())
-	for _, part := range ts.All() {
-		t, ok := NativeType(a, part, src)
-		if !ok {
-			return nil, false
-		}
-		parts = append(parts, t)
+type parts struct {
+	buf  [maxNativeParts]types.Type
+	n    int
+	more []types.Type
+}
+
+func (p *parts) add(t types.Type) {
+	switch {
+	case p.more != nil:
+		p.more = append(p.more, t)
+	case p.n == len(p.buf):
+		p.more = append(slices.Clone(p.buf[:]), t)
+	default:
+		p.buf[p.n] = t
+		p.n++
 	}
-	return parts, true
+}
+
+func (p *parts) types() []types.Type {
+	if p.more != nil {
+		return p.more
+	}
+	return p.buf[:p.n]
+}
+
+func nativeParts(a *types.Arena, ts ast.Nodes[ast.Type], src Source) (parts, bool) {
+	var out parts
+	for i := range ts.Len() {
+		t, ok := NativeType(a, ts.At(i), src)
+		if !ok {
+			return parts{}, false
+		}
+		out.add(t)
+	}
+	return out, true
 }
 
 func namedType(a *types.Arena, name ast.Name, src Source) (types.Type, bool) {

@@ -94,3 +94,5 @@ define('App\ROOT', __DIR__ . '/root');
 
 /** @var non-empty-list<int> */
 const PRIMES = [2, 3, 5];
+
+function wide(A|B|C|D|E|F|G|H|I|J|K|L|M|N|O|P|Q|R $value): A|B|C|D|E|F|G|H|I|J|K|L|M|N|O|P|Q|R|null { return null; }

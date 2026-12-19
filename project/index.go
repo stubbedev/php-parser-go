@@ -169,21 +169,24 @@ func (x *Index) Classes(name string) []Decl[symbols.ClassSymbol] {
 }
 
 func (x *Index) Class(name string) (Decl[symbols.ClassSymbol], bool) {
-	return x.class(strings.TrimPrefix(name, classSeparator), map[string]bool{})
+	return x.class(strings.TrimPrefix(name, classSeparator), nil)
 }
 
 func (x *Index) class(name string, seen map[string]bool) (Decl[symbols.ClassSymbol], bool) {
-	if decls := x.classes.all(name); len(decls) > 0 {
+	if decls := x.classes.sorted(name); len(decls) > 0 {
 		file, _ := x.AutoloadFile(name)
 		return choose(decls, file, x.loadOrder)
 	}
-	alias, ok := choose(x.aliases.all(name), token.TextNone, x.loadOrder)
+	alias, ok := choose(x.aliases.sorted(name), token.TextNone, x.loadOrder)
 	if !ok {
 		return Decl[symbols.ClassSymbol]{}, false
 	}
 	key := foldName.key(name)
 	if seen[key] {
 		return Decl[symbols.ClassSymbol]{}, false
+	}
+	if seen == nil {
+		seen = map[string]bool{}
 	}
 	seen[key] = true
 	return x.class(alias.Symbol.Original(), seen)
@@ -198,7 +201,7 @@ func (x *Index) Functions(name string) []Decl[symbols.FunctionSymbol] {
 }
 
 func (x *Index) Function(name string) (Decl[symbols.FunctionSymbol], bool) {
-	return choose(x.Functions(name), token.TextNone, x.loadOrder)
+	return choose(x.functions.sorted(strings.TrimPrefix(name, classSeparator)), token.TextNone, x.loadOrder)
 }
 
 func (x *Index) Constants(name string) []Decl[symbols.ConstantSymbol] {
@@ -206,5 +209,5 @@ func (x *Index) Constants(name string) []Decl[symbols.ConstantSymbol] {
 }
 
 func (x *Index) Constant(name string) (Decl[symbols.ConstantSymbol], bool) {
-	return choose(x.Constants(name), token.TextNone, x.loadOrder)
+	return choose(x.constants.sorted(strings.TrimPrefix(name, classSeparator)), token.TextNone, x.loadOrder)
 }

@@ -252,10 +252,17 @@ doc types, parameters with `@param-out` and defaults, templates,
 `@internal`, `@final`, `@immutable`, `@readonly`, `@pure`) and the
 literal type of each default and constant value. A `@phpstan-` tag wins
 over a `@psalm-` one, which wins over a plain one. A doc type that does
-not convert is an issue of the file, with its span.
+not convert is an issue of the file, with its span. A file is one block
+of memory, types included; `File.Encode` and `codex.Decode` store it in
+the same checked form as a symbol table.
 
 `codex.New(index, version)` makes a codebase over a `project.Index`;
-`Set(path, file)` and `Remove(path)` keep it in step with the index.
+`Set(path, file)` and `Remove(path)`, called after the index's, keep it
+in step with the index. Each returns the lower-case names of the classes
+the codebase had worked out that the change touches: those the file
+declares or names with `class_alias()`, before and after, and every
+class built on them, so the caller knows which analyses to redo. Other
+classes keep their work.
 `Class(name)` follows the declaration the index picks and works out, on
 first use, each ancestor with its template arguments in the class's own
 terms, and its members in PHP's order: its own, those of the traits it
@@ -265,7 +272,10 @@ class it was looked up on: templates bound through the hierarchy, `self`
 in a trait and `static` bound to that class, and doc types a member
 without them inherits from the one it overrides. `Expand` resolves type
 aliases, constant references (`self::STATUS_*`), enum cases and
-`key-of`/`value-of`. Lookups may run on several goroutines at once. The codebase is the `types.Hierarchy` of a
+`key-of`/`value-of`. Lookups may run on several goroutines at once: a
+class once worked out is read without a lock, and only working out a new
+one is serialized; `Set` and `Remove` must not run alongside them. The
+codebase is the `types.Hierarchy` of a
 `types.Checker`, so `Collection<User>` holds a `Users` that extends
 `Base<int, User>`.
 

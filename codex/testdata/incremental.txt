@@ -1,0 +1,17 @@
+set animal.php: 
+set pet.php: 
+set dog.php: 
+set barks.php: zoo\barks, zoo\dog
+set person.php: 
+set cat.php: 
+set hound.php: 
+set puppy.php: 
+set animal.php: zoo\animal, zoo\dog, zoo\hound, zoo\pet, zoo\puppy
+set barks.php: zoo\barks, zoo\dog, zoo\hound, zoo\puppy
+set feline.php: zoo\cat, zoo\feline
+set people.php: zoo\person
+remove people.php: zoo\person
+remove person.php: zoo\person
+remove hound.php: zoo\hound, zoo\puppy
+remove feline.php: zoo\cat, zoo\feline
+set animal.php: zoo\animal, zoo\dog, zoo\pet

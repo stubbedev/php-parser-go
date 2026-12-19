@@ -1,12 +1,13 @@
 package codex
 
 import (
-	"slices"
 	"strings"
 	"sync"
 
 	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/internal/intern"
+	"github.com/stubbedev/php-parser-go/internal/packed"
+	"github.com/stubbedev/php-parser-go/lexer"
 	"github.com/stubbedev/php-parser-go/names"
 	"github.com/stubbedev/php-parser-go/phpdoc"
 	"github.com/stubbedev/php-parser-go/symbols"
@@ -36,20 +37,22 @@ type scanner struct {
 	src      string
 	names    *names.Table
 	arena    *types.Arena
-	f        File
+	f        records
 	text     []byte
 	interned intern.Set
 	doc      phpdoc.Doc
 	paramDoc phpdoc.Doc
+	owner    []byte
 	scope    scope
 	visit    func(ast.Node) bool
 
 	baseClasses   int
 	baseFunctions int
+	baseConstants int
 }
 
 var scanners = sync.Pool{New: func() any {
-	s := &scanner{interned: intern.New()}
+	s := &scanner{interned: intern.New(), arena: types.NewArena()}
 	s.visit = s.node
 	return s
 }}
@@ -57,32 +60,30 @@ var scanners = sync.Pool{New: func() any {
 func Scan(tree *ast.File, src string, table *names.Table) *File {
 	s := scanners.Get().(*scanner)
 	defer s.release()
-	s.src, s.names, s.arena = src, table, types.NewArena()
+	s.src, s.names = src, table
 	ast.Walk(tree.Program(), s.visit)
-	return s.finish()
+	return s.finish(tree.Version, tree.Mode)
 }
 
-func (s *scanner) finish() *File {
-	s.arena.Freeze()
-	return &File{
-		arena: s.arena, classes: slices.Clone(s.f.classes), members: slices.Clone(s.f.members),
-		params: slices.Clone(s.f.params), templates: slices.Clone(s.f.templates), inherits: slices.Clone(s.f.inherits),
-		aliases: slices.Clone(s.f.aliases), adaptations: slices.Clone(s.f.adaptations), asserts: slices.Clone(s.f.asserts),
-		functions: slices.Clone(s.f.functions), constants: slices.Clone(s.f.constants), issues: slices.Clone(s.f.issues),
-		names: slices.Clone(s.f.names), ids: slices.Clone(s.f.ids), text: string(s.text),
-	}
+func (s *scanner) finish(version token.Version, mode lexer.Mode) *File {
+	l := layoutOf(&s.f, len(s.text), s.arena)
+	body := packed.Block(l.size())
+	pack(&s.f, s.text, s.arena, body)
+	return unpack(l, body, version, mode)
 }
 
 func (s *scanner) release() {
 	s.interned.Reset()
-	s.src, s.names, s.arena = token.TextNone, nil, nil
-	s.f = File{
+	s.arena.Reset()
+	s.src, s.names = token.TextNone, nil
+	s.f = records{
 		classes: s.f.classes[:0], members: s.f.members[:0], params: s.f.params[:0], templates: s.f.templates[:0],
 		inherits: s.f.inherits[:0], aliases: s.f.aliases[:0], adaptations: s.f.adaptations[:0], asserts: s.f.asserts[:0],
 		functions: s.f.functions[:0], constants: s.f.constants[:0], issues: s.f.issues[:0], names: s.f.names[:0], ids: s.f.ids[:0],
+		signatures: s.f.signatures[:0],
 	}
 	s.text = s.text[:0]
-	s.baseClasses, s.baseFunctions = 0, 0
+	s.baseClasses, s.baseFunctions, s.baseConstants = 0, 0, 0
 	s.clearScope()
 	scanners.Put(s)
 }
@@ -166,7 +167,7 @@ func (s *scanner) class(d symbols.ClassDecl) {
 	r.backing = s.native(d.Backing)
 	if doc, ok := s.parse(&s.doc, d.Doc); ok {
 		r.docFlags = docFlags(doc)
-		r.templates = s.templates(doc, name, &s.scope.templates)
+		r.templates = s.templates(doc, templateOwner{class: name}, &s.scope.templates)
 		r.aliases = s.aliases(doc)
 		r.inherits = s.inherits(doc)
 		r.mixins = s.typeTags(doc, phpdoc.TagMixin)
@@ -235,7 +236,16 @@ func (s *scanner) member(m ast.Member) {
 	}
 }
 
-var argumentReaders = map[string]bool{token.TextFuncGetArgs: true, token.TextFuncGetArg: true, token.TextFuncNumArgs: true}
+var argumentReaders = [...]string{token.TextFuncGetArgs, token.TextFuncGetArg, token.TextFuncNumArgs}
+
+func readsArguments(function string) bool {
+	for _, reader := range argumentReaders {
+		if strings.EqualFold(function, reader) {
+			return true
+		}
+	}
+	return false
+}
 
 func (s *scanner) bodyFlags(body ast.Block) BodyFlags {
 	var flags BodyFlags
@@ -247,7 +257,7 @@ func (s *scanner) bodyFlags(body ast.Block) BodyFlags {
 		case ast.KindClosure, ast.KindArrowFunction, ast.KindFunctionDecl:
 			return false
 		case ast.KindCall:
-			if fetch, ok := ast.As[ast.ConstFetch](ast.Narrow[ast.Call](n).Callee()); ok && argumentReaders[strings.ToLower(fetch.Name().Span().Text(s.src))] {
+			if fetch, ok := ast.As[ast.ConstFetch](ast.Narrow[ast.Call](n).Callee()); ok && readsArguments(fetch.Name().Span().Text(s.src)) {
 				flags |= ReadsArguments
 			}
 		}
@@ -258,7 +268,7 @@ func (s *scanner) bodyFlags(body ast.Block) BodyFlags {
 
 type signature struct {
 	name    ast.Identifier
-	owner   string
+	owner   templateOwner
 	doc     ast.Span
 	params  ast.Nodes[ast.Param]
 	returns ast.Type
@@ -272,20 +282,25 @@ func (s *scanner) callable(sig signature) memberRecord {
 	}
 	s.scope.fnTemplates = s.scope.fnTemplates[:0]
 	doc, hasDoc := s.parse(&s.doc, sig.doc)
+	var d signatureRecord
 	if hasDoc {
-		r.templates = s.templates(doc, sig.owner, &s.scope.fnTemplates)
+		d.templates = s.templates(doc, sig.owner, &s.scope.fnTemplates)
 	}
 	r.params = s.params(sig.params, doc, hasDoc)
 	r.native = s.native(sig.returns)
 	if !hasDoc {
 		return r
 	}
-	r.docFlags, r.throws, r.asserts = docFlags(doc), s.typeTags(doc, phpdoc.TagThrows), s.assertions(doc)
+	r.docFlags, d.throws, d.asserts = docFlags(doc), s.typeTags(doc, phpdoc.TagThrows), s.assertions(doc)
 	if t, ok := s.bestTag(doc, phpdoc.TagReturn, textAnyName); ok {
 		r.docType = s.docType(t.Type)
 	}
 	if t, ok := s.bestTag(doc, phpdoc.TagSelfOut, textAnyName); ok {
-		r.selfOut = s.docType(t.Type)
+		d.selfOut = s.docType(t.Type)
+	}
+	if d != (signatureRecord{}) {
+		s.f.signatures = append(s.f.signatures, d)
+		r.signature = uint32(len(s.f.signatures))
 	}
 	return r
 }
@@ -293,7 +308,7 @@ func (s *scanner) callable(sig signature) memberRecord {
 func (s *scanner) method(m ast.Method) {
 	name := m.Name().Span().Text(s.src)
 	r := s.callable(signature{
-		name: m.Name(), owner: s.scope.self + memberSeparator + name, doc: m.Doc(),
+		name: m.Name(), owner: templateOwner{class: s.scope.self, member: name}, doc: m.Doc(),
 		params: m.Params(), returns: m.ReturnType(), byRef: m.ByRef(),
 	})
 	r.span, r.body = m.Span(), s.bodyFlags(m.Body())
@@ -333,7 +348,7 @@ func (s *scanner) function(f ast.FunctionDecl) {
 		return
 	}
 	name := s.declared(f.Name())
-	r := s.callable(signature{name: f.Name(), owner: name, doc: f.Doc(), params: f.Params(), returns: f.ReturnType(), byRef: f.ByRef()})
+	r := s.callable(signature{name: f.Name(), owner: templateOwner{member: name}, doc: f.Doc(), params: f.Params(), returns: f.ReturnType(), byRef: f.ByRef()})
 	r.name, r.span, r.body = s.intern(name), f.Span(), s.bodyFlags(f.Body())
 	s.f.functions = append(s.f.functions, r)
 	s.scope.fnTemplates = s.scope.fnTemplates[:0]
