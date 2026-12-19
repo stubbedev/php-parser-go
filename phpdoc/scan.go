@@ -1,8 +1,6 @@
 package phpdoc
 
 import (
-	"strings"
-
 	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/token"
 )
@@ -106,13 +104,17 @@ func (s *scanner) skipSpace() bool {
 	for s.at < s.end {
 		c := s.src[s.at]
 		switch {
-		case c == token.CharNewline:
+		case token.IsLineBreak(c):
 			lineStart = true
 		case isSpace(c):
 		case c == token.CharAsterisk && lineStart:
 			lineStart = false
 		case c == token.CharSlash && s.peekByte(1) == token.CharSlash && s.at > 0 && isSpace(s.src[s.at-1]):
-			s.at += strings.IndexByte(s.src[s.at:s.end]+string(rune(token.CharNewline)), token.CharNewline) - 1
+			rest := s.src[s.at:s.end]
+			if brk, _ := token.LineBreak(rest); brk >= 0 {
+				rest = rest[:brk]
+			}
+			s.at += len(rest) - 1
 		default:
 			return s.at > start
 		}

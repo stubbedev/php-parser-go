@@ -2,7 +2,6 @@ package ast
 
 import (
 	"sort"
-	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
 
@@ -13,15 +12,14 @@ type Lines []uint32
 
 func NewLines(src string) Lines {
 	starts := make(Lines, 1, len(src)/32+1)
-	for i := strings.IndexByte(src, token.CharNewline); i >= 0; {
-		starts = append(starts, uint32(i+1))
-		next := strings.IndexByte(src[i+1:], token.CharNewline)
+	for at := 0; ; {
+		_, next := token.LineBreak(src[at:])
 		if next < 0 {
-			break
+			return starts
 		}
-		i += next + 1
+		at += next
+		starts = append(starts, uint32(at))
 	}
-	return starts
 }
 
 func (l Lines) Position(offset uint32) (line, col int) {
@@ -29,21 +27,24 @@ func (l Lines) Position(offset uint32) (line, col int) {
 	return line, int(offset - l[line])
 }
 
-func (l Lines) Offset(line, col, size int) (off uint32, inside bool) {
+func (l Lines) Offset(src string, line, col int) (off uint32, inside bool) {
 	if line >= len(l) {
-		return uint32(size), false
+		return uint32(len(src)), false
 	}
 	inside = line >= 0 && col >= 0
 	line, col = max(line, 0), max(col, 0)
-	end := l.end(line, size)
-	return min(l[line]+uint32(col), end), inside
+	return min(l[line]+uint32(col), l.end(src, line)), inside
 }
 
-func (l Lines) end(line, size int) uint32 {
-	if line+1 < len(l) {
-		return l[line+1] - 1
+func (l Lines) end(src string, line int) uint32 {
+	if line+1 >= len(l) {
+		return uint32(len(src))
 	}
-	return uint32(size)
+	end := l[line+1] - 1
+	if end > l[line] && src[end] == token.CharNewline && src[end-1] == token.CharCarriageReturn {
+		end--
+	}
+	return end
 }
 
 func (l Lines) UTF16Position(src string, offset uint32) (line, col int) {
@@ -57,7 +58,7 @@ func (l Lines) UTF16Offset(src string, line, col int) (off uint32, inside bool) 
 	}
 	inside = line >= 0 && col >= 0
 	line, col = max(line, 0), max(col, 0)
-	text := src[l[line]:l.end(line, len(src))]
+	text := src[l[line]:l.end(src, line)]
 	return l[line] + uint32(utf16Prefix(text, col)), inside
 }
 

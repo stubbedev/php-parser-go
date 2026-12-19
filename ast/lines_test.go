@@ -1,12 +1,24 @@
 package ast
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestLinesPosition(t *testing.T) {
 	lines := NewLines("ab\ncd\n\nef")
 	for offset, want := range map[uint32][2]int{0: {0, 0}, 2: {0, 2}, 3: {1, 0}, 5: {1, 2}, 6: {2, 0}, 7: {3, 0}, 9: {3, 2}} {
 		if line, col := lines.Position(offset); [2]int{line, col} != want {
 			t.Errorf("%d: %d:%d, want %v", offset, line, col, want)
+		}
+	}
+	src := "a\rb\r\nc\n\rd"
+	if got, want := NewLines(src), (Lines{0, 2, 5, 7, 8}); !slices.Equal(got, want) {
+		t.Errorf("line starts of %q: %v, want %v", src, got, want)
+	}
+	for line, want := range []uint32{1, 3, 6, 7, 9} {
+		if got, _ := NewLines(src).Offset(src, line, 99); got != want {
+			t.Errorf("end of line %d: %d, want %d", line, got, want)
 		}
 	}
 	if got := NewLines(""); len(got) != 1 {
@@ -32,7 +44,7 @@ func TestLinesOffsetStaysOnItsLine(t *testing.T) {
 		{-1, 0, 0, false},
 		{0, -1, 0, false},
 	} {
-		if got, inside := lines.Offset(c.line, c.col, len(src)); got != c.want || inside != c.inside {
+		if got, inside := lines.Offset(src, c.line, c.col); got != c.want || inside != c.inside {
 			t.Errorf("%d:%d: %d %v, want %d %v", c.line, c.col, got, inside, c.want, c.inside)
 		}
 	}
@@ -68,7 +80,7 @@ func TestLinesUTF16(t *testing.T) {
 	}{
 		{0, 3, 3, true},
 		{0, 99, 8, true},
-		{1, 99, 11, true},
+		{1, 99, 10, true},
 		{3, 0, uint32(len(src)), false},
 		{-1, 0, 0, false},
 	} {

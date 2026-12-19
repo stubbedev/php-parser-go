@@ -85,14 +85,14 @@ func (d *Doc) lines(body ast.Span) iter.Seq[ast.Span] {
 	return func(yield func(ast.Span) bool) {
 		at := body.Start
 		for at <= body.End {
-			end := body.End
-			if nl := strings.IndexByte(d.src[at:body.End], token.CharNewline); nl >= 0 {
-				end = at + uint32(nl)
+			end, next := body.End, body.End+1
+			if brk, after := token.LineBreak(d.src[at:body.End]); brk >= 0 {
+				end, next = at+uint32(brk), at+uint32(after)
 			}
 			if !yield(ast.Span{Start: d.lineContent(at, end), End: end}) {
 				return
 			}
-			at = end + 1
+			at = next
 		}
 	}
 }
@@ -123,7 +123,7 @@ func (d *Doc) trimEnd(s ast.Span) uint32 {
 		for before > s.Start && isHorizontalSpace(d.src[before-1]) {
 			before--
 		}
-		if before == s.Start || d.src[before-1] != token.CharNewline {
+		if before == s.Start || !token.IsLineBreak(d.src[before-1]) {
 			return end
 		}
 		end = before

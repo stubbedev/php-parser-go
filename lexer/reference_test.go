@@ -14,14 +14,23 @@ import (
 
 const tokensScript = `    $out = '';
     foreach (token_get_all($source) as $t) {
-        [$name, $text] = is_array($t) ? [token_name($t[0]), $t[1]] : [$t, $t];
-        $out .= $name . "\0" . $text . "\1";
+        [$name, $text, $line] = is_array($t) ? [token_name($t[0]), $t[1], $t[2]] : [$t, $t, ''];
+        $out .= $name . "\0" . $text . "\0" . $line . "\1";
     }
     echo $path, "\t", ($argv[1] ?? '') === 'detail' ? base64_encode($out) : sha1($out), "\n";`
 
 func serialize(src string, version token.Version) string {
 	var b strings.Builder
+	line, counted := 1, 0
 	for _, tok := range Lex(src, version) {
+		for {
+			_, next := token.LineBreak(src[counted:tok.Start])
+			if next < 0 {
+				break
+			}
+			counted += next
+			line++
+		}
 		if tok.Kind.IsCharacter() {
 			b.WriteString(tok.Text(src))
 		} else {
@@ -29,14 +38,32 @@ func serialize(src string, version token.Version) string {
 		}
 		b.WriteByte(0)
 		b.WriteString(tok.Text(src))
+		b.WriteByte(0)
+		if !tok.Kind.IsCharacter() {
+			b.WriteString(strconv.Itoa(line))
+		}
 		b.WriteByte(1)
 	}
 	return b.String()
 }
 
+var lineBreakVariants = map[string]string{"#crlf": "\r\n", "#cr": "\r"}
+
+func withLineBreakVariants(sources map[string]string) map[string]string {
+	all := make(map[string]string, len(sources)*(len(lineBreakVariants)+1))
+	for path, src := range sources {
+		all[path] = src
+		lf := strings.ReplaceAll(src, "\r\n", "\n")
+		for suffix, brk := range lineBreakVariants {
+			all[path+suffix] = strings.ReplaceAll(lf, "\n", brk)
+		}
+	}
+	return all
+}
+
 func TestLexerMatchesPHPTokenizer(t *testing.T) {
 	refs := phpref.Versions(t)
-	sources := phpref.ReadAll(t, phpref.Corpus(t))
+	sources := withLineBreakVariants(phpref.ReadAll(t, phpref.Corpus(t)))
 	for _, php := range refs {
 		t.Run(php.Version.String(), func(t *testing.T) {
 			want := php.Run(t, tokensScript, sources)

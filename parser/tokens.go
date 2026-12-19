@@ -56,8 +56,8 @@ func shebangOf(src string, toks []lexer.Token) ast.Span {
 		return ast.Span{}
 	}
 	end := toks[0].End
-	if newline := strings.IndexByte(src[:end], token.CharNewline); newline >= 0 {
-		end = uint32(newline + 1)
+	if _, next := token.LineBreak(src[:end]); next >= 0 {
+		end = uint32(next)
 	}
 	return ast.Span{End: end}
 }
@@ -198,7 +198,7 @@ func (p *parser) atStatementStart() bool {
 }
 
 func (p *parser) onLaterLine() bool {
-	return p.pos > 0 && p.pos < len(p.toks) && strings.IndexByte(p.src[p.toks[p.pos-1].End:p.toks[p.pos].Start], token.CharNewline) >= 0
+	return p.pos > 0 && p.pos < len(p.toks) && token.HasLineBreak(p.src[p.toks[p.pos-1].End:p.toks[p.pos].Start])
 }
 
 func (p *parser) closingParen(open int) int {

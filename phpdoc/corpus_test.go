@@ -1,6 +1,8 @@
 package phpdoc_test
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stubbedev/php-parser-go/ast"
@@ -69,4 +71,41 @@ func BenchmarkParse(b *testing.B) {
 			d.Parse(c.src, c.span)
 		}
 	}
+}
+
+var quotedLineBreaks = strings.NewReplacer(`\r\n`, `\n`, `\r`, `\n`)
+
+func reading(d *phpdoc.Doc, src string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%q %q\n", d.Prose(d.Summary), d.Prose(d.Description))
+	for i := range d.Tags {
+		fmt.Fprintf(&b, "%s %q\n", quotedLineBreaks.Replace(describe(d, src, &d.Tags[i])), d.Prose(d.Tags[i].Description))
+	}
+	for _, e := range d.Errors {
+		fmt.Fprintf(&b, "%s\n", e.Message)
+	}
+	return b.String()
+}
+
+func TestCorpusDocsReadTheSameWithEveryLineBreak(t *testing.T) {
+	var d phpdoc.Doc
+	docs := 0
+	for path, src := range phpref.ReadAll(t, phpref.Corpus(t)) {
+		tree, err := parser.Parse(src, token.Latest)
+		tree = treetest.Keep(t, tree, err)
+		for doc := range tree.Docs() {
+			lf := strings.ReplaceAll(doc.Doc.Text(src), "\r\n", "\n")
+			d.Parse(lf, ast.Span{End: uint32(len(lf))})
+			want := reading(&d, lf)
+			for _, brk := range []string{"\r\n", "\r"} {
+				variant := strings.ReplaceAll(lf, "\n", brk)
+				d.Parse(variant, ast.Span{End: uint32(len(variant))})
+				if got := reading(&d, variant); got != want {
+					t.Errorf("%s: with %q line breaks\n%s\nreads as\n%s", path, brk, got, want)
+				}
+			}
+			docs++
+		}
+	}
+	t.Logf("%d docs", docs)
 }
